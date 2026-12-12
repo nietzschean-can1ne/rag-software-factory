@@ -88,6 +88,11 @@ describe("ask traces", () => {
     expect(root.attributes["rag.answer.refused"]).toBe(false);
   });
 
+  it("names the service from the settings", async () => {
+    const spans = await traced(false, () => withSpan("ask", {}, async () => {}));
+    expect(spans[0]?.resource.attributes["service.name"]).toBe("test");
+  });
+
   it("matches the retrieval span to the sources returned to the customer", async () => {
     let returned: string[] = [];
     const spans = await traced(false, () =>
@@ -160,10 +165,10 @@ describe("ingest traces", () => {
   it("has one embeddings span per file and a lancedb.write span", async () => {
     const spans = await traced(false, () => ingest({ ...settings, dbPath: join(tmp, "db2") }));
     const root = byName(spans, "ingest");
-    expect(spans.filter((s) => s.name.startsWith("embeddings"))).toHaveLength(4);
+    expect(spans.filter((s) => s.name.startsWith("embeddings"))).toHaveLength(5);
     expect(byName(spans, "lancedb.write").attributes["rag.chunks"]).toBe(
       root.attributes["rag.chunks"],
     );
-    expect(root.attributes["rag.files"]).toBe(4);
+    expect(root.attributes["rag.files"]).toBe(5);
   });
 });

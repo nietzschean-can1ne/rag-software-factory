@@ -1,5 +1,6 @@
 import { type Attributes, context, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
   ConsoleSpanExporter,
   SimpleSpanProcessor,
@@ -29,6 +30,7 @@ export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
   if (options.exporter === "none") return async () => {};
   const exporter = options.exporter === "console" ? new ConsoleSpanExporter() : options.exporter;
   const provider = new TracerProvider({
+    resource: resourceFromAttributes({ "service.name": options.serviceName }),
     spanProcessors: [new SimpleSpanProcessor({ exporter })],
   });
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());

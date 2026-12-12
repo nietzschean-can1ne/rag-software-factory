@@ -44,9 +44,9 @@ describe("npm run ingest / npm run ask (real commands, fake Ollama)", () => {
     fake.requests.length = 0;
     const result = await runNode(["src/ingest.ts"], env);
     expect(result.code).toBe(0);
-    expect(result.stdout).toMatch(/Ingested 4 files into \d+ chunks/);
+    expect(result.stdout).toMatch(/Ingested 5 files into \d+ chunks/);
     const embeds = fake.requests.filter((r) => r.path === "/api/embed");
-    expect(embeds).toHaveLength(4); // one call per file
+    expect(embeds).toHaveLength(5); // one call per file
     for (const call of embeds) {
       for (const text of call.body.input as string[]) expect(text).toMatch(/^search_document: /);
       expect(call.body.model).toBe("nomic-embed-text");
