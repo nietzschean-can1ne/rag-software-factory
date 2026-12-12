@@ -40,7 +40,12 @@ function setup(issueNumber: number, body = GOOD_BODY) {
   const deps = {
     repoRoot,
     settings,
-    fetchIssue: async (number: number) => ({ number, title: "Greeting", body }),
+    fetchIssue: async (number: number) => ({
+      number,
+      title: "Greeting",
+      authorAssociation: "OWNER",
+      body,
+    }),
     fix: async () => {},
     env: { ...process.env, FACTORY_MODEL_KEY: KEY },
     // Tiny stand-in gates: the acceptance test is locked in place, and no secret is visible.

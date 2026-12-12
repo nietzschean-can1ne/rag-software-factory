@@ -7,6 +7,8 @@ const run = promisify(execFile);
 const RawIssue = z.object({
   number: z.number().int().positive(),
   title: z.string(),
+  /** GitHub's label for who wrote it: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE ... */
+  authorAssociation: z.string(),
   body: z
     .string()
     .nullable()
@@ -23,7 +25,7 @@ export async function fetchIssue(number: number): Promise<RawIssue> {
       "view",
       String(number),
       "--json",
-      "number,title,body",
+      "number,title,body,authorAssociation",
     ]);
     return RawIssue.parse(JSON.parse(stdout));
   } catch (error) {
@@ -90,7 +92,18 @@ function stripFence(code: string): string {
   return (match?.[1] ?? code).trim();
 }
 
+/** The acceptance test in a ticket is run as code on the student's machine, so only trusted authors count. */
+const TRUSTED_AUTHORS = ["OWNER", "MEMBER", "COLLABORATOR"];
+
 export function parseTicket(issue: RawIssue): TicketResult {
+  if (!TRUSTED_AUTHORS.includes(issue.authorAssociation)) {
+    return {
+      ok: false,
+      problems: [
+        `Issue author is "${issue.authorAssociation}": only the repository owner or collaborators may write tickets, because the acceptance test in a ticket runs as code on this computer`,
+      ],
+    };
+  }
   const found = sections(issue.body);
   const problems: string[] = [];
   for (const heading of Object.values(HEADINGS)) {

@@ -402,7 +402,7 @@ A **software factory** turns a written request into a code change with no human 
 
 ### The ticket is the specification
 
-The ticket is a GitHub **issue** filled in with the form [`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. The project owner writes the acceptance test for each ticket.
+The ticket is a GitHub **issue** filled in with the form [`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. It also **rejects tickets written by anyone but the repository owner or a collaborator**: the acceptance test in a ticket runs as code on your computer, and this repository is public, so a stranger's issue must never reach it. The project owner writes the acceptance test for each ticket.
 
 ### Two loops
 
