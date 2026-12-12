@@ -24,7 +24,8 @@ export async function answerQuestion(settings: Settings, question: string): Prom
         "rag.retrieval.results",
         JSON.stringify(found.map((c) => ({ id: c.id, score: Math.round(c.score * 1000) / 1000 }))),
       );
-      if (found[0]) span.setAttribute("rag.retrieval.top_score", found[0].score);
+      if (found[0])
+        span.setAttribute("rag.retrieval.top_score", Math.round(found[0].score * 1000) / 1000);
       return found;
     },
   );
