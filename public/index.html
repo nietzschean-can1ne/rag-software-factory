@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moonbeam Bakery Assistant</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #fdf6ec; color: #3b2a1a; margin: 0; }
+    main { max-width: 42rem; margin: 0 auto; padding: 1rem; }
+    h1 { font-size: 1.4rem; }
+    #log { display: flex; flex-direction: column; gap: .75rem; min-height: 12rem; margin-bottom: 1rem; }
+    .msg { padding: .6rem .8rem; border-radius: .6rem; white-space: pre-wrap; max-width: 90%; }
+    .user { align-self: flex-end; background: #f2d7b0; }
+    .bot { align-self: flex-start; background: #fff; border: 1px solid #e6d3b8; }
+    .error { background: #fde8e6; border-color: #e5a29b; }
+    .sources { margin: .5rem 0 0; padding: 0; list-style: none; font-size: .8rem; color: #7a6450; }
+    form { display: flex; gap: .5rem; }
+    input { flex: 1; padding: .6rem; font-size: 1rem; border: 1px solid #cdb799; border-radius: .4rem; }
+    button { padding: .6rem 1rem; font-size: 1rem; border: 0; border-radius: .4rem; background: #8a4b1f; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>🌙 Moonbeam Bakery Assistant</h1>
+    <p>Ask about our menu, hours, location, policies or history. I only answer from the bakery's own documents.</p>
+    <div id="log" aria-live="polite"></div>
+    <form id="form">
+      <input id="question" maxlength="500" autocomplete="off" placeholder="e.g. How much is a Comet Croissant?" aria-label="Your question">
+      <button id="send" type="submit">Ask</button>
+    </form>
+  </main>
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const input = document.getElementById("question");
+    const send = document.getElementById("send");
+    input.focus();
+
+    function add(kind, text, sources) {
+      const box = document.createElement("div");
+      box.className = `msg ${kind}`;
+      box.textContent = text;
+      if (sources?.length) {
+        const list = document.createElement("ul");
+        list.className = "sources";
+        sources.forEach((s, i) => {
+          const item = document.createElement("li");
+          item.textContent = `[${i + 1}] ${s.id} (score ${s.score.toFixed(3)})`;
+          list.appendChild(item);
+        });
+        box.appendChild(list);
+      }
+      log.appendChild(box);
+      box.scrollIntoView({ block: "end" });
+      return box;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (!question) return;
+      add("user", question);
+      input.value = "";
+      send.disabled = true;
+      const waiting = add("bot", "Thinking…");
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const data = await res.json();
+        waiting.remove();
+        if (res.ok) add("bot", data.answer, data.sources);
+        else add("bot error", data.error || "Something went wrong.");
+      } catch {
+        waiting.remove();
+        add("bot error", "Cannot reach the server. Is it still running?");
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>

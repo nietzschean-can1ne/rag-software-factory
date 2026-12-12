@@ -1,0 +1,34 @@
+{
+  "name": "moonbeam-bakery-assistant",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Customer help chat that answers only from the Moonbeam Bakery's own documents, with sources.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "dependencies": {
+    "@lancedb/lancedb": "^0.42.1",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/context-async-hooks": "^3.1.2",
+    "@opentelemetry/sdk-trace": "^3.1.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "start": "npm run build && node --env-file-if-exists=.env dist/start.js",
+    "ingest": "node --env-file-if-exists=.env src/ingest.ts",
+    "ask": "node --env-file-if-exists=.env src/ask.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build"
+  }
+}
