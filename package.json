@@ -19,7 +19,8 @@
     "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "start": "npm run build && node --env-file-if-exists=.env dist/start.js",
@@ -30,6 +31,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build"
+    "verify": "node factory/gates.ts",
+    "factory": "node --env-file-if-exists=.env factory/run.ts"
   }
 }
