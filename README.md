@@ -234,7 +234,9 @@ POST /api/ask      body: {"question": "How much is a Comet Croissant?"}
 reply:             {"answer": "...", "sources": [{"id": "menu.md#0", "source": "menu.md", "score": 0.712}]}
 ```
 
-Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HTTP method (405). If Ollama is not running or a model has not been downloaded, the reply says exactly what to do (503), for example `Run: ollama pull llama3.2`.
+Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HTTP method (405), a request that is not labelled `Content-Type: application/json` (415). If Ollama is not running or a model has not been downloaded, the reply says exactly what to do (503), for example `Run: ollama pull llama3.2`.
+
+The server also protects itself from other web pages you may have open. It answers only requests addressed to `127.0.0.1` or `localhost` (otherwise 403, which blocks a trick called DNS rebinding), and it requires the JSON content type, which a web page on another site cannot send without a permission check (a CORS preflight, cross-origin resource sharing) that this server never grants.
 
 ## 6. Settings
 

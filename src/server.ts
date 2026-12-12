@@ -72,13 +72,37 @@ async function handleAsk(settings: Settings, req: IncomingMessage, res: ServerRe
   );
 }
 
+/** Only this computer's own names are accepted, so a web page cannot reach the server through a DNS-rebinding trick. */
+function isLocalHost(hostHeader: string | undefined): boolean {
+  try {
+    const { hostname } = new URL(`http://${hostHeader ?? ""}`);
+    return hostname === "127.0.0.1" || hostname === "localhost";
+  } catch {
+    return false;
+  }
+}
+
+function routePath(url: string | undefined): string | undefined {
+  try {
+    return new URL(url ?? "/", "http://localhost").pathname;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createAppServer(settings: Settings): Server {
   return createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = routePath(req.url);
+    if (path === undefined) return sendJson(res, 400, { error: "Bad request." });
+    if (!isLocalHost(req.headers.host)) return sendJson(res, 403, { error: "Forbidden." });
     if (path === "/" && req.method === "GET")
       return send(res, 200, "text/html; charset=utf-8", page);
     if (path === "/api/ask") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+      // A cross-site page cannot send JSON without a CORS preflight, which this server never approves.
+      if (!req.headers["content-type"]?.startsWith("application/json")) {
+        return sendJson(res, 415, { error: "Send Content-Type: application/json." });
+      }
       return void handleAsk(settings, req, res);
     }
     sendJson(res, 404, { error: "Not found." });

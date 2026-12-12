@@ -67,7 +67,7 @@ Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` an
 
 - `GET /` serves the chat page.
 - `POST /api/ask` with `{"question": "..."}` returns `{"answer": "...", "sources": [{"id", "source", "score"}]}`.
-- Input is validated: the body must be JSON (at most 10 KB), `question` must be a non-empty string of at most 500 characters. Errors use friendly messages and the right status: 400 bad input, 405 wrong method, 503 when Ollama is unreachable or a model is missing, 502 for other Ollama errors, 500 for anything unexpected (details stay in the server log).
+- Input is validated: the body must be JSON (at most 10 KB), `question` must be a non-empty string of at most 500 characters. Errors use friendly messages and the right status: 400 bad input, 405 wrong method, 415 wrong content type, 403 a Host header that is not 127.0.0.1 or localhost (blocks DNS rebinding), 400 also for a malformed request target, 503 when Ollama is unreachable or a model is missing, 502 for other Ollama errors, 500 for anything unexpected (details stay in the server log).
 - Port **2253** (B-A-K-E on a phone keypad), override with `PORT`. It binds to `127.0.0.1` only. If the port is taken, the process exits with a message naming `PORT`. The number avoids 3000, 5173, 8080, 8000, 5000 (macOS AirPlay), 6006, 11434 (Ollama) and the ephemeral and reserved ranges above 32768.
 
 ## Settings

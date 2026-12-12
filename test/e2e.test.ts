@@ -1,9 +1,22 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FakeOllama, startFakeOllama } from "./helpers/fakeOllama.ts";
 import { appEnv, freePort, runNode, startApp } from "./helpers/run.ts";
+
+/** Sends a request with a chosen path and Host header (fetch will not let tests do that). */
+function rawStatus(port: number, path: string, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
 
 let fake: FakeOllama;
 let tmp: string;
@@ -131,6 +144,17 @@ describe("the web server (real process, fake Ollama)", () => {
       expect(((await tooLong.json()) as { error: string }).error).toContain("500");
 
       expect((await fetch(`${url}/api/ask`)).status).toBe(405);
+      const plain = await fetch(`${url}/api/ask`, {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ question: "hello" }),
+      });
+      expect(plain.status).toBe(415);
+
+      // A malformed request target and a foreign Host header must not crash or reach the app.
+      expect(await rawStatus(port, "//", "127.0.0.1")).toBe(400);
+      expect(await rawStatus(port, "/", "evil.example")).toBe(403);
+      expect((await fetch(url)).status).toBe(200); // still alive
       expect((await fetch(`${url}/nope`)).status).toBe(404);
 
       fake.failWith.set("/api/generate", 404);
