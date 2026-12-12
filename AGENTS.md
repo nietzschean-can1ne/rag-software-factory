@@ -7,6 +7,7 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | Command                                                   | What it does                                                    |
 | --------------------------------------------------------- | --------------------------------------------------------------- |
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
+| `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
 | `npm test`                                                | Vitest, fully offline (fake Ollama server)                      |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
@@ -35,6 +36,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
 | `src/telemetry.ts`  | OpenTelemetry stage 1: `initTelemetry`, `withSpan`, `setContent`                      |
+| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
@@ -49,4 +51,5 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 - Keep dependencies minimal. Adding a runtime dependency needs a stated reason in the pull request.
 - Change `bakery-docs/` content only when the ticket asks for it; tests and the README quote it.
 - Do not edit existing tests or `test/acceptance/` to make a failing check pass; fix the code.
+- `factory/` is protected: the factory itself must never edit it, and tests for it use only the fake model (`test/helpers/fakeModel.ts`) and throwaway git repositories. Never run `npm run factory` in tests or CI.
 - Keep pull requests small and describe what was verified.

@@ -1,6 +1,6 @@
 # Design: the software factory
 
-Status: approved; only milestone 0 is built. The factory code (`factory/`) does not exist yet. Decisions dated 2026-12-12.
+Status: approved; milestones 0 and 1 are built (`factory/`: one-shot local run, no retries, no pull requests). Decisions dated 2026-12-12.
 
 ## One paragraph
 

@@ -20,7 +20,7 @@ A small web app that answers customers' questions about a bakery, **using only t
 8. [Project map](#8-project-map)
 9. [Why each tool was chosen](#9-why-each-tool-was-chosen)
 10. [Tests and checks](#10-tests-and-checks)
-11. [Coming next: the software factory](#11-coming-next-the-software-factory)
+11. [The software factory](#11-the-software-factory-milestone-1-is-built)
 12. [Coming next: monitoring](#12-coming-next-monitoring)
 13. [Troubleshooting](#13-troubleshooting)
 14. [Tradeoffs](#14-tradeoffs)
@@ -301,7 +301,8 @@ src/
   server.ts          the web server and /api/ask
   start.ts           npm start: ingest if needed, serve, open browser
   telemetry.ts       tracing
-test/                tests; test/helpers/fakeOllama.ts is a pretend Ollama
+factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
+test/                tests; test/helpers/fakeOllama.ts is a pretend Ollama, fakeModel.ts a pretend Gemini
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
 .github/             CI workflow (ci.yml) and the factory ticket form
 AGENTS.md            quick map and rules for AI coding agents
@@ -384,7 +385,7 @@ The server is about 100 lines of Node's built-in `http` module, and the page is 
 
 ## 10. Tests and checks
 
-`npm run verify` runs the four gates, cheapest first:
+`npm run verify` runs the four gates, cheapest first (it uses the same gate code as the factory, `factory/gates.ts`):
 
 1. **`typecheck`** types are consistent;
 2. **`lint`** style and likely mistakes;
@@ -393,24 +394,78 @@ The server is about 100 lines of Node's built-in `http` module, and the page is 
 
 What the tests cover: chunk boundaries, overlap and line endings; cosine similarity edge cases; the exact prompt text; that LanceDB's scores agree with our reference similarity; the full ingest and ask commands and the server (input checks, friendly errors, refusal, port in use) against the fake Ollama; and every tracing rule (span tree, attributes, content switch, errors). None of them need Ollama or an internet connection.
 
-## 11. Coming next: the software factory
+## 11. The software factory (milestone 1 is built)
 
-> **Not built yet.** The design is in [`docs/design/factory.md`](docs/design/factory.md). Only the ticket form ([`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml)), `AGENTS.md` and CI exist today.
+> **Milestone 1 of 7 is built.** The full design is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
-The goal: a **software factory** that turns a written request into a reviewed pull request with no human typing code. A student writes a ticket such as *"customers want a minimum similarity score so weak matches are ignored"*, and the factory builds it.
+A **software factory** turns a written request into a code change with no human typing the code. You write a ticket such as *"customers want a minimum similarity score so weak matches are ignored"*, and the factory builds it and checks its own work.
 
-**The ticket form is the spec.** It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (a ready-made automatic test the finished feature must pass), the files likely involved, what is out of scope, and whether new dependencies are allowed. Incomplete tickets are rejected.
+### The ticket is the specification
 
-**Two loops:**
+The ticket is a GitHub **issue** filled in with the form [`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. The project owner writes the acceptance test for each ticket.
 
-- **Inner loop** (on the student's computer): the coding agent proposes edits, the gates run, and any failure goes back to the agent as feedback. At most **3 attempts**. This is the **self-repair** step.
-- **Outer loop** (on GitHub): the result becomes a pull request, which the normal CI checks independently on three operating systems before a human merges it (the first few; auto-merge only later).
+### Two loops
 
-**Anti-cheating.** An agent told "make the tests pass" can cheat by changing the tests. So the factory only allows edits under `src/` and brand-new test files; it refuses to touch existing tests, the locked acceptance test, configuration, `package.json`, the documents, CI and its own code, and re-checks the final diff. If it fails three times, or notices no progress, it stops and opens a draft pull request labelled `factory:needs-human`.
+- **Inner loop** (on your computer, `factory/run.ts`): the coding agent proposes edits, the **gates** (automatic checks) run, and a failure goes back to the agent as feedback. The finished design allows at most 3 attempts. **Milestone 1 makes exactly one attempt** and does not retry.
+- **Outer loop** (on GitHub): issue, then pull request, then independent CI (continuous integration: automatic checks on every change) on three operating systems, then a human merge. Milestone 1 does not open pull requests yet.
 
-**Milestones:** M0 the app, CI, `AGENTS.md`, ticket form (**done**) -> M1 one-shot local run -> M2 self-repair, locked test, guard -> M3 open a pull request -> M4 watch GitHub for labelled tickets -> M5 auto-merge -> M6 retrieval evaluation -> M7 more agents, a planner, and a "red-green" check.
+### What milestone 1 does, step by step
 
-Every student runs **their own** factory on their own machine, using their own GitHub login and their own free Gemini key, so no shared secrets exist.
+Run it with `npm run factory -- 12` (12 is the issue number).
+
+1. **Read the issue** with the GitHub command line (`gh issue view --json`). The issue text is treated as data and is never pasted into a shell command.
+2. **Check the ticket** with Zod (a small library that checks data has the right shape). An incomplete ticket stops the run with a clear message.
+3. **Make a git worktree** at `.factory/worktrees/issue-12`: a second working folder on its own branch (`factory/issue-12`), so your own files are never touched. The folder `.factory/` is ignored by git.
+4. **Lock the acceptance test**: the test from the ticket is saved as `test/acceptance/issue-12.test.ts` and committed. From then on nothing is allowed to change it.
+5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters).
+6. **Ask the model once** for edits (see "The built-in agent" below).
+7. **Apply the edits**, but only if every edit is allowed and matches. If any edit is refused, nothing is written.
+8. **Run the gates once**, cheapest first, with a scrubbed environment: `biome check --write` (a fix step that tidies formatting, not a gate), then the **guard**, then `typecheck`, `lint`, `test` and `build`. The run stops at the first failing gate.
+9. **Print a result summary** and leave the changes in the worktree for you to review. Events are written to `.factory/runs/issue-12/events.jsonl`, and tracing spans (section 7) record the same run: `factory.run`, `factory.attempt`, a `chat` span for the model call, `factory.edits.apply` and one `factory.gate` per gate.
+
+`npm run verify` now runs the same gate code (`factory/gates.ts`), so the factory and you always use the same checks. Verify does not run the fix step or the guard.
+
+### The built-in agent
+
+The coding agent is a small program of our own (`factory/agent.ts`). It does one thing: send the ticket and the chosen files to a language model and read back **SEARCH/REPLACE blocks**. Each block names a file, the exact old text to find, and the new text to put there. A block with empty old text creates a new file. The old text must match exactly once, otherwise the edit is refused. Claude Code and opencode are possible later upgrades.
+
+### Why Gemini for the factory and Ollama for the app
+
+The bakery app uses **Ollama** so it runs offline on your laptop with no sign-up. Writing code needs a far stronger model than a laptop can run, so the factory calls **Gemini**, Google's hosted model, through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`. The default model is `gemini-2.5-flash`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+
+### Settings and the Gemini key
+
+1. Open **Google AI Studio** at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, and choose **Create API key**. The free tier needs no credit card.
+2. Copy `.env.example` to `.env` and set `FACTORY_MODEL_KEY=` to your key.
+3. **Never commit `.env`.** It is in `.gitignore`, and gitleaks (a secret scanner) checks every pull request.
+
+### The anti-cheating rules
+
+A coding agent that is told "make the tests pass" can cheat by changing the tests. The factory prevents this:
+
+- The applier only accepts edits to `src/**` and **new** files under `test/`. It refuses existing tests, `test/acceptance/`, snapshots, `factory/`, `.github/`, `package.json`, the lockfile, `tsconfig*.json`, `biome.json`, the Vitest config, `docs/`, `bakery-docs/` and `eval/`. Paths with `..`, absolute paths and unusual characters are refused too.
+- The **guard** gate checks the final list of changed files again, after the formatter and everything else ran. Deleting or renaming files is a violation.
+- The acceptance test is the one from the ticket, committed before the agent runs. The existing test suite is the regression check.
+- `CI=true` is set so snapshot tests cannot rewrite themselves.
+
+### The scrubbed environment
+
+Your `.env` holds a secret key, and the gates run code the agent wrote. So every gate starts with a **scrubbed environment**: only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. `FACTORY_MODEL_KEY` and every other variable are removed. A test proves that a secret-looking variable is invisible to a gate process. The key is only sent to the model, in a request header. It is never written to events, spans or prompts.
+
+### Milestones
+
+| Milestone | What it adds | State |
+| --- | --- | --- |
+| M0 | The app, CI, `AGENTS.md`, ticket form | done |
+| M1 | One-shot local run (this section) | **built** |
+| M2 | **Self-repair**: up to 3 attempts with failures fed back | later |
+| M3 | `--publish` opens a **pull request** with your own `gh` login | later |
+| M4 | **Watch mode**: `--watch` polls GitHub for issues labelled `factory` | later |
+| M5 | **Auto-merge** after the owner has approved the first few pull requests | later |
+| M6 | Retrieval evaluation | later |
+| M7 | More agents, a planner, a "red-green" check (new tests must fail before the change) | later |
+
+Every student runs **their own** factory on their own machine, with their own GitHub login and free Gemini key, so no shared secrets exist.
 
 ## 12. Coming next: monitoring
 
