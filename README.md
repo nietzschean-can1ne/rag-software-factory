@@ -396,7 +396,7 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 ## 11. The software factory (milestone 1 is built)
 
-> **Milestone 1 of 7 is built.** The full design is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
+> **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
 A **software factory** turns a written request into a code change with no human typing the code. You write a ticket such as *"customers want a minimum similarity score so weak matches are ignored"*, and the factory builds it and checks its own work.
 

@@ -36,11 +36,11 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
 | `src/telemetry.ts`  | OpenTelemetry stage 1: `initTelemetry`, `withSpan`, `setContent`                      |
-| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md` |
+| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
-| `docs/design/`      | Approved designs for the app, the factory and monitoring                              |
+| `docs/design/`      | Approved designs for the app, the factory and monitoring. Factory spec and decisions: `docs/design/factory.md` |
 
 ## Rules
 

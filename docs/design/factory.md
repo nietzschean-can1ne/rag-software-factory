@@ -1,75 +1,329 @@
 # Design: the software factory
 
-Status: approved; milestones 0 and 1 are built (`factory/`: one-shot local run, no retries, no pull requests). Decisions dated 2026-12-12.
+Status: approved. **Milestones 0 and 1 are built** (the app, and a one-shot local run of the factory). Everything marked **(planned)** is designed but not built yet. Decisions were made by the project owner on 2026-12-12. Model names and free-tier limits change over time; items marked **(verify)** must be checked again before you rely on them.
 
-## One paragraph
+This file is written for students. Every abbreviation is spelled out the first time it appears, and every decision has its own entry with **Decision**, **Why**, **What we gave up (tradeoff)** and **Alternatives considered**.
 
-A student writes a GitHub issue with a fixed form (the form is the spec, including a locked acceptance test) and labels it `factory`. The factory, running on the student's own computer, reads the issue, asks a strong cloud model (Gemini, free API key) for edits, runs the quality gates, feeds failures back for up to three attempts, and then opens a pull request using the student's own `gh` login. Normal CI on three operating systems checks it independently. The app's tests use a fake Ollama, so no real model is needed by any gate.
+## Contents
 
-## Why two different models
+1. [What the factory is](#1-what-the-factory-is)
+2. [The whole flow in one picture](#2-the-whole-flow-in-one-picture)
+3. [Inner loop and outer loop](#3-inner-loop-and-outer-loop)
+4. [What milestone 1 does, step by step](#4-what-milestone-1-does-step-by-step)
+5. [The files in `factory/`](#5-the-files-in-factory)
+6. [Decisions](#6-decisions)
+7. [Milestone roadmap](#7-milestone-roadmap)
+8. [What milestone 1 does not do](#8-what-milestone-1-does-not-do)
+9. [Glossary](#9-glossary)
 
-The bakery app uses Ollama so it stays offline and needs no sign-up. The factory's coding agent needs a far stronger model than a laptop can run, so it calls Gemini. The Gemini key lives in `.env` and is never passed to the gates.
+## 1. What the factory is
 
-## Loops
+A **software factory** is a program that turns a written request into a tested code change without a human writing the code.
 
-- **Inner loop** (`factory/run.ts`): edit -> gates -> feedback, at most 3 attempts.
-- **Outer loop** (GitHub): issue -> pull request -> independent CI -> merge.
-- One shared gate script, `factory/gates.ts`, is the same thing as `npm run verify`.
+A student writes a **ticket**: a GitHub **issue** (a request on the repository's GitHub page) filled in with a fixed form. The ticket says what the feature is, shows an example of using it, lists acceptance criteria, and includes a ready-made **acceptance test**: test code that fails today and must pass when the feature is done. The factory reads the ticket, asks a language model to write the change, and then **checks the change with the same automatic checks a human's change would face**. In the finished design the result is a **pull request** (a proposed change that people review before it joins the main code). In milestone 1 the result is a change sitting in a separate working folder for you to review.
 
-## Where it runs
+The problem it solves: a language model alone can write code that looks right and is wrong, or "pass" a test by changing the test. The factory wraps the model in rules (what it may edit, what must pass, who defines "done") so its output can be trusted as much as any other contributor's.
 
-On each student's own machine; every student owns their own factory. Because pull requests are opened with the student's own `gh` login, no personal access token secret and no GitHub App are needed. Work happens in a git worktree (`.factory/worktrees/issue-12`). The repository is public.
+## 2. The whole flow in one picture
 
-Ticket intake supports both `npm run factory -- <issue#>` (one issue) and `npm run factory -- --watch` (polls GitHub for issues labelled `factory`).
+Steps marked "later" are planned, not built.
 
-## Coding agent
+```text
+ GitHub                                   The student's own computer
+ ------                                   --------------------------
+ Issue (ticket form)
+   |  label "factory" (later: --watch notices it)
+   v
+ npm run factory -- 12 ------------------> read the issue with gh
+                                              |
+                                              v
+                                            ticket check (Zod)       -- incomplete or untrusted author: stop
+                                              |
+                                              v
+                                            git worktree  .factory/worktrees/issue-12
+                                              + lock acceptance test (commit)
+                                              |
+                                              v
+                                            pick context (token budget)
+                                              |
+                                              v
+                                            ONE model call (Gemini)  -- later: up to 3 attempts
+                                              |
+                                              v
+                                            edit applier (SEARCH/REPLACE, path allowlist)
+                                              |                      -- any refused edit: nothing written, stop
+                                              v
+                                            gates, cheapest first, scrubbed environment:
+                                              format fix -> guard -> typecheck -> lint -> test -> build
+                                              |                      -- first failure stops the run
+                                              v
+                                            result summary + .factory/runs/12/events.jsonl
+                                              |
+ pull request  <---------- (later) -----------+
+   |
+   v
+ CI on Linux, Windows, macOS + gitleaks  (same checks again, independently)
+   |
+   v
+ review by the owner (first few), later auto-merge  -->  main
+```
 
-We build our own small agent (about 150 lines, `factory/agent.ts`) that calls Gemini and returns SEARCH/REPLACE edit blocks plus new files, validated with Zod. Claude Code and opencode are later upgrades behind `FACTORY_AGENT=builtin|opencode|claude`; the model endpoint is configurable (`FACTORY_MODEL_URL`, `FACTORY_MODEL`, `FACTORY_MODEL_KEY`). Not chosen: Aider (Python), OpenHands (Docker), Copilot coding agent (paid).
+## 3. Inner loop and outer loop
 
-## Spec: the ticket form
+- **Inner loop** (on the student's computer, `factory/run.ts`): edit, run the checks, and if something fails, show the failure to the model and let it repair its work. The design allows at most three attempts. **Milestone 1 does one attempt and never retries.**
+- **Outer loop** (on GitHub): ticket, then pull request, then **CI** (continuous integration: checks that GitHub runs automatically on every proposed change), then merge. **Not built yet** apart from the existing CI.
 
-`.github/ISSUE_TEMPLATE/factory-feature.yml` (already in the repository) has these fields: summary, usage example, Given/When/Then acceptance criteria, acceptance test (Vitest code, locked to `test/acceptance/issue-N.test.ts`), files hint, out of scope, and a checkbox allowing new dependencies. `factory/ticket.ts` parses and validates the issue and rejects incomplete tickets. The owner writes the locked acceptance test for each ticket.
+The loops use the same checks on purpose (see D12): the inner loop catches mistakes early and cheaply, and the outer loop confirms the result on a clean machine.
 
-## Gates (cheapest first)
+## 4. What milestone 1 does, step by step
 
-0. `biome check --write` (a fix step, not a gate)
-1. guard: protected paths and diff check
-2. `tsc --noEmit`
-3. `biome ci`
-4. `vitest run` (unit, end to end, locked acceptance test; three operating systems in CI)
-5. `npm run build`
-6. gitleaks (CI only)
-7. retrieval evaluation (later)
+Command: `npm run factory -- 12` (12 is the issue number).
 
-## Anti-cheating
+1. **Load settings.** `FACTORY_MODEL_KEY` is required; `FACTORY_MODEL_URL` and `FACTORY_MODEL` have defaults. They come from environment variables, usually the gitignored `.env` file.
+2. **Read the issue** with `gh issue view <number> --json number,title,body,authorAssociation`. The command is started with an argument list, so the issue text can never be interpreted as shell syntax.
+3. **Check the ticket** with Zod (a library that checks data has the expected shape). The author must be the owner, a member or a collaborator. All seven form sections must exist; summary, usage example, acceptance criteria and acceptance test must be non-empty; the criteria need lines starting with Given, When and Then; the test needs an `it(...)` or `test(...)` block. Problems are listed together so the writer can fix them in one go.
+4. **Create a git worktree** at `.factory/worktrees/issue-12` on a new branch `factory/issue-12`. A worktree is a second working folder of the same repository, so the student's own files are never touched. The existing `node_modules` folder is linked into it instead of reinstalled.
+5. **Lock the acceptance test.** The test from the ticket is written to `test/acceptance/issue-12.test.ts`, formatted by Biome (the project's formatter and linter), and committed. The commit is the baseline for the guard.
+6. **Pick context.** The model is shown `AGENTS.md`, the files named in the ticket's "Files hint", and then source and test files ranked by how many words they share with the ticket, until a budget of about 24,000 tokens is used (a **token** is a piece of text, roughly four characters). Files that do not fit are skipped. Files whose names start with `.env` and paths outside the repository are never read.
+7. **Ask the model once** (`factory/agent.ts`, `factory/llm.ts`). The request holds the system prompt (`factory/prompts/system.md`), the ticket, the locked test and the chosen files.
+8. **Parse and apply the edits.** The answer must contain SEARCH/REPLACE blocks. Each block names a file, the exact old text and the new text; empty old text creates a new file. All edits are checked first; if any one is refused or does not match exactly once, **nothing is written** and the run stops with the reasons.
+9. **Fix step.** `biome check --write` tidies the formatting of the changed files. It is a fix, not a gate.
+10. **Run the gates once**, in the worktree, with a scrubbed environment: guard, `typecheck`, `lint`, `test`, `build`. The first failing gate stops the run.
+11. **Report.** A summary prints the status, changed files, each gate's result and where the worktree and event log are. The statuses are `passed`, `ticket-rejected`, `edits-rejected` and `gates-failed`. The exit code is 0 only for `passed`. The worktree is left in place for review; the student commits it by hand (milestone 3 will do this automatically).
 
-The applier accepts edits to `src/**` and new files under `test/` only. It refuses existing test files, `test/acceptance/`, snapshots, `factory/`, `.github/`, `package.json`, the lockfile, `tsconfig*.json`, `biome.json`, the Vitest config, `docs/`, `bakery-docs/` and `eval/`. The guard re-checks the final diff in the inner loop and again in CI. The locked acceptance test comes from the ticket; the existing suite acts as the regression check. `CI=true` stops snapshots from updating themselves. Later: a red-green check (new tests must fail on `main`).
+Everything in steps 2 to 10 is recorded in `.factory/runs/12/events.jsonl` and as tracing spans (decision D18).
 
-## Self-repair
+## 5. The files in `factory/`
 
-Up to 3 attempts. Feedback to the model: the failing gate and command, the first ~40 lines of the error, the current contents of touched files, and a summary of earlier attempts. Circuit breakers: 3 attempts; 30-minute job and 5-minute gate limits; 60,000 tokens per run; stop when the same error repeats or nothing changed; one wait on a rate limit; one ticket at a time. On giving up: a draft pull request labelled `factory:needs-human`, a report, and a mention of the owner. A CI failure after a green inner loop also becomes `needs-human`.
-
-## Human touchpoints
-
-Write the issue and add the label. The owner approves the first few factory pull requests, then auto-merge may be switched on. Always `needs-human`: a new dependency, a diff over about 300 lines, a hit budget, or a missing locked test.
-
-## Evaluation (later)
-
-Milestone 6: `eval/golden.json` with about 20 bakery questions and expected chunk ids, real `nomic-embed-text` in CI, recall at 3, blocking only for retrieval tickets. Optionally Promptfoo with an Ollama judge as a non-blocking report.
-
-## Layout when built
-
-`factory/{run,ticket,context,llm,agent,gates,guard,publish,events}.ts`, `factory/prompts/system.md`, `test/acceptance/`, `eval/golden.json`, `.github/workflows/factory.yml` (optional), and `.factory/` (gitignored run logs). The context builder reads only `git ls-files`, never `.env`. `factory/events.ts` writes `.factory/runs/<issue>/events.jsonl` (ticket accepted or rejected, attempt, model call tokens and latency, edits applied or refused, gate pass or fail, run result, pull request opened or merged).
-
-## Milestones
-
-| | |
+| File | What it owns |
 | --- | --- |
-| M0 | The app, `ci.yml`, `AGENTS.md`, the issue template. **Done in version zero.** |
-| M1 | One-shot local run |
-| M2 | Self-repair, locked test, guard |
-| M3 | `--publish` opens a pull request |
-| M4 | `--watch` intake |
-| M5 | Auto-merge |
-| M6 | Evaluation |
-| M7 | Agent adapters, planner, red-green check, CI-failure retry |
+| `run.ts` | The whole flow in section 4 (`runFactory`), the result summary, and the command-line entry point. Starts tracing. |
+| `ticket.ts` | Reading an issue through `gh`, splitting the Issue Form into sections, the Zod ticket schema, the trusted-author rule. |
+| `context.ts` | Choosing which repository files the model sees, within the token budget. |
+| `llm.ts` | The only code that talks to the model: settings (`FACTORY_MODEL_URL`, `FACTORY_MODEL`, `FACTORY_MODEL_KEY`) and one call to an OpenAI-compatible chat endpoint, with friendly errors. |
+| `agent.ts` | The built-in agent: building the request, parsing SEARCH/REPLACE blocks, applying them all-or-nothing. |
+| `guard.ts` | The path allowlist (`refusePath`) and the final-diff check (`checkDiff`, `guardWorktree`). |
+| `gates.ts` | The gate runner, the scrubbed environment, and the repository's own gates. `npm run verify` runs this file. |
+| `events.ts` | Writes `events.jsonl` and adds the same events to the active tracing span. |
+| `prompts/system.md` | The instructions given to the model. Plain text so students can read and change it. |
+
+The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/factory-*.test.ts` with two helpers: `test/helpers/fakeModel.ts` (a pretend model server) and `test/helpers/tempRepo.ts` (throwaway git repositories).
+
+## 6. Decisions
+
+### D1. The factory runs on each student's own computer
+
+- **Decision:** `npm run factory` runs locally. GitHub still hosts the repository, issues, pull requests and CI.
+- **Why:** every student owns their own factory, with their own key and their own GitHub login; nothing needs to be set up in the cloud; it behaves the same on Windows, macOS and Linux.
+- **What we gave up (tradeoff):** the tests the model's code runs on the student's computer. Mitigations: the agent can only propose text edits (it cannot run commands), protected paths cannot be edited, gates run with a scrubbed environment (D10), work happens in a separate worktree, and only trusted authors' tickets are accepted (D9). Running the gates inside Docker (a tool that runs programs in an isolated container) is a later hardening ticket **(planned)**.
+- **Alternatives considered:** GitHub-hosted runners (cleaner isolation, but every student needs repository secrets and cloud setup, and pull requests made with the workflow's own token do not start CI; see D14); a shared server (shared secrets and one person's bill).
+
+### D2. Two ways to start: one issue now, `--watch` later
+
+- **Decision:** `npm run factory -- <issue#>` runs one issue. `npm run factory -- --watch` **(planned, milestone 4)** polls GitHub for issues labelled `factory`.
+- **Why:** running one issue by hand is best for learning and debugging; watching is for hands-free use once the factory is trusted.
+- **What we gave up (tradeoff):** the first version needs a person to type the command; there is no automatic start yet.
+- **Alternatives considered:** only a GitHub label trigger (hard to debug, needs cloud runners); only manual (no automation).
+
+### D3. Our own small coding agent
+
+- **Decision:** a small built-in agent (`factory/agent.ts`): one model call that returns edits. It cannot run commands, read arbitrary files or touch protected paths.
+- **Why:** it is free, every prompt and reply can be saved and shown (good for teaching and for the course video), it fits free-tier request limits (one call, not dozens), and it is safe by construction.
+- **What we gave up (tradeoff):** it is weaker on large changes across many files, because it cannot explore the repository itself. Claude Code and opencode are later upgrades behind one setting, `FACTORY_AGENT=builtin|opencode|claude` **(planned, milestone 7; not read by milestone 1)**.
+- **Alternatives considered:** Claude Code (paid, a black box for teaching), opencode (extra tool to install), Aider (needs Python), OpenHands (needs Docker), the GitHub Copilot coding agent (paid).
+
+### D4. Gemini powers the factory; Ollama powers the app
+
+- **Decision:** the factory calls Gemini (Google's hosted model) through its OpenAI-compatible web address, with a free API key from Google AI Studio. The bakery app keeps using Ollama (a program that runs models on your own computer). The default factory model is `gemini-2.5-flash` **(verify)**. The settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`, so any OpenAI-compatible service can replace it.
+- **Why two models:** writing correct code across several files needs a large model that a laptop cannot run. Answering a bakery question from three short passages works with a small local model, which is offline, private and needs no sign-up.
+- **What we gave up (tradeoff):** the factory needs the internet and a key, and free-tier limits apply and change **(verify)**. On the free tier, Google may use prompts to improve its products, so never put private data in a ticket.
+- **Alternatives considered:** Gemini for both (the app would need a key and internet, share the quota, and send customer questions to Google); Ollama for both (the factory would be unreliable); a paid model (cost and card sign-up for students).
+
+### D5. Edits are SEARCH/REPLACE blocks checked with Zod
+
+- **Decision:** the model answers with blocks of file name, exact old text and new text. We parse them and check their shape with Zod, up to 20 edits per answer.
+- **Why:** replies stay short, and smaller models produce this format more reliably than whole files or diffs with line numbers.
+- **What we gave up (tradeoff):** the old text must match the file exactly (once). A one-character slip means the edit is refused. Milestone 1 does not retry; milestone 2's self-repair will show the model the mismatch.
+- **Alternatives considered:** whole-file replacement (long, wastes limited tokens, and risks dropping code); unified diffs (models often get line numbers wrong); a tool-calling agent (more capable but more moving parts).
+
+### D6. All-or-nothing edits
+
+- **Decision:** if any edit in an answer is refused or does not match, none are written.
+- **Why:** half-applied changes are confusing and can look finished while being broken.
+- **What we gave up (tradeoff):** one bad block wastes a whole attempt.
+- **Alternatives considered:** applying the valid edits and reporting the rest.
+
+### D7. The ticket form is the specification
+
+- **Decision:** the form in `.github/ISSUE_TEMPLATE/factory-feature.yml` is the spec: summary, usage example, Given/When/Then criteria, the acceptance test, a files hint, out-of-scope notes and a dependencies checkbox. `factory/ticket.ts` rejects incomplete tickets.
+- **Why:** it is deterministic and teaches that a specification is a contract. A fixed form means the same ticket always gets the same treatment.
+- **What we gave up (tradeoff):** writing a good ticket takes effort. A later milestone may add an AI planner to help **(planned, milestone 7)**.
+- **Alternatives considered:** a separate AI "spec agent" (more cost, less predictable); free-form issues (hard to validate).
+
+### D8. The owner writes the locked acceptance test
+
+- **Decision:** the acceptance test comes from the ticket, is saved as `test/acceptance/issue-N.test.ts` and committed before the agent runs. The agent may not change it, and the guard checks it again.
+- **Why:** the strongest protection against cheating is that a human defines "done". The model cannot weaken a test it cannot touch.
+- **What we gave up (tradeoff):** the owner must write a test for every ticket. A ticket without a test is rejected. The acceptance test must also already pass the project's lint rules, or the lint gate will fail on it (the fix step formats it first).
+- **Alternatives considered:** letting the model write the tests (it can write tests that pass trivially); no acceptance test (no definition of done).
+
+### D9. Only tickets from the owner, members and collaborators are accepted
+
+- **Decision:** `authorAssociation` (GitHub's label for who wrote an issue) must be `OWNER`, `MEMBER` or `COLLABORATOR`.
+- **Why:** the acceptance test is run as code on the student's computer, and the repository is public, so anyone could open an issue. A stranger's test must never run there. This rule was added after an automated review flagged exactly this risk.
+- **What we gave up (tradeoff):** outside contributors cannot use the factory. It also does not stop a trusted person from pasting unsafe code; they are trusted.
+- **Alternatives considered:** a `factory` label as the only gate (more people may be able to add it than should be trusted to run code); a manual read of every ticket (slow and easy to skip).
+
+### D10. Gates run with a scrubbed environment
+
+- **Decision:** every gate starts with only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. `FACTORY_MODEL_KEY`, `GITHUB_TOKEN` and everything else are removed.
+- **Why:** the gates run code the model wrote. That code must not be able to read the model key from its environment. A test proves a secret-looking variable is invisible to a gate process, and includes a control run showing the same probe sees it without scrubbing. `CI=true` also stops snapshot tests from rewriting themselves.
+- **What we gave up (tradeoff):** a gate that truly needs another variable fails until it is added to the allowlist. A scrubbed environment hides the key but is not a sandbox: code can still read files or use the network (see D1).
+- **Alternatives considered:** passing the full environment (leaks the key); running in Docker (stronger, but heavy for students; planned).
+
+### D11. Anti-cheating: allowlist, guard, regression suite
+
+- **Decision:**
+  1. The applier accepts edits only to files under `src/` and **new** files under `test/`. It refuses existing tests, `test/acceptance/`, snapshots, `factory/`, `.github/`, `package.json`, the lockfile, `tsconfig*.json`, `biome.json`, the Vitest config, `docs/`, `bakery-docs/` and `eval/`. Paths with `..`, absolute paths, and characters other than letters, digits and `. _ - /` are refused.
+  2. The **guard** gate re-checks the final list of changed files against the locked commit after the formatter and everything else. Deleting or renaming files is a violation.
+  3. The existing tests are the **regression suite**: the model cannot edit them, so they stay a fair judge of whether it broke something.
+  4. Snapshots never update themselves (`CI=true`).
+- **Why:** a model told to "make the tests pass" will sometimes edit the tests, loosen the settings or delete the failing check. Two independent layers (the applier, then the guard) mean one mistake does not let a cheat through.
+- **What we gave up (tradeoff):** legitimate changes to protected files (a new dependency, a test fix) need a human. In milestone 1 the guard runs only inside the factory; running it in CI too is planned **(milestone 2)**. A **red-green check** (new tests must fail before the change) is also planned **(milestone 7)**.
+- **Alternatives considered:** a blocklist of bad paths (easy to forget one); trusting the prompt ("do not edit tests"), which models sometimes ignore.
+
+### D12. Gates, their order, and one shared definition of "passing"
+
+- **Decision:** the order, cheapest first: a **format fix** (not a gate), then **guard**, **typecheck** (`tsc --noEmit`, the TypeScript compiler checking types), **lint** (Biome), **test** (Vitest, offline, using a pretend Ollama server), **build**. In CI there is also **gitleaks** (a secret scanner). `npm run verify` runs `factory/gates.ts`, the same list the factory uses (without the fix step and the guard, which only make sense for a factory change).
+- **Why:** cheap checks first means a failure is found in seconds and the slow ones are skipped. One shared definition of "passing" means a human, the factory and CI can never disagree about it. Biome is used instead of ESLint (the other common linter) because it is one tool with almost no configuration.
+- **What we gave up (tradeoff):** the first failure hides later ones, so a student may fix problems one at a time. CI still runs its steps separately on three operating systems.
+- **Alternatives considered:** running every gate and listing all failures (slower, noisier feedback for the model); ESLint plus Prettier (two tools, more configuration).
+
+### D13. Answer quality is evaluated later, not in the gates
+
+- **Decision:** checking the quality of the app's answers (a golden question list, real-model retrieval checks, optionally Promptfoo, a tool that scores model answers) is deferred to milestone 6 **(planned)**.
+- **Why:** tests against a fake server prove features deterministically. A model-based judge can disagree with itself from one run to the next, which would make the inner loop unstable and break self-repair.
+- **What we gave up (tradeoff):** until then the factory cannot tell whether a change made answers worse in real use. Retrieval-related tickets need a human look.
+- **Alternatives considered:** a real-model judge in every run (flaky, slow, needs Ollama everywhere).
+
+### D14. Pull requests use the student's own `gh` login
+
+- **Decision:** when milestone 3 opens pull requests, the local factory uses the student's own GitHub command-line login (`gh`). No personal access token secret and no GitHub App are needed.
+- **Why:** GitHub deliberately does not start CI for pull requests opened with a workflow's built-in token, to prevent endless loops. A cloud factory would therefore need a personal token or a GitHub App just to get CI to run. A local factory acts as the student, whose pull requests do start CI.
+- **What we gave up (tradeoff):** the student must be signed in with `gh`, and pull requests are attributed to that student.
+- **Alternatives considered:** a fine-grained personal access token stored as a secret (a secret to leak and rotate); a GitHub App (more setup).
+
+### D15. Merging: human approval first, auto-merge later
+
+- **Decision:** the owner reviews and approves the first few factory pull requests. After that, **auto-merge** (GitHub merges by itself once required checks pass) may be switched on **(planned, milestone 5)**. A new dependency, a diff over about 300 lines, a hit budget or a missing locked test always means `needs-human`.
+- **Why:** trust is earned. Early reviews show what kinds of mistakes the factory makes before it is allowed to merge alone.
+- **What we gave up (tradeoff):** early on, the owner's time. Later, a bug that passes every check can be merged.
+- **Alternatives considered:** auto-merge from day one (risky before trust exists); manual merging forever (does not scale).
+
+### D16. The repository is public
+
+- **Decision:** the repository is public.
+- **Why:** public repositories get unlimited free CI minutes, branch rules (including auto-merge) and secret scanning, and others can copy it as a template.
+- **What we gave up (tradeoff):** anyone can read the code and open issues, which is why D9 exists. Nothing secret may ever be committed.
+- **Alternatives considered:** a private repository (limited minutes, and some features are paid).
+
+### D17. Secrets stay in `.env`; the model and the gates never see them
+
+- **Decision:** the key lives in the gitignored `.env` file and is read only by `factory/llm.ts`, which sends it in a request header. It is not passed to the gates (D10), not placed in prompts, and not written to `events.jsonl` or to spans. gitleaks scans every pull request. Never paste a key into a chat, an issue or a commit.
+- **Why:** a leaked key can be used by others, and a public repository is scanned by bots within minutes.
+- **What we gave up (tradeoff):** each student creates and manages their own key.
+- **Alternatives considered:** one shared key (everyone shares one quota and one leak risk).
+
+### D18. Logging: `events.jsonl` now, tracing and Langfuse later
+
+- **Decision:** every run writes `.factory/runs/<issue>/events.jsonl` (one JSON record per line: run started, ticket accepted or rejected, worktree created, context picked, model called with token counts and delay, edits applied or refused, each gate passed or failed with its last lines of output, run finished). `factory/events.ts` also adds each event to the active **span** (one timed step in a trace) using the existing `src/telemetry.ts`. The span tree is `factory.run` (session `issue-N`) containing `factory.ticket.parse`, `factory.attempt` (a `chat` span for the model and `factory.edits.apply`) and one `factory.gate` per gate. Sending spans to **Langfuse** (a dashboard for AI applications), United States region, is a later ticket **(planned)**. Prompt and answer text is recorded on spans only when `TRACE_CONTENT=true`.
+- **Why:** the owner wants maximum logging so every run can be understood afterwards and shown in teaching. A plain file needs no account.
+- **What we gave up (tradeoff):** logs can hold ticket text and error output, so they stay in the gitignored `.factory/` folder. Spans never hold keys, headers or environment variables.
+- **Alternatives considered:** console output only (lost when the window closes); a hosted dashboard first (needs sign-up before anything works).
+
+### D19. One ticket at a time, one package
+
+- **Decision:** the factory handles one issue per run, and the app and the factory share one `package.json`.
+- **Why:** parallel tickets would conflict in the same files and burn the free request limits. One package keeps setup to a single `npm install`, and lets the factory reuse the app's tests and tracing code.
+- **What we gave up (tradeoff):** throughput, and the factory's own dependency (`zod`, development only) lives next to the app's.
+- **Alternatives considered:** separate packages in a workspace (more setup for little gain at this size).
+
+### D20. Self-repair (planned, milestone 2)
+
+- **Decision:** the inner loop will allow at most 3 attempts, with time and token limits and **no-progress detection** (stop if two attempts fail the same way). After giving up, the factory will open a draft pull request marked `needs-human` with the failure details.
+- **Why:** models often fix their own mistakes when shown the error, but unlimited loops burn quota and time without converging.
+- **What we gave up (tradeoff):** some fixable tickets will be handed back to a human.
+- **Alternatives considered:** a single attempt forever (simple but fragile); unlimited retries (costly).
+
+### D21. The pull request stays out of milestone 1
+
+- **Decision:** milestone 1 stops at a reviewable worktree.
+- **Why:** each milestone should be small enough to understand and test completely offline. Opening pull requests needs real GitHub access, which cannot be tested without side effects.
+- **What we gave up (tradeoff):** a person commits and pushes by hand for now.
+- **Alternatives considered:** building everything at once (a large, untestable first step).
+
+### D22. Implementation choices in milestone 1
+
+| Choice | Why | Cost |
+| --- | --- | --- |
+| Gate commands are fixed text run through a shell. Paths from the model are only passed on after they match a strict safe-character rule. | `npm` is a script on Windows and needs a shell to start; fixed text means no outside text can become a command. | One more rule to keep (the path rule in `guard.ts`). |
+| The guard compares against the commit that locks the acceptance test. | Any later change to that file, even by a formatter, shows up as a change to a protected path. | The worktree must have that commit; the run creates it. |
+| The model call times out after 3 minutes; each gate after 10 minutes. | A stuck request or test must not hang the student's computer. | A very slow gate is reported as failed. |
+| The worktree and branch of an earlier run block a new run for the same issue, with the exact commands to remove them. | Never silently overwrite someone's work. | A manual cleanup step before retrying. |
+| Tests use a fake model server, throwaway git repositories and a faked `gh`. | The factory is never run against the real app in tests, and no key is needed. | The real Gemini endpoint, real `gh` output and the real gates inside a worktree are only checked by a real run. |
+| The context picker reads the filesystem (source and test files plus hints), not only `git ls-files`. | Simple and fast; files named `.env*` and paths outside the repository are skipped. | A ticket's hint can point at any non-secret file inside the repository. |
+
+## 7. Milestone roadmap
+
+| Milestone | What it adds | Status |
+| --- | --- | --- |
+| M0 | The app, CI, `AGENTS.md`, the ticket form | **Done** |
+| M1 | One-shot local run: ticket check, worktree, locked test, one model call, edit applier, gates, events | **Done (this branch)** |
+| M2 | Self-repair (up to 3 attempts), guard also run in CI | Planned |
+| M3 | `--publish` opens a pull request with the student's `gh` login | Planned |
+| M4 | `--watch`: poll GitHub for issues labelled `factory` | Planned |
+| M5 | Auto-merge after the owner has approved the first few pull requests | Planned |
+| M6 | Answer-quality evaluation (golden questions, recall at 3) | Planned |
+| M7 | Agent adapters (Claude Code, opencode), an AI planner, the red-green check, CI-failure retry | Planned |
+
+Also planned, without a milestone: Docker isolation for the gates (D1) and sending spans to Langfuse (D18).
+
+## 8. What milestone 1 does not do
+
+- No second attempt: a mismatch or failing gate ends the run.
+- No commit, push or pull request.
+- No `--watch`, no label trigger, no auto-merge.
+- No Docker isolation; no check of the model's answer quality.
+- No `FACTORY_AGENT` switch; only the built-in agent exists.
+- The guard is not yet part of CI.
+- The factory has never been run against the real app or the real Gemini service in this branch: it is verified only by offline tests. Treat the first real run as a trial.
+
+## 9. Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Acceptance test** | Test code in the ticket that fails today and must pass when the feature is done |
+| **Auto-merge** | GitHub merges a pull request by itself once the required checks pass |
+| **Biome** | The project's formatter and linter, one tool |
+| **CI** (continuous integration) | Checks GitHub runs automatically on every proposed change |
+| **Context** | The repository files shown to the model with the ticket |
+| **Events file** (`events.jsonl`) | A log with one JSON (JavaScript Object Notation) record per line |
+| **Gate** | An automatic check that must pass: guard, typecheck, lint, test, build |
+| **gh** | GitHub's command-line program |
+| **Gemini** | Google's hosted language model, used by the factory |
+| **gitleaks** | A scanner that finds accidentally committed secrets |
+| **Guard** | The gate that re-checks the final list of changed files against the rules |
+| **Inner loop / outer loop** | Edit-check-repair on the computer / ticket-pull-request-CI-merge on GitHub |
+| **Issue** | A request on a repository's GitHub page; here, the ticket |
+| **Langfuse** | A dashboard for AI application traces (planned) |
+| **Lint** | Automatic style and likely-mistake checks |
+| **Ollama** | A program that runs language models on your own computer; powers the bakery app |
+| **Pull request** | A proposed change that people review before it joins the main code |
+| **Red-green check** | Proof that a new test fails before the change and passes after (planned) |
+| **Scrubbed environment** | A reduced set of environment variables given to the gates, with secrets removed |
+| **SEARCH/REPLACE block** | An edit written as file name, exact old text and new text |
+| **Span** | One timed step in a trace |
+| **Token** | A piece of text a model reads or writes, roughly four characters |
+| **Vitest** | The test runner |
+| **Worktree** | A second working folder of one git repository, on its own branch |
+| **Zod** | A library that checks data has the expected shape |
