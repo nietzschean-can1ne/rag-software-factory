@@ -1,0 +1,52 @@
+# AGENTS.md - guide for coding agents
+
+Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RAG) web app. A customer asks a question; the app finds the most relevant passages in `bakery-docs/` and has a local model answer from them, showing its sources. `README.md` explains the concepts for students; this file is the quick map for agents.
+
+## Commands
+
+| Command                                                   | What it does                                                    |
+| --------------------------------------------------------- | --------------------------------------------------------------- |
+| `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
+| `npm test`                                                | Vitest, fully offline (fake Ollama server)                      |
+| `npm run typecheck`                                       | `tsc --noEmit`                                                  |
+| `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
+| `npm run build`                                           | `tsc` to `dist/`                                                |
+| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs real Ollama)                                 |
+
+Node 26. TypeScript runs directly with Node's built-in type stripping, so:
+
+- import with the `.ts` extension (`import { x } from "./x.ts"`),
+- use `import type` for types,
+- no `enum`, `namespace` or constructor parameter properties (`erasableSyntaxOnly`).
+
+## Map
+
+| File                | Job                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `src/config.ts`     | Constants (models, chunk size, top 3) and `loadSettings()` from environment variables |
+| `src/chunk.ts`      | `chunkText`: 500-character windows, 100 overlap, CRLF normalized                      |
+| `src/similarity.ts` | `cosineSimilarity` (reference/tests) and `distanceToScore`                            |
+| `src/llm.ts`        | The only code that talks to Ollama: `embed`, `generate`, friendly `AppError`s         |
+| `src/store.ts`      | The only code that talks to LanceDB: `writeChunks`, `searchChunks`                    |
+| `src/prompt.ts`     | `buildPrompt`, `toSourceRefs`, `formatSources`, the refusal sentence                  |
+| `src/answer.ts`     | `answerQuestion`: the one function behind both the web server and `npm run ask`       |
+| `src/ingest.ts`     | Read `bakery-docs/`, chunk, embed, store                                              |
+| `src/server.ts`     | Node `http` server: `GET /`, `POST /api/ask` with input validation                    |
+| `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
+| `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
+| `src/telemetry.ts`  | OpenTelemetry stage 1: `initTelemetry`, `withSpan`, `setContent`                      |
+| `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
+| `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
+| `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
+| `docs/design/`      | Approved designs for the app, the factory and monitoring                              |
+
+## Rules
+
+- Tests must pass **offline**. Never make a test call real Ollama; use `test/helpers/fakeOllama.ts`.
+- Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
+- Settings come only from environment variables (`.env.example` lists them). Never commit `.env` or any secret.
+- Spans never contain vectors, keys, headers or environment variables. Question, prompt and answer text may be recorded only through `setContent` (gated by `TRACE_CONTENT`).
+- Keep dependencies minimal. Adding a runtime dependency needs a stated reason in the pull request.
+- Change `bakery-docs/` content only when the ticket asks for it; tests and the README quote it.
+- Do not edit existing tests or `test/acceptance/` to make a failing check pass; fix the code.
+- Keep pull requests small and describe what was verified.

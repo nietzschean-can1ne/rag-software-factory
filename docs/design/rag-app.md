@@ -1,0 +1,98 @@
+# Design: the Moonbeam Bakery Assistant (the RAG app)
+
+Status: approved, implemented as version zero (milestone 0). Decisions dated 2026-12-12.
+
+## Product
+
+A customer help chat on a web page. It answers only from the bakery's own documents and shows the source of every answer. It runs entirely on the user's computer, offline, with no sign-up.
+
+## Principles
+
+- Two model roles, both reached only through `src/llm.ts`: the **Librarian** (an embedding model that turns text into vectors) and the **Writer** (a chat model that writes the answer). Everything else is plain TypeScript.
+- Small and deterministic: pure functions for chunking, similarity and prompt building; sorted file order; temperature 0.
+- Tests never need Ollama. Unit tests plus end-to-end tests run against a fake Ollama HTTP server (`node:http`).
+- Minimal dependencies: LanceDB and OpenTelemetry at runtime; the Node standard library for everything else (native `fetch`, `node:http`).
+
+## Technology
+
+| Choice | Decision |
+| --- | --- |
+| Language | TypeScript on Node 26 (`engines >=26`, `.nvmrc`). Node's built-in type stripping runs `.ts` files in development; imports use `.ts` extensions; `erasableSyntaxOnly` forbids `enum` and `namespace`. |
+| Build | `tsc` compiles `src/` to `dist/` (gitignored). `tsc --noEmit` is the typecheck. |
+| Tests | Vitest. |
+| Lint and format | Biome. |
+| Vector store | LanceDB (`@lancedb/lancedb`), embedded, exact (flat) search by cosine similarity. |
+| Models | Ollama: `nomic-embed-text` for embeddings (with `search_document: ` and `search_query: ` prefixes) and `llama3.2` for answers, temperature 0. |
+| Web | Node's built-in `http` server, one plain HTML and JavaScript page. No framework. |
+| Settings | Environment variables; a gitignored `.env` loaded with `node --env-file-if-exists=.env`; a committed `.env.example`. |
+
+## Layout
+
+```text
+bakery-docs/        menu.md, opening-hours.md, location-and-contact.md, staff-policies.txt, history.md (the corpus)
+public/index.html   the chat page
+src/                config, types, chunk, similarity, prompt, llm, store, answer,
+                    ingest, ask, server, start, telemetry
+test/               unit tests, store test, telemetry test, end-to-end tests
+test/helpers/       fakeOllama.ts and process helpers
+docs/design/        these documents
+.github/            workflows/ci.yml, ISSUE_TEMPLATE/factory-feature.yml
+```
+
+## Data flow
+
+**Ingest** (`npm run ingest`): list `.md` and `.txt` files in `bakery-docs/` (sorted) -> normalize line endings -> cut into chunks of 500 characters with 100 characters of overlap -> embed each file's chunks with the `search_document: ` prefix -> write rows `{id, source, index, text, vector}` to the LanceDB table `chunks` (overwriting any previous table).
+
+**Ask** (`POST /api/ask` or `npm run ask`): embed the question with the `search_query: ` prefix -> LanceDB returns the 3 chunks with the highest cosine similarity -> build the prompt -> `llama3.2` writes the answer -> return `{answer, sources}`. Both entry points call the same function, `answerQuestion` in `src/answer.ts`.
+
+Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` and tells the model to cite them. The code (not the model) produces the Sources list, so sources can never be invented. When the answer is the refusal sentence, the sources list is empty.
+
+## Prompt rules
+
+- Answer only from the CONTEXT.
+- If the CONTEXT does not contain the answer, reply exactly: `I don't know based on the provided documents.`
+- Cite passages like `[1]`.
+
+## Commands
+
+| Command | Behaviour |
+| --- | --- |
+| `npm start` | Build, ingest if the LanceDB data folder is missing, start the server on `127.0.0.1`, print the URL, open the browser (`start`, `open` or `xdg-open`; skipped when `CI` or `NO_OPEN` is set). |
+| `npm run ingest` | Rebuild the vector database from `bakery-docs/`. |
+| `npm run ask "question"` | Answer in the terminal; prints a Sources list with scores. |
+| `npm test`, `npm run typecheck`, `npm run lint`, `npm run build` | Individual gates. |
+| `npm run verify` | All gates: typecheck, lint, test, build. |
+
+## Server
+
+- `GET /` serves the chat page.
+- `POST /api/ask` with `{"question": "..."}` returns `{"answer": "...", "sources": [{"id", "source", "score"}]}`.
+- Input is validated: the body must be JSON (at most 10 KB), `question` must be a non-empty string of at most 500 characters. Errors use friendly messages and the right status: 400 bad input, 405 wrong method, 415 wrong content type, 403 a Host header that is not 127.0.0.1 or localhost (blocks DNS rebinding), 400 also for a malformed request target, 503 when Ollama is unreachable or a model is missing, 502 for other Ollama errors, 500 for anything unexpected (details stay in the server log).
+- Port **2253** (B-A-K-E on a phone keypad), override with `PORT`. It binds to `127.0.0.1` only. If the port is taken, the process exits with a message naming `PORT`. The number avoids 3000, 5173, 8080, 8000, 5000 (macOS AirPlay), 6006, 11434 (Ollama) and the ephemeral and reserved ranges above 32768.
+
+## Settings
+
+`OLLAMA_HOST` (default `http://localhost:11434`), `DOCS_DIR` (`bakery-docs`), `DB_PATH` (`data/lancedb`), `PORT` (`2253`), `NO_OPEN`, `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`. Model names and chunk sizes are constants in `src/config.ts`, not settings. `.env.example` also documents the future `LANGFUSE_*` keys; Langfuse is not used in version zero. Owner rule: always use the United States region (`LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`).
+
+Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks binary scans every pull request; factory agents never receive real keys.
+
+## Tests
+
+Offline, with `test/helpers/fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
+
+- Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
+- Store: LanceDB scores match the reference cosine similarity; overwrite replaces data.
+- End to end: spawn the real `ingest` and `ask` commands and the real server process; check request contents (prefixes, models, temperature 0, top 3), validation errors, friendly Ollama errors, the refusal path, and the port-in-use message.
+- Telemetry: see [monitoring.md](monitoring.md).
+
+## Corpus
+
+A fictional Moonbeam Bakery: the Comet Croissant ($4.50, cardamom), free Wi-Fi password `stardust42`, founded in 2019 by Ada Crumb, the oven called "Big Bertha". A question outside the corpus must produce the refusal sentence.
+
+## Non-goals for version zero
+
+No framework, streaming, chat history, PDF or HTML ingestion, other model providers, re-ranking, incremental ingest, command-line flags, Docker, evaluation harness, or hosting beyond the local computer.
+
+## Future tickets for the factory
+
+Customer and owner requests, each a ticket: clickable sources, streaming answers, chat history, PDF upload, an allergen filter, a minimum-score cut-off, a Gemini provider, an approximate-nearest-neighbour vector index, hybrid keyword (BM25) search, re-ranking, recursive and Markdown-aware chunking, inline citation validation, PDF ingestion, documents in subfolders, incremental re-ingest by content hash, and one ticket per command-line option (`--top-k`, `--min-score`, `--model`, `--filter`, `--show-context`, `--json`, `--stream`). Public hosting (Gemini plus a free host, then Sentry and Grafana) is a later project.
