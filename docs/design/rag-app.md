@@ -29,7 +29,7 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 ## Layout
 
 ```text
-bakery-docs/        menu.md, hours-and-location.md, staff-policies.txt, history.md (the corpus)
+bakery-docs/        menu.md, opening-hours.md, location-and-contact.md, staff-policies.txt, history.md (the corpus)
 public/index.html   the chat page
 src/                config, types, chunk, similarity, prompt, llm, store, answer,
                     ingest, ask, server, start, telemetry
