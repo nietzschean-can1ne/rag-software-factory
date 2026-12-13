@@ -1,12 +1,14 @@
 ﻿# Moonbeam Bakery Assistant (and the software factory that will grow it)
 
+> **Design overview:** [`docs/design/README.md`](docs/design/README.md) is the entry point to the designs: decisions, repository layout, data shapes, data flow and roadmap.
+
 A small web app that answers customers' questions about a bakery, **using only the bakery's own documents**, and shows where each answer came from. It is also a teaching project: every part is small enough to read in one sitting, and this guide explains every idea from zero. You do not need any background in artificial intelligence (AI) or web development to follow it.
 
 - **Free:** the AI models run on your own computer through Ollama. Nothing is sent to the cloud and nothing needs an account.
 - **Cross-platform:** Windows, macOS and Linux.
 - **Offline tests:** the whole test suite runs without any AI model.
 
-> **Status.** Version zero (milestone 0) is finished: the chat app, the tests, the checks that run on GitHub, and the designs. The *software factory* (an AI that builds new features from tickets) and *cloud monitoring* are designed but **not built yet**. Those parts are clearly marked "coming next" below.
+> **Status.** Version zero (milestone 0) is finished: the chat app, the tests, the checks that run on GitHub, and the designs. Factory milestone 1 (a one-shot local run of the *software factory*, an AI that builds new features from tickets) is built but has never been run for real; see section 11. Later factory milestones and cloud monitoring are designed but **not built yet** and are marked "coming next".
 
 ## Contents
 

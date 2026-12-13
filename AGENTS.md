@@ -40,7 +40,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
-| `docs/design/`      | Approved designs for the app, the factory and monitoring. Factory spec and decisions: `docs/design/factory.md` |
+| `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 
 ## Rules
 
