@@ -39,7 +39,7 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. Students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Installing locally stays documented as the fallback.
 - **Why:** the fewer things a student downloads, the fewer setups break.
 - **What we gave up:** personal GitHub accounts get about 120 free Codespaces core hours a month (about 60 hours on the smallest machine); organization accounts get none. Students should set a $0 spending limit.
-- **Open problem:** the bakery app needs **Ollama** (the local model server) and its models. Running Ollama in a small Codespace without a graphics processor will be slow and uses gigabytes of storage. The factory and all tests do not need Ollama (tests use a fake), so this only affects students running the app itself. See question Q4.
+- **Ollama stays local:** the bakery app needs **Ollama** (the local model server), which is too slow in a small Codespace without a graphics processor. Students run the app on their own computer; Codespaces is for the factory, which does not need Ollama (section 8).
 
 ### OF4. Runners are GitHub Actions jobs using the same container image
 
@@ -203,8 +203,6 @@ Reused, moved into `factory-runtime/`: ticket parsing (without the test field), 
 ## 8. Decided by the owner
 
 - **Folder layout:** `factory/` is the spec's Factory root, laid out exactly as the spec's directory tree (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`, and later `skills/`, `webhooks/`, `scorers/`, `benchmarks/`). It holds only spec files. The TypeScript that runs it lives in `factory-runtime/`.
+- **Ollama and Codespaces:** students run the bakery app (which needs Ollama) **locally**, as today. Codespaces is the recommended place to work on and run the **factory**, which never needs Ollama (its tests use a fake). The dev container therefore does not install Ollama.
 - **Schema checking:** **Ajv**, as a development-only dependency, validates every file in `factory/` against the spec's own pinned JSON Schema files. Zod cannot read them (Zod 4.6's `z.fromJSONSchema` does not support the if/then rules the spec uses). Zod still checks our own data: tickets and model replies.
 
-## 9. Questions for the owner
-
-- **Q1. Ollama in Codespaces.** Options: accept that the app is slow in a Codespace; use a smaller model there; or keep the app's own setup local and use Codespaces mainly for the factory.
