@@ -1,5 +1,9 @@
-Report the result on the issue.
+Write the report for the issue's author, in plain language. Do not change any files.
 
-- If the ticket was not ready, comment with the list of what is missing and stop.
-- If the checks passed, open a draft pull request from the branch `factory/issue-N` whose description starts with `Closes #N`, shows the acceptance test first, and lists the changed files and the check results. Then comment on the issue with a link to it.
-- If a check failed, comment on the issue with the check's name and the end of its output.
+Use the results of the earlier stages:
+
+- If triage found the ticket not ready, list exactly what is missing so the author can fix the issue.
+- If a stage's checks failed, name the check and explain what went wrong in one or two sentences.
+- If everything passed, say what changed, which files, and how the acceptance test proves it.
+
+The factory posts your report on the issue and, when the checks passed, opens a draft pull request from the branch `factory/issue-N` whose description starts with `Closes #N` (phase 3; until then it prints the report).

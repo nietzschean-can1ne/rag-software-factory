@@ -8,6 +8,7 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | --------------------------------------------------------- | --------------------------------------------------------------- |
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
 | `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
+| `npm run open-factory -- <issue#> --unsandboxed`          | The Open Factory Spec runtime, phase 2 (needs the agent program and its key; humans only) |
 | `npm test`                                                | Vitest, fully offline (fake Gemini and Ollama servers)         |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
@@ -42,7 +43,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` and `fakeGemini.ts` are fake HTTP servers  |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 | `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phase 1: definitions only, nothing runs them yet; the milestone 1 TypeScript beside them still works |
-| `factory-runtime/`  | `spec.ts` reads and checks a Factory tree against the spec's schemas (`spec-schemas/0.2.0/`, copied unchanged; never edit) |
+| `factory-runtime/`  | Runs `factory/`: `spec.ts` checks the tree against the spec's schemas (`spec-schemas/0.2.0/`, copied unchanged; never edit), `support.ts` refuses unsupported features, `run.ts` runs the blueprint (`npm run open-factory -- <issue#> --unsandboxed`; humans only), `harness.ts`, `checks.ts`, `ticket.ts`. Tests use a fake harness only (`test/factory-runtime.test.ts`) |
 | `docs/factory-guide.md` | Student guide to using the factory: setup, writing a ticket, running, reading the result, troubleshooting |
 
 ## Rules
@@ -54,5 +55,5 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 - Keep dependencies minimal. Adding a runtime dependency needs a stated reason in the pull request.
 - Change `bakery-docs/` content only when the ticket asks for it; tests and the README quote it.
 - Do not edit existing tests or `test/acceptance/` to make a failing check pass; fix the code.
-- `factory/` is protected: the factory itself must never edit it, and tests for it use only the fake model (`test/helpers/fakeModel.ts`) and throwaway git repositories. Never run `npm run factory` in tests or CI.
+- `factory/` is protected: the factory itself must never edit it, and tests for it use only the fake model (`test/helpers/fakeModel.ts`) and throwaway git repositories. Never run `npm run factory` or `npm run open-factory` in tests or CI.
 - Keep pull requests small and describe what was verified.
