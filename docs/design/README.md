@@ -79,7 +79,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │
 ├── factory/                   the software factory (milestone 1)
 │   ├── agent.ts                   the built-in agent: builds the request, parses and applies SEARCH/REPLACE edits
-│   ├── context.ts                 picks which repository files the model sees, within a token budget
+│   ├── context.ts                 picks which repository files the model sees (only files git tracks), within a token budget
 │   ├── events.ts                  writes events.jsonl and adds the events to the active span
 │   ├── gates.ts                   the gate runner and scrubbed environment; `npm run verify` runs it
 │   ├── guard.ts                   the path allowlist and the final-diff check
@@ -295,7 +295,7 @@ At most 20 edits per answer. If any edit is refused or does not match, none is w
 {"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
 ```
 
-Event types today: `run.started`, `ticket.accepted`, `ticket.rejected`, `worktree.created`, `context.picked`, `model.called`, `edit.refused`, `edits.applied`, `gate.passed`, `gate.failed`, `run.finished`. These examples show the shape; no real run has produced them yet.
+Event types today: `run.started`, `ticket.accepted`, `ticket.rejected`, `worktree.created`, `context.picked`, `context.skipped`, `model.called`, `edit.refused`, `edits.applied`, `gate.passed`, `gate.failed`, `run.finished`. These examples show the shape; no real run has produced them yet.
 
 ## 5. Data flow diagrams
 
@@ -342,7 +342,7 @@ src/answer.ts  answerQuestion  (the one shared path)
  3. factory/ticket.ts    trusted author? all sections present? Zod check  -- no: stop, "ticket-rejected"
  4. factory/run.ts       git worktree .factory/worktrees/issue-12, branch factory/issue-12
  5. factory/run.ts       write test/acceptance/issue-12.test.ts, format it, commit it (locked)
- 6. factory/context.ts   pick AGENTS.md, hinted files, best-matching files, within the budget
+ 6. factory/context.ts   pick AGENTS.md, hinted files, best-matching files, within the budget; only files git tracks
  7. factory/agent.ts     build the request (system prompt from factory/prompts/system.md)
     factory/llm.ts       ONE call to the model
  8. factory/agent.ts     parse SEARCH/REPLACE blocks; factory/guard.ts allowlist; apply all or nothing

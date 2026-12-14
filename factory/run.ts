@@ -140,7 +140,9 @@ export async function runFactory(issueNumber: number, deps: RunDeps): Promise<Ru
         "factory.attempt",
         { "factory.attempt": 1 },
         async () => {
-          const context = pickContext(worktree, ticket, settings.contextTokens);
+          const context = pickContext(worktree, ticket, settings.contextTokens, (path, reason) =>
+            log.emit("context.skipped", { path, reason }),
+          );
           log.emit("context.picked", { files: context.map((file) => file.path).join(",") });
 
           const started = Date.now();
