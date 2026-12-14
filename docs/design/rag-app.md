@@ -10,7 +10,7 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 
 - Two model roles, both reached only through `src/llm.ts`: the **Librarian** (an embedding model that turns text into vectors) and the **Writer** (a chat model that writes the answer). Everything else is plain TypeScript.
 - Small and deterministic: pure functions for chunking, similarity and prompt building; sorted file order; temperature 0.
-- Tests never need a real model. Unit tests plus end-to-end tests run against a fake Gemini and a fake Ollama HTTP server (`node:http`).
+- The fast Vitest suite never needs a real model: unit tests plus end-to-end tests run against a fake Gemini and a fake Ollama HTTP server (`node:http`), which keeps it fast, free, deterministic and usable by forks without a key. Why each fake exists: fake Gemini and fake Ollama for fast offline app tests; the fake model for scripted factory tests; the temporary git repository is real git. The Playwright browser test (`browser/app.spec.ts`) uses real Gemini when `GEMINI_API_KEY` is set and the fake otherwise; CI runs it on Ubuntu, Windows and macOS and shows screenshots on each pull request (decision 2026-12-14).
 - Minimal dependencies: LanceDB and OpenTelemetry at runtime; the Node standard library for everything else (native `fetch`, `node:http`).
 
 ## Technology
@@ -79,8 +79,9 @@ Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks bina
 
 ## Tests
 
-Offline, with `test/helpers/fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
+The fast suite is offline, with `test/helpers/fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
 
+- Browser (Playwright, separate from `npm test`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
 - Store: LanceDB scores match the reference cosine similarity; overwrite replaces data.
 - End to end: spawn the real `ingest` and `ask` commands and the real server process; check request contents (prefixes, models, temperature 0, top 3), validation errors, friendly Ollama errors, the refusal path, and the port-in-use message.

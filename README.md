@@ -6,7 +6,7 @@ A small web app that answers customers' questions about a bakery, **using only t
 
 - **Free:** it uses the free tier of Google's Gemini API (one free key, no model download). Ollama is an optional choice that runs everything on your own computer.
 - **Cross-platform:** Windows, macOS and Linux.
-- **Offline tests:** the whole test suite runs without any AI model.
+- **Fast offline tests:** the main test suite (`npm test`) runs in seconds without any AI model or internet. A separate browser test uses real Gemini when a key is available and puts screenshots on every pull request.
 
 > **Status.** Version zero (milestone 0) is finished: the chat app, the tests, the checks that run on GitHub, and the designs. Factory milestone 1 (a one-shot local run of the *software factory*, an AI that builds new features from tickets) is built but has never been run for real; see section 11. Later factory milestones and cloud monitoring are designed but **not built yet** and are marked "coming next".
 
@@ -236,7 +236,8 @@ Each answer is followed by its sources, such as `[1] menu.md#0 (score 0.71)`: th
 | `npm start` | Build, ingest if needed, start the server, open the browser |
 | `npm run ingest` | Rebuild the database from `bakery-docs/` (do this after editing the documents) |
 | `npm run ask "question"` | Ask from the terminal; prints the answer and a Sources list |
-| `npm test` | Run all tests (offline; no Ollama needed) |
+| `npm test` | Run the fast tests (offline, with pretend AI servers; no key or Ollama needed) |
+| `npm run test:browser` | Open the chat page in a real browser and save screenshots (real Gemini if `GEMINI_API_KEY` is set, otherwise a pretend Gemini); see "Playwright" in section 9 |
 | `npm run typecheck` | Check types with the TypeScript compiler, without writing files |
 | `npm run lint` | Check style and common mistakes with Biome |
 | `npm run format` | Let Biome fix formatting |
@@ -319,6 +320,7 @@ src/
   telemetry.ts       tracing
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
 test/                tests; test/helpers/fakeOllama.ts and fakeGemini.ts are pretend Ollama and Gemini, fakeModel.ts a pretend Gemini
+browser/             the Playwright browser test (browser/app.spec.ts) and its screenshots; config in playwright.config.ts
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
@@ -377,7 +379,27 @@ The industry standard (an open specification and libraries) for traces. Learning
 
 ### Vitest and the fake Ollama server
 
-**Vitest** is a fast test runner for TypeScript. Tests must never depend on a real AI model, which is slow and gives slightly different answers on different machines. So [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) is a tiny web server that pretends to be Ollama: it turns words into numbers by hashing them (similar wording gives similar vectors), returns a canned answer, and **records every request** so tests can check exactly what the app sent (the prefixes, the model names, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
+**Vitest** is a fast test runner for TypeScript. The fast suite (`npm test`) never calls a real AI model: a real model is slow, costs quota, needs a key (so it would fail for anyone who forks the repository) and gives slightly different answers each time. Faking it is standard practice: tests stay fast, free and repeatable, and work for everybody. Real Gemini is still used where it matters: by the browser test below and by manual checks such as `npm run ask`. [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) is a tiny web server that pretends to be Ollama: it turns words into numbers by hashing them (similar wording gives similar vectors), returns a canned answer, and **records every request** so tests can check exactly what the app sent (the prefixes, the model names, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
+
+**Why each pretend piece exists:**
+
+| Pretend piece | Why |
+| --- | --- |
+| `fakeGemini.ts` and `fakeOllama.ts` (pretend web servers for the two AI services) | Fast, free, repeatable tests of the app with no key, no download and no internet. Because they record each request, tests can check exactly what the app sent |
+| `fakeModel.ts` (a pretend chat model) | Lets the software factory's tests run a scripted "conversation" with the coding agent, so a factory run is deterministic and costs nothing |
+| `tempRepo.ts` (a throwaway **real** Git repository in a temporary folder) | Not pretend: the factory's Git steps are tested against genuine Git, in a folder that is deleted afterwards, so your own repository is never touched |
+
+### Playwright and the browser screenshot test
+
+**Playwright** (a free browser automation library from Microsoft) drives a real Chromium browser like a person would. The test in [`browser/app.spec.ts`](browser/app.spec.ts) starts the app, opens the chat page, takes `01-page-loaded.png`, types the question "How much is a Comet Croissant?" (`02-question-typed.png`), clicks Ask, waits for the answer and takes `03-answer-shown.png`. It checks the answer loosely (not empty, cites `menu.md`, and with real Gemini mentions the price 4.50), never word for word, because a real model words things differently each time.
+
+- **Two modes, chosen automatically.** If the environment variable `GEMINI_API_KEY` is set, the test uses **real Gemini** (real embeddings and a real answer). If not (a fork, or your computer without a key), it uses the pretend Gemini from the fast tests, and every screenshot is stamped **fake Gemini** in the top corner so nobody mistakes it for the real thing. The key is never printed, saved in a screenshot or committed.
+- **Run it locally:** `npm install`, then once `npx playwright install chromium` (downloads the browser), then `npm run test:browser`. To use real Gemini, set the key in your shell for that run (for example `GEMINI_API_KEY=... npm run test:browser` on macOS or Linux; the `.env` file is not read by this test).
+- **Where the screenshots go locally:** `screenshots/<branch>-<short commit>/<operating system>/` (for example `screenshots/my-branch-1a2b3c4/windows/`). The folder is gitignored. A small `mode.txt` records "real Gemini" or "fake Gemini".
+- **On a pull request:** GitHub Actions (GitHub's built-in automation, see `.github/workflows/ci.yml`) runs the test on Ubuntu, Windows and macOS. For pull requests from this repository, a bot posts (and later updates) **one comment** with a table: a row per step, a column per operating system, so you can see the pictures without downloading anything. The comment says whether real or fake Gemini was used and for which commit.
+- **Fallback (pull requests from forks, which cannot write to this repository):** open the run's page under the **Checks** tab; the screenshots are attached as artifacts (downloadable zip files) named `screenshots-pr-<number>-<os>-<short commit>`.
+- **The `screenshots` branch:** the images in the comment are stored on a special branch called `screenshots`, which has no connection to `main` (an *orphan* branch, with its own separate history), in folders `pr-<number>/<short commit>/<os>/`. **Never merge the `screenshots` branch into `main`**; it only exists to host pictures.
+- **Repository owner only:** for real Gemini in CI, add the secret `GEMINI_API_KEY` in GitHub under **Settings → Secrets and variables → Actions → New repository secret**. Until it exists, CI uses the pretend Gemini and the comment says so. Secrets are never given to pull requests from forks.
 
 ### Biome
 
@@ -409,6 +431,8 @@ The server is about 100 lines of Node's built-in `http` module, and the page is 
 2. **`lint`** style and likely mistakes;
 3. **`test`** behavior;
 4. **`build`** the program compiles.
+
+`npm run verify` stays fast and offline. The browser test (`npm run test:browser`, see Playwright in section 9) is separate: it needs a downloaded browser, so CI runs it on every pull request on all three operating systems.
 
 What the tests cover: chunk boundaries, overlap and line endings; cosine similarity edge cases; the exact prompt text; that LanceDB's scores agree with our reference similarity; the full ingest and ask commands and the server (input checks, friendly errors, refusal, port in use) against the fake Ollama; and every tracing rule (span tree, attributes, content switch, errors). None of them need Ollama or an internet connection.
 
