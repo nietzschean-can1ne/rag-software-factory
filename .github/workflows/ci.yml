@@ -39,8 +39,6 @@ jobs:
           - { os: windows-latest, name: windows }
           - { os: macos-latest, name: macos }
     env:
-      # Empty on forks and until the owner adds the repository secret: the test then uses the fake Gemini.
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       SCREENSHOT_DIR: screenshots/${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
@@ -50,7 +48,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # The key goes to this one step only (not to npm ci). Empty on forks and until the owner adds the
+      # repository secret: the test then uses the fake Gemini.
       - run: npm run test:browser
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - name: Name the screenshots after the pull request and commit
         if: always()
         shell: bash
