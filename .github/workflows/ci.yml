@@ -143,6 +143,9 @@ jobs:
               echo "> These ran against **real Gemini**."
             fi
             echo
+            if [ -z "$steps" ]; then
+              echo "**No screenshots were produced: the browser test failed on every operating system. See the \`browser screenshots\` jobs of this run.**"
+            fi
             echo "| Step | Ubuntu | Windows | macOS |"
             echo "| --- | --- | --- | --- |"
             for step in $steps; do
