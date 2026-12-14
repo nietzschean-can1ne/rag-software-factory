@@ -436,7 +436,7 @@ Run it with `npm run factory -- 12` (12 is the issue number).
 2. **Check the ticket** with Zod (a small library that checks data has the right shape). An incomplete ticket stops the run with a clear message.
 3. **Make a git worktree** at `.factory/worktrees/issue-12`: a second working folder on its own branch (`factory/issue-12`), so your own files are never touched. The folder `.factory/` is ignored by git.
 4. **Lock the acceptance test**: the test from the ticket is saved as `test/acceptance/issue-12.test.ts` and committed. From then on nothing is allowed to change it.
-5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters).
+5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters). Only files that git tracks are ever considered, so a stray secrets file, local notes or anything git ignores is never sent to the model; a file named in the ticket that git does not track is skipped and logged.
 6. **Ask the model once** for edits (see "The built-in agent" below).
 7. **Apply the edits**, but only if every edit is allowed and matches. If any edit is refused, nothing is written.
 8. **Run the gates once**, cheapest first, with a scrubbed environment: `biome check --write` (a fix step that tidies formatting, not a gate), then the **guard**, then `typecheck`, `lint`, `test` and `build`. The run stops at the first failing gate.
