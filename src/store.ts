@@ -1,4 +1,8 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
+import { embedModelName, type Settings } from "./config.ts";
 import { AppError } from "./llm.ts";
 import { distanceToScore } from "./similarity.ts";
 import type { Chunk, ScoredChunk } from "./types.ts";
@@ -34,4 +38,53 @@ export async function searchChunks(
     text: String(r.text),
     score: distanceToScore(Number(r._distance)),
   }));
+}
+
+/** Which model made the stored vectors. Vectors from different models cannot be compared. */
+interface IndexInfo {
+  provider: string;
+  model: string;
+  dimensions: number;
+}
+
+const INFO_FILE = "embedder.json";
+
+const describe = (info: IndexInfo) =>
+  `${info.provider} (${info.model}, ${info.dimensions} dimensions)`;
+
+function currentInfo(settings: Settings, dimensions: number): IndexInfo {
+  return { provider: settings.provider, model: embedModelName(settings), dimensions };
+}
+
+/** Records, next to the chunks, which provider and model built them. Call after `writeChunks`. */
+export async function writeIndexInfo(settings: Settings, dimensions: number): Promise<void> {
+  await mkdir(settings.dbPath, { recursive: true });
+  await writeFile(
+    join(settings.dbPath, INFO_FILE),
+    JSON.stringify(currentInfo(settings, dimensions)),
+  );
+}
+
+/** Refuses to search vectors that another provider or model made (or that predate this check). */
+export async function assertIndexMatches(settings: Settings, dimensions: number): Promise<void> {
+  if (!existsSync(settings.dbPath)) return; // searchChunks explains that nothing was ingested yet
+  const now = currentInfo(settings, dimensions);
+  let stored: IndexInfo | undefined;
+  try {
+    stored = JSON.parse(await readFile(join(settings.dbPath, INFO_FILE), "utf8")) as IndexInfo;
+  } catch {
+    // A database without the file was built before providers existed, or is damaged.
+  }
+  if (
+    stored?.provider === now.provider &&
+    stored.model === now.model &&
+    stored.dimensions === now.dimensions
+  ) {
+    return;
+  }
+  const was = stored ? `built with ${describe(stored)}` : "built by an older version";
+  throw new AppError(
+    `The bakery database was ${was}, but the app is now set to ${describe(now)}. Re-run: npm run ingest`,
+    503,
+  );
 }

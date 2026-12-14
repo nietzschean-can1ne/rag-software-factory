@@ -2,7 +2,7 @@ import { trace } from "@opentelemetry/api";
 import { type Settings, TOP_K } from "./config.ts";
 import { embed, generate } from "./llm.ts";
 import { buildPrompt, REFUSAL, toSourceRefs } from "./prompt.ts";
-import { searchChunks } from "./store.ts";
+import { assertIndexMatches, searchChunks } from "./store.ts";
 import { setContent, withSpan } from "./telemetry.ts";
 import type { Answer } from "./types.ts";
 
@@ -14,11 +14,12 @@ export async function answerQuestion(settings: Settings, question: string): Prom
   const root = trace.getActiveSpan();
   if (root) setContent(root, "langfuse.observation.input", question);
 
-  const [queryVector] = await embed(settings.ollamaHost, "query", [question]);
+  const [queryVector] = await embed(settings, "query", [question]);
   const chunks = await withSpan(
     "retrieval",
     { "gen_ai.operation.name": "retrieval", "rag.retrieval.top_k": TOP_K },
     async (span) => {
+      await assertIndexMatches(settings, (queryVector as number[]).length);
       const found = await searchChunks(settings.dbPath, queryVector as number[], TOP_K);
       span.setAttribute(
         "rag.retrieval.results",
@@ -30,7 +31,7 @@ export async function answerQuestion(settings: Settings, question: string): Prom
     },
   );
   const prompt = await withSpan("prompt.build", {}, async () => buildPrompt(question, chunks));
-  const text = await generate(settings.ollamaHost, prompt);
+  const text = await generate(settings, prompt);
 
   // A refusal cites nothing, so showing "sources" next to it would mislead the customer.
   const refused = text.includes(REFUSAL);

@@ -10,7 +10,10 @@ export const projectRoot = new URL("../../", import.meta.url).pathname.replace(
 export function appEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (/^(OTEL_|OLLAMA_|PORT$|DOCS_DIR$|DB_PATH$|TRACE_CONTENT$)/.test(key)) delete env[key];
+    if (
+      /^(OTEL_|OLLAMA_|GEMINI_|MODEL_PROVIDER$|PORT$|DOCS_DIR$|DB_PATH$|TRACE_CONTENT$)/.test(key)
+    )
+      delete env[key];
   }
   return { ...env, CI: "1", ...extra };
 }

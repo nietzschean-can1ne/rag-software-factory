@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { chunkText } from "./chunk.ts";
 import { CHUNK_OVERLAP, CHUNK_SIZE, loadSettings, type Settings } from "./config.ts";
 import { embed } from "./llm.ts";
-import { type StoredChunk, writeChunks } from "./store.ts";
+import { type StoredChunk, writeChunks, writeIndexInfo } from "./store.ts";
 import { initTelemetry, withSpan } from "./telemetry.ts";
 
 /** Document files that get ingested, in a stable order so results never depend on disk order. */
@@ -22,7 +22,7 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
       const text = await readFile(join(settings.docsDir, file), "utf8");
       const chunks = chunkText(file, text, CHUNK_SIZE, CHUNK_OVERLAP);
       const vectors = await embed(
-        settings.ollamaHost,
+        settings,
         "document",
         chunks.map((c) => c.text),
       );
@@ -33,6 +33,7 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
     await withSpan("lancedb.write", { "rag.chunks": rows.length }, () =>
       writeChunks(settings.dbPath, rows),
     );
+    await writeIndexInfo(settings, rows[0]?.vector.length ?? 0);
     root.setAttributes({ "rag.files": files.length, "rag.chunks": rows.length });
     return { files: files.length, chunks: rows.length };
   });

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { HOST, loadSettings } from "./config.ts";
 import { ingest } from "./ingest.ts";
+import { assertModelReady } from "./llm.ts";
 import { createAppServer, listen } from "./server.ts";
 import { initTelemetry } from "./telemetry.ts";
 
@@ -21,6 +22,7 @@ function openBrowser(url: string): void {
 
 async function main(): Promise<void> {
   const settings = loadSettings();
+  assertModelReady(settings);
   initTelemetry({
     serviceName: settings.serviceName,
     exporter: settings.traceExporter,
