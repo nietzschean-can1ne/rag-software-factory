@@ -306,6 +306,7 @@ src/
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
 test/                tests; test/helpers/fakeOllama.ts is a pretend Ollama, fakeModel.ts a pretend Gemini
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
+docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
 .github/             CI workflow (ci.yml) and the factory ticket form
 AGENTS.md            quick map and rules for AI coding agents
@@ -400,6 +401,8 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 ## 11. The software factory (milestone 1 is built)
 
 > **Using it?** The step-by-step student guide is [`docs/factory-guide.md`](docs/factory-guide.md): setup checklist, a worked example ticket, how to read the result, how to open a pull request yourself, and troubleshooting. This section explains the ideas.
+
+> **What to build next?** [`docs/backlog.md`](docs/backlog.md) lists every planned feature with its size, files, whether it needs a new dependency, and whether the factory can build it, plus a suggested order.
 
 > **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 

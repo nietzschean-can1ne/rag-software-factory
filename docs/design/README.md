@@ -71,6 +71,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── opening-hours.md           opening hours (its own file so retrieval finds it)
 │   └── staff-policies.txt         customer and staff policies: refunds, pre-orders (a .txt file, to show both formats work)
 │
+├── docs/backlog.md            every planned future feature, in a suggested order
 ├── docs/design/               the approved designs
 │   ├── README.md                  this overview
 │   ├── factory.md                 the factory specification and its decisions
@@ -367,6 +368,8 @@ src/answer.ts  answerQuestion  (the one shared path)
 | M5 | Auto-merge after the owner approves the first few pull requests | Planned |
 | M6 | Answer-quality evaluation | Planned |
 | M7 | Other agents, a planner, a red-green check | Planned |
+
+Every future app and monitoring feature, with sizes and a suggested order, is in [`docs/backlog.md`](../backlog.md).
 
 Also planned: Langfuse tracing (United States region), Sentry and Grafana when the app is hosted, Docker isolation for the gates.
 
