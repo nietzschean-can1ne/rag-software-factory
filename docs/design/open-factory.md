@@ -32,7 +32,7 @@ Each decision lists what we gave up, as in `factory.md`.
 
 - **Decision:** the issue form keeps Summary, Usage example, Acceptance criteria (Given / When / Then), Files hint and Out of scope. The "Acceptance test (Vitest code)" field is removed. The factory writes the test from the acceptance criteria.
 - **Why:** people who file issues do not write code. This matches the spec, where a task is a prompt plus success criteria written in prose.
-- **What we gave up:** the test is no longer written by an independent person. Decision OF6 puts a person back in charge of it.
+- **What we gave up:** the test is no longer written by an independent person. Decision OF6 sets the rules that keep it honest.
 
 ### OF3. Codespaces is the recommended way to work
 
@@ -53,11 +53,15 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Why:** the factory should work with any model; these three cover the major providers, and all three name `claude-code`, `codex` and `gemini` as example harness types in the spec.
 - **What we gave up:** Claude Code and Codex need a paid key or subscription. A harness the runtime does not know is refused (OF1).
 
-### OF6. A person approves the generated test before any feature code is written
+### OF6. No approval step for the test; strict rules keep it honest instead
 
-- **Decision:** the blueprint has a **gate** (in the spec, a gate is a pause for human approval) after the test is written. The factory posts the generated test as a comment on the issue and stops. The owner or a collaborator approves by adding the label `factory:tests-approved`, or asks for changes with a comment. Only then does implementation start.
-- **Why:** if the model writes both the test and the code, it grades its own homework. A person reading the test keeps the test an independent judge, without anyone writing code.
-- **What we gave up:** each ticket needs two moments of human attention (approve the test, review the pull request).
+- **Decision:** the generated test is **not** sent to a person for approval. The run goes straight from writing the test to implementing the feature. To stop the model grading its own homework, these rules apply, and the test writer's instructions (`workers/test-writer/worker.md`) state them plainly:
+  - **Never write a test that passes in order to avoid writing a good test.** A test exists to prove the feature works; a test that is easy to pass proves nothing.
+  - Every Given / When / Then line in the ticket becomes at least one real check (`expect(...)`) on the behaviour it describes. No empty tests, no tests that only check that something "is defined", no skipped tests.
+  - The test must **fail** before the feature exists (OF8).
+  - The test is written by a **separate worker**, from the ticket alone, before any feature code exists. The implementer cannot change it afterwards (OF7).
+- **Why:** the owner decided tickets need no human step before implementation. These rules keep the test an independent, demanding judge without one.
+- **What we gave up:** nobody reads the test before the feature is built. A weak test is caught later: by the person reviewing the pull request, which shows the test first, and by scorers in phase 5.
 
 ### OF7. Our automatic checks stay, and are renamed "checks"
 
@@ -67,7 +71,7 @@ Each decision lists what we gave up, as in `factory.md`.
 
 ### OF8. The test must fail before the feature exists
 
-- **Decision:** after the test is written, and before the gate, the runtime runs it once and requires it to **fail**. A test that already passes proves nothing and is sent back to the test writer.
+- **Decision:** after the test is written, and before implementation starts, the runtime runs it once and requires it to **fail**. A test that already passes proves nothing and is sent back to the test writer.
 - **Why:** milestone 1 never checked this.
 - **What we gave up:** one extra test run per ticket (seconds).
 
@@ -89,15 +93,13 @@ Issue filed with the form (plain language)
                  1. triage       is the ticket complete and in scope? (else: comment and stop)
                  2. write-tests  test writer turns Given/When/Then into test/acceptance/issue-N.test.ts
                                  runtime: the test must FAIL today (OF8)
-                 3. GATE         test posted on the issue; run stops
-  └─ label "factory:tests-approved" added by a trusted person
-       └─ automation: second job resumes from branch factory/issue-N
-                 4. implement    implementer edits src/ (and may add new tests)
+                                 the test is committed and locked
+                 3. implement    implementer edits src/ (and may add new tests)
                                  runtime checks: verify + locked test unchanged + protected paths (OF7)
-                 5. handoff      draft pull request "Closes #N", summary comment on the issue
+                 4. handoff      draft pull request "Closes #N", summary comment on the issue
 ```
 
-Between the gate and the second job, nothing is stored outside Git and GitHub: the locked test is committed on the branch `factory/issue-N`, and the issue holds the conversation. A failed check or a refusal becomes a comment on the issue, so a run is always visible on GitHub (milestone 1 left no trace there).
+One GitHub Actions job runs the whole blueprint. Nothing is stored outside Git and GitHub: the locked test is committed on the branch `factory/issue-N`, and the issue holds the conversation. A failed check or a refusal becomes a comment on the issue, so a run is always visible on GitHub (milestone 1 left no trace there).
 
 ## 4. The files
 
@@ -114,7 +116,6 @@ factory/
   workers/test-writer/worker.md     writes the acceptance test from the criteria
   workers/implementer/worker.md     writes the feature
   automations/intake/automation.md  trigger: issue labelled "factory"
-  automations/tests-approved/automation.md   trigger: label "factory:tests-approved"
   runners/linux.yaml                the Docker image built from .devcontainer/
 factory-runtime/                    our runtime (TypeScript), reused from milestone 1 where possible
 .devcontainer/devcontainer.json     Codespaces and runner image
@@ -155,15 +156,7 @@ blueprint:
       worker: test-writer
       prompt: { file: stages/write-tests.md }
       outputs: The locked acceptance test file.
-      gates:
-        tests_signoff:
-          prompt: Read the generated test and approve it, or ask for changes.
-          outputs: "'approved', or 'revise' with feedback."
-      to:
-        - stage: implement
-          when: The test was approved.
-        - stage: write-tests
-          when: The reviewer asked for changes.
+      to: implement
     implement:
       worker: implementer
       prompt: { file: stages/implement.md }
@@ -182,7 +175,8 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 
 | Spec part | Plan | Phase |
 | --- | --- | --- |
-| `factory.yaml`, workers, stages, blueprint, gates | supported | 1-2 |
+| `factory.yaml`, workers, stages, blueprint | supported | 1-2 |
+| Blueprint `gates` (human approval) | supported by the runtime, not used by our blueprint (OF6) | 2 |
 | Harness types `claude-code`, `codex`, `gemini` | supported; other types refused | 2 |
 | Automations: GitHub `issue_labeled` | supported; other providers and cron refused | 3 |
 | Runners: Linux with `dockerImage` | supported (GitHub Actions); macOS and Windows refused | 3 |
@@ -197,7 +191,7 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 
 0. **This design**, approved by the owner. Also: close PR #5 and carry its useful parts (blank issues off, `CONTRIBUTING.md`, the guide link) into phase 4.
 1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet.
-2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, stop at the gate and resume, run the checks, call the three harnesses. Tested offline with a fake harness, as today.
+2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today.
 3. **Cloud:** dev container, runner image, the `factory.yml` workflow, both automations, secrets, network policy.
 4. **Plain-language issue form**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.
 5. **Scorers and benchmarks.**
@@ -209,7 +203,5 @@ Reused, moved into `factory-runtime/`: ticket parsing (without the test field), 
 ## 8. Questions for the owner
 
 - **Q1. Folder names.** Definition in `factory/`, runtime in `factory-runtime/`. Alternatives: keep everything in `factory/` with the spec tree in `factory/spec/`.
-- **Q2. Approving the test.** A label (`factory:tests-approved`) as proposed, or a comment such as `/approve`?
-- **Q3. A schema validation library.** The spec's schemas are JSON Schema documents. Checking files against them needs a validator such as Ajv (a widely used JSON Schema library). That is a new dependency; the alternative is rewriting the schemas by hand in Zod, which would drift from the spec.
-- **Q4. Ollama in Codespaces.** Options: accept that the app is slow in a Codespace; use a smaller model there; or keep the app's own setup local and use Codespaces mainly for the factory.
-- **Q5. Who may approve.** Owner only, or any collaborator?
+- **Q2. Checking files against the spec's schemas.** The spec publishes its rules as JSON Schema files. Zod (already used here) cannot read them: Zod 4.6's `z.fromJSONSchema` stops with "Conditional schemas (if/then/else) are not supported", and the spec's schemas use if/then. Options: (a) add **Ajv** (the standard JavaScript JSON Schema checker) as a development-only dependency and validate against the spec's own files; (b) rewrite the rules by hand in Zod, which then has to be kept in step with every spec release. Zod keeps checking our own data (tickets, model replies) either way.
+- **Q3. Ollama in Codespaces.** Options: accept that the app is slow in a Codespace; use a smaller model there; or keep the app's own setup local and use Codespaces mainly for the factory.
