@@ -41,6 +41,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
+| `docs/factory-guide.md` | Student guide to using the factory: setup, writing a ticket, running, reading the result, troubleshooting |
 
 ## Rules
 

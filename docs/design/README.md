@@ -14,6 +14,7 @@ This is the entry point to `docs/design/`. It is written for students. Every abb
 | --- | --- |
 | [`rag-app.md`](rag-app.md) | The bakery assistant: data, retrieval, prompts, tests |
 | [`factory.md`](factory.md) | The software factory: flow, files, 22 decisions with reasons and tradeoffs, roadmap |
+| [`../factory-guide.md`](../factory-guide.md) | Student guide to using the factory: setup, tickets, running, troubleshooting |
 | [`monitoring.md`](monitoring.md) | Tracing and monitoring plan, including the factory's spans |
 
 ## 2. Decisions so far
@@ -286,7 +287,7 @@ At most 20 edits per answer. If any edit is refused or does not match, none is w
 
 ### 4.7 An `events.jsonl` line
 
-`.factory/runs/12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
+`.factory/runs/issue-12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
 
 ```json
 {"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-2.5-flash"}
@@ -350,7 +351,7 @@ src/answer.ts  answerQuestion  (the one shared path)
 10. factory/gates.ts     scrubbed environment; gates in order, stop at the first failure:
     factory/guard.ts       guard -> typecheck -> lint -> test -> build   -- failure: "gates-failed"
 11. factory/run.ts       print the summary; leave the worktree for review     -- all pass: "passed"
-    factory/events.ts    every step above is also appended to .factory/runs/12/events.jsonl
+    factory/events.ts    every step above is also appended to .factory/runs/issue-12/events.jsonl
                          and recorded as spans: factory.run > factory.attempt > chat, factory.edits.apply, factory.gate
 ```
 

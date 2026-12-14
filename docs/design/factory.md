@@ -57,7 +57,7 @@ Steps marked "later" are planned, not built.
                                               format fix -> guard -> typecheck -> lint -> test -> build
                                               |                      -- first failure stops the run
                                               v
-                                            result summary + .factory/runs/12/events.jsonl
+                                            result summary + .factory/runs/issue-12/events.jsonl
                                               |
  pull request  <---------- (later) -----------+
    |
@@ -91,7 +91,7 @@ Command: `npm run factory -- 12` (12 is the issue number).
 10. **Run the gates once**, in the worktree, with a scrubbed environment: guard, `typecheck`, `lint`, `test`, `build`. The first failing gate stops the run.
 11. **Report.** A summary prints the status, changed files, each gate's result and where the worktree and event log are. The statuses are `passed`, `ticket-rejected`, `edits-rejected` and `gates-failed`. The exit code is 0 only for `passed`. The worktree is left in place for review; the student commits it by hand (milestone 3 will do this automatically).
 
-Everything in steps 2 to 10 is recorded in `.factory/runs/12/events.jsonl` and as tracing spans (decision D18).
+Everything in steps 2 to 10 is recorded in `.factory/runs/issue-12/events.jsonl` and as tracing spans (decision D18).
 
 ## 5. The files in `factory/`
 
@@ -236,7 +236,7 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D18. Logging: `events.jsonl` now, tracing and Langfuse later
 
-- **Decision:** every run writes `.factory/runs/<issue>/events.jsonl` (one JSON record per line: run started, ticket accepted or rejected, worktree created, context picked, model called with token counts and delay, edits applied or refused, each gate passed or failed with its last lines of output, run finished). `factory/events.ts` also adds each event to the active **span** (one timed step in a trace) using the existing `src/telemetry.ts`. The span tree is `factory.run` (session `issue-N`) containing `factory.ticket.parse`, `factory.attempt` (a `chat` span for the model and `factory.edits.apply`) and one `factory.gate` per gate. Sending spans to **Langfuse** (a dashboard for AI applications), United States region, is a later ticket **(planned)**. Prompt and answer text is recorded on spans only when `TRACE_CONTENT=true`.
+- **Decision:** every run writes `.factory/runs/issue-<issue number>/events.jsonl` (one JSON record per line: run started, ticket accepted or rejected, worktree created, context picked, model called with token counts and delay, edits applied or refused, each gate passed or failed with its last lines of output, run finished). `factory/events.ts` also adds each event to the active **span** (one timed step in a trace) using the existing `src/telemetry.ts`. The span tree is `factory.run` (session `issue-N`) containing `factory.ticket.parse`, `factory.attempt` (a `chat` span for the model and `factory.edits.apply`) and one `factory.gate` per gate. Sending spans to **Langfuse** (a dashboard for AI applications), United States region, is a later ticket **(planned)**. Prompt and answer text is recorded on spans only when `TRACE_CONTENT=true`.
 - **Why:** the owner wants maximum logging so every run can be understood afterwards and shown in teaching. A plain file needs no account.
 - **What we gave up (tradeoff):** logs can hold ticket text and error output, so they stay in the gitignored `.factory/` folder. Spans never hold keys, headers or environment variables.
 - **Alternatives considered:** console output only (lost when the window closes); a hosted dashboard first (needs sign-up before anything works).
