@@ -6,8 +6,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        The factory reads this form, edits the code, and opens a pull request.
-        It only accepts complete tickets. Add the `factory` label when you are ready for it to start.
+        The factory reads this form and asks an AI model to write the code. You start it yourself with
+        `npm run factory -- <issue number>`, then review the result and open the pull request.
+        Labels are ignored. If you edit the issue later, keep every ### heading: a missing section is rejected.
+
+        New to this? Read the guide and its worked example first:
+        https://github.com/nietzschean-can1ne/rag-software-factory/blob/main/docs/factory-guide.md#2-writing-a-ticket
   - type: textarea
     id: summary
     attributes:
@@ -28,7 +32,7 @@ body:
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: One Given / When / Then per line.
+      description: One Given / When / Then per line. Lines must start with the words Given, When and Then, or the ticket is rejected.
       placeholder: |
         Given the bakery documents are ingested
         When I ask about the croissant price
@@ -42,6 +46,8 @@ body:
       description: >-
         Test code that fails today and must pass when the feature is done. It is saved as
         test/acceptance/issue-N.test.ts and locked: the factory is not allowed to edit it.
+        It must contain an it(...) or test(...) block. Before filing, save it in your own copy of the
+        repository, run `npx vitest run <file>` and watch it fail for the right reason.
       render: typescript
     validations:
       required: true
@@ -49,7 +55,7 @@ body:
     id: files
     attributes:
       label: Files hint
-      description: Optional. Files the change most likely touches.
+      description: Optional. Files the change most likely touches. The model only sees some files, so name the important ones.
       placeholder: src/answer.ts, src/server.ts
   - type: textarea
     id: out-of-scope
@@ -61,4 +67,4 @@ body:
     attributes:
       label: Dependencies
       options:
-        - label: Allow adding new dependencies (otherwise a ticket that needs one is handed back to a human)
+        - label: "Allow adding new dependencies (milestone 1 ignores this box: the factory never adds dependencies)"

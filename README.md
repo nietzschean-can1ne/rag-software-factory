@@ -307,8 +307,9 @@ factory/             the software factory (section 11): run, ticket, agent, gate
 test/                tests; test/helpers/fakeOllama.ts is a pretend Ollama, fakeModel.ts a pretend Gemini
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
-.github/             CI workflow (ci.yml) and the factory ticket form
+.github/             CI workflow (ci.yml), the factory ticket form, and config.yml (blank issues off)
 AGENTS.md            quick map and rules for AI coding agents
+CONTRIBUTING.md      how to file a feature request (points to the factory guide)
 .env.example         every setting, documented
 ```
 
