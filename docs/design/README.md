@@ -30,7 +30,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Vector storage | **LanceDB**, a database that stores vectors in a local folder (`data/lancedb`), with exact (flat) search by cosine similarity | No server to install; the data is tiny, so exact search is fast enough and has no approximation errors |
 | Chunking and retrieval | 500-character pieces, 100 characters of overlap, top **3** pieces | Small enough to embed well and to quote back; overlap stops a fact being cut in half |
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets would live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
-| Testing | **Vitest** with a **fake Ollama** server and a fake model server; tests never need a real model | Fast, free and repeatable. The same tests run on Linux, Windows and macOS in CI |
+| Testing | **Vitest** with a **fake Gemini** and **fake Ollama** servers and a fake model server; tests never need a real model | Fast, free and repeatable. The same tests run on Linux, Windows and macOS in CI |
 | Code checks | One shared list of gates: typecheck, lint (Biome), test, build. `npm run verify` and the factory both use `factory/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
 | Where the factory runs | On the **student's own machine**: `npm run factory -- <issue#>` today, `--watch` (planned) for hands-free use | Each student owns their factory, key and GitHub login; no cloud setup |
 | Coding agent | Our own small built-in agent calling **Gemini** with a free key from Google AI Studio; Claude Code and opencode are possible later upgrades | Free, transparent, cannot run commands or touch protected files. Writing multi-file code needs a bigger model than a laptop runs |
@@ -98,7 +98,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── chunk.ts                   cuts a document into overlapping 500-character pieces
 │   ├── config.ts                  constants and loadSettings() from environment variables
 │   ├── ingest.ts                  reads bakery-docs/, chunks, embeds, stores
-│   ├── llm.ts                     the only code that talks to Ollama (embed, generate, friendly errors)
+│   ├── llm.ts                     the only code that talks to Gemini or Ollama (embed, generate, friendly errors)
 │   ├── prompt.ts                  builds the prompt, source references, and the refusal sentence
 │   ├── server.ts                  the web server: GET / and POST /api/ask, with input checks
 │   ├── similarity.ts              cosine similarity and the distance-to-score conversion
@@ -109,7 +109,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │
 └── test/                      all tests run offline
     ├── chunk.test.ts              chunking
-    ├── e2e.test.ts                the whole ingest and ask flow against fake Ollama
+    ├── e2e.test.ts                the whole ingest and ask flow against fake Ollama (gemini.test.ts: against fake Gemini)
     ├── factory-agent.test.ts      edit parsing and applying, protected paths, the guard
     ├── factory-gates.test.ts      gate runner, scrubbed environment, events file
     ├── factory-run.test.ts        one end-to-end factory run (fake model, throwaway git repository)
@@ -120,7 +120,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
     ├── telemetry.test.ts          spans and attributes
     └── helpers/
         ├── fakeModel.ts               a pretend chat model server for factory tests
-        ├── fakeOllama.ts              a pretend Ollama server
+        ├── fakeOllama.ts              a pretend Ollama server (fakeGemini.ts: a pretend Gemini server)
         ├── run.ts                     helper that starts the real app as a child process in tests, with a clean environment
         ├── tempRepo.ts                makes throwaway git repositories
         └── ticketBody.ts              a valid example ticket body
@@ -134,7 +134,7 @@ Folders created while running, all ignored by git: `node_modules/` (installed pa
 | --- | --- | --- |
 | Settings | `src/config.ts` | Constants and environment variables |
 | Cut documents | `src/chunk.ts` | Chunking |
-| Talk to Ollama | `src/llm.ts` | Turning text into vectors and generating answers |
+| Talk to Gemini or Ollama | `src/llm.ts` | Turning text into vectors and generating answers |
 | Store and search | `src/store.ts` | The LanceDB table |
 | Score | `src/similarity.ts` | Turning distance into a similarity score |
 | Build the prompt | `src/prompt.ts` | Numbered passages, instructions, the refusal sentence, source references |
@@ -216,7 +216,10 @@ Errors have status 400 (bad input), 403 (wrong host name), 503 (documents not in
 
 | Name | Default | Used by |
 | --- | --- | --- |
-| `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/llm.ts` |
+| `MODEL_PROVIDER` | `gemini` (or `ollama`) | `src/config.ts`. Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
+| `GEMINI_API_KEY` | not set (required when the provider is `gemini`) | `src/config.ts`, then `src/llm.ts`; sent only in the `x-goog-api-key` header |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | `src/config.ts`; overridden by tests to point at the fake Gemini |
+| `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/llm.ts` (only when the provider is `ollama`) |
 | `PORT` | `2253` | `src/start.ts`, `src/server.ts` |
 | `NO_OPEN` | not set (browser opens) | `src/config.ts`: any value stops the browser opening. `CI` does the same |
 | `DOCS_DIR` | `bakery-docs` | `src/ingest.ts` |
@@ -309,7 +312,7 @@ chunks (500 characters, 100 overlap)
   |  src/chunk.ts       chunkText
   v
 vectors (768 numbers each)
-  |  src/llm.ts         embed, with the "search_document: " prefix, via Ollama (nomic-embed-text)
+  |  src/llm.ts         embed via Gemini (gemini-embedding-001) or Ollama (nomic-embed-text, "search_document: " prefix)
   v
 table "chunks" in data/lancedb
      src/store.ts      writeChunks (replaces the whole table)

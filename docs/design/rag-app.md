@@ -10,7 +10,7 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 
 - Two model roles, both reached only through `src/llm.ts`: the **Librarian** (an embedding model that turns text into vectors) and the **Writer** (a chat model that writes the answer). Everything else is plain TypeScript.
 - Small and deterministic: pure functions for chunking, similarity and prompt building; sorted file order; temperature 0.
-- Tests never need Ollama. Unit tests plus end-to-end tests run against a fake Ollama HTTP server (`node:http`).
+- Tests never need a real model. Unit tests plus end-to-end tests run against a fake Gemini and a fake Ollama HTTP server (`node:http`).
 - Minimal dependencies: LanceDB and OpenTelemetry at runtime; the Node standard library for everything else (native `fetch`, `node:http`).
 
 ## Technology
@@ -22,7 +22,8 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 | Tests | Vitest. |
 | Lint and format | Biome. |
 | Vector store | LanceDB (`@lancedb/lancedb`), embedded, exact (flat) search by cosine similarity. |
-| Models | Ollama: `nomic-embed-text` for embeddings (with `search_document: ` and `search_query: ` prefixes) and `llama3.2` for answers, temperature 0. |
+| Models | **Decision (2026-12-14): Gemini is the default provider, Ollama is the optional offline choice**, picked with `MODEL_PROVIDER=gemini\|ollama`. Gemini: `gemini-embedding-001` (768 dimensions, task types `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`) and `gemini-3.5-flash-lite` for answers, called with plain `fetch` against `https://generativelanguage.googleapis.com/v1beta` (`:batchEmbedContents`, `:generateContent`, key in the `x-goog-api-key` header); no software development kit (SDK). Ollama: `nomic-embed-text` (with `search_document: ` and `search_query: ` prefixes) and `llama3.2`. Temperature 0 for both. Why Gemini first: one free Google AI Studio key and no model download. Cost: text goes to Google, internet is needed, free-tier rate limits apply, and Google may use free-tier data. |
+| Vector database and provider | The database folder holds `embedder.json` (provider, model, dimensions). `npm run ingest` rebuilds everything and rewrites it; asking with a different provider or model is refused with "Re-run: npm run ingest" (HTTP 503), because vectors from different models cannot be compared. |
 | Web | Node's built-in `http` server, one plain HTML and JavaScript page. No framework. |
 | Settings | Environment variables; a gitignored `.env` loaded with `node --env-file-if-exists=.env`; a committed `.env.example`. |
 
@@ -34,7 +35,7 @@ public/index.html   the chat page
 src/                config, types, chunk, similarity, prompt, llm, store, answer,
                     ingest, ask, server, start, telemetry
 test/               unit tests, store test, telemetry test, end-to-end tests
-test/helpers/       fakeOllama.ts and process helpers
+test/helpers/       fakeOllama.ts, fakeGemini.ts and process helpers
 docs/design/        these documents
 .github/            workflows/ci.yml, ISSUE_TEMPLATE/factory-feature.yml
 ```
@@ -72,7 +73,7 @@ Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` an
 
 ## Settings
 
-`OLLAMA_HOST` (default `http://localhost:11434`), `DOCS_DIR` (`bakery-docs`), `DB_PATH` (`data/lancedb`), `PORT` (`2253`), `NO_OPEN`, `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`. Model names and chunk sizes are constants in `src/config.ts`, not settings. `.env.example` also documents the future `LANGFUSE_*` keys; Langfuse is not used in version zero. Owner rule: always use the United States region (`LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`).
+`MODEL_PROVIDER` (`gemini` or `ollama`; default `gemini`), `GEMINI_API_KEY` (required for Gemini), `GEMINI_BASE_URL` (tests only), `OLLAMA_HOST` (default `http://localhost:11434`), `DOCS_DIR` (`bakery-docs`), `DB_PATH` (`data/lancedb`), `PORT` (`2253`), `NO_OPEN`, `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`. Model names and chunk sizes are constants in `src/config.ts`, not settings. `.env.example` also documents the future `LANGFUSE_*` keys; Langfuse is not used in version zero. Owner rule: always use the United States region (`LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`).
 
 Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks binary scans every pull request; factory agents never receive real keys.
 

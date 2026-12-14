@@ -17,7 +17,11 @@ let settings: Settings;
 beforeAll(async () => {
   fake = await startFakeOllama();
   tmp = await mkdtemp(join(tmpdir(), "bakery-otel-"));
-  settings = loadSettings({ OLLAMA_HOST: fake.url, DB_PATH: join(tmp, "db") });
+  settings = loadSettings({
+    MODEL_PROVIDER: "ollama",
+    OLLAMA_HOST: fake.url,
+    DB_PATH: join(tmp, "db"),
+  });
   await ingest(settings);
 });
 

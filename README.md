@@ -4,7 +4,7 @@
 
 A small web app that answers customers' questions about a bakery, **using only the bakery's own documents**, and shows where each answer came from. It is also a teaching project: every part is small enough to read in one sitting, and this guide explains every idea from zero. You do not need any background in artificial intelligence (AI) or web development to follow it.
 
-- **Free:** the AI models run on your own computer through Ollama. Nothing is sent to the cloud and nothing needs an account.
+- **Free:** it uses the free tier of Google's Gemini API (one free key, no model download). Ollama is an optional choice that runs everything on your own computer.
 - **Cross-platform:** Windows, macOS and Linux.
 - **Offline tests:** the whole test suite runs without any AI model.
 
@@ -83,7 +83,7 @@ Putting it together: **chunk and embed the documents once (ingest); for each que
 flowchart TD
     A["bakery-docs/*.md and *.txt<br/>(the bakery's documents)"] -->|"listDocFiles, ingest.ts<br/>(sorted, so results never depend on disk order)"| B["Read each file"]
     B -->|"chunkText, chunk.ts<br/>500 characters, 100 overlap"| C["Chunks, e.g. menu.md#0, menu.md#1"]
-    C -->|"embed, llm.ts<br/>'search_document: ' + text,<br/>Ollama nomic-embed-text"| D["One 768-number vector per chunk"]
+    C -->|"embed, llm.ts<br/>Gemini gemini-embedding-001 (default)<br/>or Ollama nomic-embed-text"| D["One 768-number vector per chunk"]
     D -->|"writeChunks, store.ts"| E[("LanceDB table 'chunks'<br/>folder data/lancedb")]
 ```
 
@@ -97,7 +97,7 @@ sequenceDiagram
     participant U as Customer (public/index.html)
     participant S as server.ts
     participant A as answer.ts (answerQuestion)
-    participant L as llm.ts (Ollama)
+    participant L as llm.ts (Gemini or Ollama)
     participant D as store.ts (LanceDB)
     U->>S: POST /api/ask {"question": "..."}
     S->>S: validate: JSON, non-empty text, at most 500 characters
@@ -144,57 +144,71 @@ When the model gives that refusal, the app returns an empty source list (a list 
 
 ## 4. Install and run
 
-You need four things: **Node.js 26**, **Git**, **Ollama**, and about **3 GB** of free disk space for the two models (llama3.2 is about 2 GB, nomic-embed-text about 270 MB). Roughly 4 GB of free memory (RAM) is enough for llama3.2.
+You need **Node.js 26**, **Git**, and a **free Gemini key** (about two minutes, no credit card, no model download). The app asks Google's Gemini model to write answers and to turn text into numbers. Prefer to keep everything on your own computer? Use the [optional Ollama setup](#optional-run-everything-offline-with-ollama) below.
 
 > LanceDB (the vector database) ships ready-made binaries for Windows (x64 and ARM), Linux (x64 and ARM) and **Apple Silicon** Macs. It does **not** currently ship one for Intel Macs, so use an Apple Silicon Mac, Windows or Linux.
 
-### Windows (PowerShell)
+### Step 1: get a free Gemini key
+
+1. Open [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and sign in with a Google account.
+2. Choose **Create API key** and copy it.
+3. In the project folder, copy `.env.example` to `.env` and paste the key after `GEMINI_API_KEY=`. The `.env` file is ignored by Git, so the key is never committed. Never share it or paste it into an issue.
+
+### Step 2: install and start
+
+#### Windows (PowerShell)
 
 ```powershell
 winget install OpenJS.NodeJS.LTS
 winget install Git.Git
-winget install Ollama.Ollama
 # close and reopen PowerShell, then:
 node --version        # must print v26 or higher
-ollama pull nomic-embed-text
-ollama pull llama3.2
 git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
 cd rag-software-factory
 npm install
+copy .env.example .env   # then put your key in .env (Step 1)
 npm start
 ```
 
-### macOS (Terminal)
+#### macOS (Terminal)
 
 ```bash
-brew install node git ollama
-brew services start ollama
+brew install node git
 node --version        # must print v26 or higher
-ollama pull nomic-embed-text
-ollama pull llama3.2
 git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
 cd rag-software-factory
 npm install
+cp .env.example .env   # then put your key in .env (Step 1)
 npm start
 ```
 
 If `brew install node` gives an older version, install [nvm](https://github.com/nvm-sh/nvm) and run `nvm install` inside the project folder (it reads the version from the `.nvmrc` file).
 
-### Linux (shell)
+#### Linux (shell)
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash   # then reopen the terminal
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull nomic-embed-text
-ollama pull llama3.2
 git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
 cd rag-software-factory
 nvm install            # reads .nvmrc and installs Node 26
 npm install
+cp .env.example .env   # then put your key in .env (Step 1)
 npm start
 ```
 
-If your computer is short of memory, you can use the smaller model `llama3.2:1b` by changing `CHAT_MODEL` in [`src/config.ts`](src/config.ts) (and pulling that model).
+If the key is missing, the app stops with a message that says where to get one.
+
+### Optional: run everything offline with Ollama
+
+**Ollama** runs the models on your own computer. Nothing is sent to the cloud, no key is needed, and it works without internet, but it needs about **3 GB** of disk space (llama3.2 is about 2 GB, nomic-embed-text about 270 MB) and roughly 4 GB of free memory (RAM, random access memory).
+
+1. Install Ollama: `winget install Ollama.Ollama` (Windows), `brew install ollama` then `brew services start ollama` (macOS), or `curl -fsSL https://ollama.com/install.sh | sh` (Linux).
+2. Download the models: `ollama pull nomic-embed-text` and `ollama pull llama3.2`.
+3. Put `MODEL_PROVIDER=ollama` in your `.env` file (or set it in the terminal), then run `npm run ingest` and `npm start`.
+
+**Switching providers needs a fresh ingest.** Gemini and Ollama turn text into different numbers, so a database built by one cannot be searched with the other. The app records which provider and model built the database. If the setting no longer matches, `npm run ask` and the web page say so and tell you to run `npm run ingest` again, which rebuilds the database (a few seconds).
+
+If your computer is short of memory, you can use the smaller model `llama3.2:1b` by changing `OLLAMA_CHAT_MODEL` in [`src/config.ts`](src/config.ts) (and pulling that model).
 
 ### What `npm start` does
 
@@ -238,7 +252,7 @@ POST /api/ask      body: {"question": "How much is a Comet Croissant?"}
 reply:             {"answer": "...", "sources": [{"id": "menu.md#0", "source": "menu.md", "score": 0.712}]}
 ```
 
-Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HTTP method (405), a request that is not labelled `Content-Type: application/json` (415). If Ollama is not running or a model has not been downloaded, the reply says exactly what to do (503), for example `Run: ollama pull llama3.2`.
+Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HTTP method (405), a request that is not labelled `Content-Type: application/json` (415). If the Gemini key is wrong or the free limit is reached, or (with Ollama) Ollama is not running or a model has not been downloaded, the reply says exactly what to do (503 or 429), for example `Run: ollama pull llama3.2`.
 
 The server also protects itself from other web pages you may have open. It answers only requests addressed to `127.0.0.1` or `localhost` (otherwise 403, which blocks a trick called DNS rebinding), and it requires the JSON content type, which a web page on another site cannot send without a permission check (a CORS preflight, cross-origin resource sharing) that this server never grants.
 
@@ -304,7 +318,7 @@ src/
   start.ts           npm start: ingest if needed, serve, open browser
   telemetry.ts       tracing
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
-test/                tests; test/helpers/fakeOllama.ts is a pretend Ollama, fakeModel.ts a pretend Gemini
+test/                tests; test/helpers/fakeOllama.ts and fakeGemini.ts are pretend Ollama and Gemini, fakeModel.ts a pretend Gemini
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
 .github/             CI workflow (ci.yml) and the factory ticket form
@@ -434,9 +448,19 @@ Run it with `npm run factory -- 12` (12 is the issue number).
 
 The coding agent is a small program of our own (`factory/agent.ts`). It does one thing: send the ticket and the chosen files to a language model and read back **SEARCH/REPLACE blocks**. Each block names a file, the exact old text to find, and the new text to put there. A block with empty old text creates a new file. The old text must match exactly once, otherwise the edit is refused. Claude Code and opencode are possible later upgrades.
 
-### Why Gemini for the factory and Ollama for the app
+### Gemini or Ollama for the app, and Gemini for the factory
 
-The bakery app uses **Ollama** so it runs offline on your laptop with no sign-up. Writing code needs a far stronger model than a laptop can run, so the factory calls **Gemini**, Google's hosted model, through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`. The default model is `gemini-2.5-flash`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+The bakery app uses **Gemini** by default: one free key, no model download, and answers from a stronger model than a laptop can run. **Ollama** is the optional choice when you want everything to stay on your computer. The tradeoff, honestly:
+
+| | Gemini (default) | Ollama (optional) |
+| --- | --- | --- |
+| Setup | One free key from Google AI Studio | Install Ollama and download about 3 GB |
+| Where your text goes | **Sent to Google** (the question and the matching passages) | Never leaves your computer |
+| Internet | Needed | Not needed |
+| Limits | Free-tier rate limits (a limited number of requests per minute and per day); a busy class can hit them | None, but speed depends on your computer |
+| Privacy of free-tier data | Google may use free-tier data to improve its products (see [Google's terms](https://ai.google.dev/gemini-api/terms)) | Not applicable |
+
+Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service for a different job: writing code needs a far stronger model, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-2.5-flash`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
 
 ### Settings and the Gemini key
 

@@ -8,11 +8,11 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | --------------------------------------------------------- | --------------------------------------------------------------- |
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
 | `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
-| `npm test`                                                | Vitest, fully offline (fake Ollama server)                      |
+| `npm test`                                                | Vitest, fully offline (fake Gemini and Ollama servers)         |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
 | `npm run build`                                           | `tsc` to `dist/`                                                |
-| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs real Ollama)                                 |
+| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs a Gemini key, or Ollama with `MODEL_PROVIDER=ollama`)|
 
 Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
@@ -27,7 +27,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/config.ts`     | Constants (models, chunk size, top 3) and `loadSettings()` from environment variables |
 | `src/chunk.ts`      | `chunkText`: 500-character windows, 100 overlap, CRLF normalized                      |
 | `src/similarity.ts` | `cosineSimilarity` (reference/tests) and `distanceToScore`                            |
-| `src/llm.ts`        | The only code that talks to Ollama: `embed`, `generate`, friendly `AppError`s         |
+| `src/llm.ts`        | The only code that talks to Gemini or Ollama: `embed`, `generate`, friendly `AppError`s|
 | `src/store.ts`      | The only code that talks to LanceDB: `writeChunks`, `searchChunks`                    |
 | `src/prompt.ts`     | `buildPrompt`, `toSourceRefs`, `formatSources`, the refusal sentence                  |
 | `src/answer.ts`     | `answerQuestion`: the one function behind both the web server and `npm run ask`       |
@@ -39,13 +39,13 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
-| `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` is a fake Ollama HTTP server               |
+| `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` and `fakeGemini.ts` are fake HTTP servers  |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 | `docs/factory-guide.md` | Student guide to using the factory: setup, writing a ticket, running, reading the result, troubleshooting |
 
 ## Rules
 
-- Tests must pass **offline**. Never make a test call real Ollama; use `test/helpers/fakeOllama.ts`.
+- Tests must pass **offline**. Never make a test call real Gemini or Ollama; use `test/helpers/fakeGemini.ts` or `fakeOllama.ts`.
 - Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
 - Settings come only from environment variables (`.env.example` lists them). Never commit `.env` or any secret.
 - Spans never contain vectors, keys, headers or environment variables. Question, prompt and answer text may be recorded only through `setContent` (gated by `TRACE_CONTENT`).
