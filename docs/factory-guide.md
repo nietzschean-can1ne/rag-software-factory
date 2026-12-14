@@ -108,7 +108,9 @@ Do **not** run `npm run factory` just to test your setup. It reads a real issue,
 4. Fill in the sections below and click **Submit new issue**.
 5. Note the issue number in the page title (`#12` means the number is 12). You give this number to the factory.
 
-The form text mentions adding a `factory` label. Milestone 1 does not look at labels: it works on the number you give it. (Watching for labels arrives in milestone 4.)
+Blank issues are turned off for this repository (by [`.github/ISSUE_TEMPLATE/config.yml`](../.github/ISSUE_TEMPLATE/config.yml)), so every new issue starts from a form. Labels do nothing in milestone 1: the factory works on the number you give it. (Watching for labels arrives in milestone 4.)
+
+The form repeats the most common reasons a ticket is rejected next to the fields they belong to. This section explains them in full.
 
 ### Who may write a ticket
 
@@ -207,7 +209,7 @@ Do not change the chat page, the answer logic or any existing test. No new depen
 
 ### Dependencies
 
-- [ ] Allow adding new dependencies (otherwise a ticket that needs one is handed back to a human)
+- [ ] Allow adding new dependencies (milestone 1 ignores this box: the factory never adds dependencies)
 ````
 
 Why this ticket is good:
