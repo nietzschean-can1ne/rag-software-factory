@@ -34,9 +34,9 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Why:** people who file issues do not write code. This matches the spec, where a task is a prompt plus success criteria written in prose.
 - **What we gave up:** the test is no longer written by an independent person. Decision OF6 sets the rules that keep it honest.
 
-### OF3. Codespaces is the recommended way to work
+### OF3. Codespaces is the recommended way to work on the factory
 
-- **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. Students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Installing locally stays documented as the fallback.
+- **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. To write tickets, run and change the factory, students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Running the bakery app itself stays local (see the Ollama point below). Installing everything locally stays documented as the fallback.
 - **Why:** the fewer things a student downloads, the fewer setups break.
 - **What we gave up:** personal GitHub accounts get about 120 free Codespaces core hours a month (about 60 hours on the smallest machine); organization accounts get none. Students should set a $0 spending limit.
 - **Ollama stays local:** the bakery app needs **Ollama** (the local model server), which is too slow in a small Codespace without a graphics processor. Students run the app on their own computer; Codespaces is for the factory, which does not need Ollama (section 8).
