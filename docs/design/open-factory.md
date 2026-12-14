@@ -1,6 +1,6 @@
 # Design proposal: rebuild the factory on the Open Factory Spec
 
-Status: **proposal, waiting for the owner's approval.** Nothing in this document is built yet. It replaces the milestone 1 design in [`factory.md`](factory.md) once approved; until then, `factory.md` describes the code that exists.
+Status: **approved by the owner (2026-12-14). Phase 1 is built** (the definition files in `factory/` and their schema check); later phases are not built yet. It replaces the milestone 1 design in [`factory.md`](factory.md) once approved; until then, `factory.md` describes the code that exists.
 
 Like the other design files, this one is written for students. Every abbreviation is spelled out the first time it appears.
 
@@ -190,7 +190,7 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 ## 6. Phases (one pull request each, `main` keeps working)
 
 0. **This design**, approved by the owner. Also: close PR #5 and carry its useful parts (blank issues off, `CONTRIBUTING.md`, the guide link) into phase 4.
-1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet.
+1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet. **Built:** `factory/factory.yaml`, `stages/`, `workers/` (foreman, test-writer, implementer), `automations/intake/`, `runners/linux.yaml`; `factory-runtime/spec.ts` checks them with Ajv and the spec's cross-file rules; `test/factory-spec.test.ts`.
 2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today.
 3. **Cloud:** dev container, runner image, the `factory.yml` workflow, both automations, secrets, network policy.
 4. **Plain-language issue form**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.

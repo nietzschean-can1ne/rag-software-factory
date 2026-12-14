@@ -1,0 +1,56 @@
+# The Moonbeam software factory, described with the Open Factory Spec 0.2.0.
+# Design and decisions: docs/design/open-factory.md. Spec: https://github.com/warpdotdev/open-factory-spec
+schemaVersion: "0.2.0"
+name: moonbeam-factory
+description: Turns a plain-language GitHub issue into a tested change and a draft pull request.
+codeForges: [github]
+repositories:
+  - owner: nietzschean-can1ne
+    name: rag-software-factory
+# Secret NAMES only. The values live in the repository's GitHub Actions secrets.
+secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
+# Outbound network: the three model providers, GitHub and the npm registry. Nothing else.
+networkPolicy:
+  allowedHosts:
+    - generativelanguage.googleapis.com
+    - api.anthropic.com
+    - api.openai.com
+    - github.com
+    - api.github.com
+    - registry.npmjs.org
+workerDefaults:
+  harness:
+    type: gemini
+    model: gemini-2.5-flash
+    auth: { source: secret, secretName: GEMINI_API_KEY }
+  runner: linux
+blueprint:
+  worker: foreman
+  start:
+    to: triage
+  stages:
+    triage:
+      worker: foreman
+      prompt: { file: stages/triage.md }
+      outputs: "'ready', or a list of what the ticket is missing."
+      to:
+        - stage: write-tests
+          when: The ticket is ready.
+        - stage: handoff
+          when: The ticket is incomplete or out of scope.
+    write-tests:
+      worker: test-writer
+      prompt: { file: stages/write-tests.md }
+      outputs: The locked acceptance test file, which fails today.
+      to: implement
+    implement:
+      worker: implementer
+      prompt: { file: stages/implement.md }
+      outputs: The changed files and the check results.
+      # Our extension (decision OF7): checks the runtime itself runs after this stage.
+      x-checks: [verify, locked-test-unchanged, protected-paths]
+      to: handoff
+    handoff:
+      worker: foreman
+      prompt: { file: stages/handoff.md }
+      to: end
