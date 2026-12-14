@@ -200,8 +200,11 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 
 Reused, moved into `factory-runtime/`: ticket parsing (without the test field), the protected-path guard, the checks (today's gates), the event log, tracing spans, the offline fake model. Replaced: the fixed flow in `run.ts`, the single model call in `agent.ts` and `llm.ts` (now harnesses), and running on the student's computer.
 
-## 8. Questions for the owner
+## 8. Decided by the owner
 
-- **Q1. Folder names.** Definition in `factory/`, runtime in `factory-runtime/`. Alternatives: keep everything in `factory/` with the spec tree in `factory/spec/`.
-- **Q2. Checking files against the spec's schemas.** The spec publishes its rules as JSON Schema files. Zod (already used here) cannot read them: Zod 4.6's `z.fromJSONSchema` stops with "Conditional schemas (if/then/else) are not supported", and the spec's schemas use if/then. Options: (a) add **Ajv** (the standard JavaScript JSON Schema checker) as a development-only dependency and validate against the spec's own files; (b) rewrite the rules by hand in Zod, which then has to be kept in step with every spec release. Zod keeps checking our own data (tickets, model replies) either way.
-- **Q3. Ollama in Codespaces.** Options: accept that the app is slow in a Codespace; use a smaller model there; or keep the app's own setup local and use Codespaces mainly for the factory.
+- **Folder layout:** `factory/` is the spec's Factory root, laid out exactly as the spec's directory tree (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`, and later `skills/`, `webhooks/`, `scorers/`, `benchmarks/`). It holds only spec files. The TypeScript that runs it lives in `factory-runtime/`.
+- **Schema checking:** **Ajv**, as a development-only dependency, validates every file in `factory/` against the spec's own pinned JSON Schema files. Zod cannot read them (Zod 4.6's `z.fromJSONSchema` does not support the if/then rules the spec uses). Zod still checks our own data: tickets and model replies.
+
+## 9. Questions for the owner
+
+- **Q1. Ollama in Codespaces.** Options: accept that the app is slow in a Codespace; use a smaller model there; or keep the app's own setup local and use Codespaces mainly for the factory.
