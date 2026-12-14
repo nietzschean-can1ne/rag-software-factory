@@ -138,10 +138,12 @@ describe("provider mismatch", () => {
 
     // Same 768 numbers per chunk, but a different model: still refused.
     await expect(answerQuestion(geminiSettings, "hours?")).rejects.toThrow(
-      /built with ollama \(nomic-embed-text, 768 dimensions\).*gemini \(gemini-embedding-001, 768 dimensions\).*npm run ingest/,
+      /built with ollama \(nomic-embed-text, 768 dimensions\).*gemini \(gemini-embedding-001\).*npm run ingest/,
     );
     const error = await answerQuestion(geminiSettings, "hours?").catch((e) => e);
     expect(error.status).toBe(503);
+    // The refusal happens before the question is sent anywhere.
+    expect(gemini.requests).toHaveLength(0);
 
     await ingest(geminiSettings);
     await expect(answerQuestion(geminiSettings, "hours?")).resolves.toBeTruthy();

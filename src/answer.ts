@@ -14,12 +14,12 @@ export async function answerQuestion(settings: Settings, question: string): Prom
   const root = trace.getActiveSpan();
   if (root) setContent(root, "langfuse.observation.input", question);
 
+  await assertIndexMatches(settings);
   const [queryVector] = await embed(settings, "query", [question]);
   const chunks = await withSpan(
     "retrieval",
     { "gen_ai.operation.name": "retrieval", "rag.retrieval.top_k": TOP_K },
     async (span) => {
-      await assertIndexMatches(settings, (queryVector as number[]).length);
       const found = await searchChunks(settings.dbPath, queryVector as number[], TOP_K);
       span.setAttribute(
         "rag.retrieval.results",

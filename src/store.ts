@@ -65,26 +65,24 @@ export async function writeIndexInfo(settings: Settings, dimensions: number): Pr
   );
 }
 
-/** Refuses to search vectors that another provider or model made (or that predate this check). */
-export async function assertIndexMatches(settings: Settings, dimensions: number): Promise<void> {
+/**
+ * Refuses to search vectors that another provider or model made (or that predate this check).
+ * Call it before embedding the question, so a stale database never costs a request to Google.
+ * The model decides the dimensions, so provider and model are what is compared.
+ */
+export async function assertIndexMatches(settings: Settings): Promise<void> {
   if (!existsSync(settings.dbPath)) return; // searchChunks explains that nothing was ingested yet
-  const now = currentInfo(settings, dimensions);
+  const now = { provider: settings.provider, model: embedModelName(settings) };
   let stored: IndexInfo | undefined;
   try {
     stored = JSON.parse(await readFile(join(settings.dbPath, INFO_FILE), "utf8")) as IndexInfo;
   } catch {
     // A database without the file was built before providers existed, or is damaged.
   }
-  if (
-    stored?.provider === now.provider &&
-    stored.model === now.model &&
-    stored.dimensions === now.dimensions
-  ) {
-    return;
-  }
+  if (stored?.provider === now.provider && stored.model === now.model) return;
   const was = stored ? `built with ${describe(stored)}` : "built by an older version";
   throw new AppError(
-    `The bakery database was ${was}, but the app is now set to ${describe(now)}. Re-run: npm run ingest`,
+    `The bakery database was ${was}, but the app is now set to ${now.provider} (${now.model}). Re-run: npm run ingest`,
     503,
   );
 }
