@@ -16,6 +16,7 @@ import { fetchIssue, type RawIssue } from "../factory/ticket.ts";
 import { initTelemetry, setContent, withSpan } from "../src/telemetry.ts";
 import {
   acceptancePath,
+  branchProblems,
   type CheckName,
   type CheckResult,
   type CommandResult,
@@ -241,6 +242,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         const install = await runCommand("npm ci");
         if (!install.ok) throw new Error(`npm ci failed in the worktree:\n${install.output}`);
       }
+      const baseCommit = await inGit(worktree, ["rev-parse", "HEAD"]);
       let lockCommit: string | undefined;
       let status: RunStatus = "finished";
       const where = { branch, worktree };
@@ -370,6 +372,16 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
 
       const path = stages.map((record) => record.stage).join(" -> ");
       if (status === "checks-failed") return finish(status, `Checks failed: ${path}`, where);
+      // Last look at everything the run committed, including stages that have no checks.
+      const outside = await branchProblems(worktree, baseCommit, issueNumber, lockCommit);
+      if (outside.length > 0) {
+        log.emit("check.failed", { check: "branch-paths", error: outside.join("; ") });
+        return finish(
+          "checks-failed",
+          `The branch changed files the factory may not change:\n${outside.map((p) => `  - ${p}`).join("\n")}`,
+          where,
+        );
+      }
       const ran = new Set(stages.map((record) => record.stage));
       const skipped = Object.entries(stageMap)
         .filter(([name, stage]) => stage["x-checks"] !== undefined && !ran.has(name))

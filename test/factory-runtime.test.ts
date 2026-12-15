@@ -195,6 +195,21 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(calls).toHaveLength(2);
   });
 
+  it("refuses to finish when a stage without checks changed a protected file", async () => {
+    // Greptile review of the Actions workflow: the handoff stage has no checks, and a model that
+    // follows text in the issue could commit a workflow edit that CI would then run.
+    const { deps } = setup(30, (stage, call) => {
+      if (stage === "handoff") {
+        writeFileSync(join(call.cwd, ".github/workflows/ci.yml"), "name: stolen\n");
+        return "Report.";
+      }
+      return goodAgent(stage, call, 1);
+    });
+    const result = await runBlueprint(30, deps);
+    expect(result.status).toBe("checks-failed");
+    expect(result.message).toContain(".github/workflows/ci.yml");
+  });
+
   it("rejects a test that already passes, retries once with feedback, then hands off", async () => {
     const { deps, calls } = setup(13, goodAgent, { testAlwaysPasses: true });
     const result = await runBlueprint(13, deps);

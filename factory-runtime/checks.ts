@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { EventLog } from "../factory/events.ts";
 import { commandGate, trimOutput } from "../factory/gates.ts";
-import { checkDiff, listChanges } from "../factory/guard.ts";
+import { type ChangedFile, checkDiff, listChanges } from "../factory/guard.ts";
 import { withSpan } from "../src/telemetry.ts";
 
 const run = promisify(execFile);
@@ -126,6 +126,47 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
     return result.ok ? pass() : fail(result.output);
   },
 };
+
+/**
+ * The last look before a branch can become a pull request: everything the whole run committed,
+ * from `base` to HEAD, stays inside the rules. The per-stage checks only see one stage's edits, and
+ * stages without checks (triage, handoff) could otherwise commit changes, for example to a
+ * workflow file, that the pushed branch would carry into CI. Returns the problems, if any.
+ */
+export async function branchProblems(
+  cwd: string,
+  base: string,
+  issueNumber: number,
+  lockCommit: string | undefined,
+): Promise<string[]> {
+  const { stdout } = await run(
+    "git",
+    ["diff", "--name-status", "--no-renames", "-z", `${base}..HEAD`],
+    {
+      cwd,
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  const parts = stdout.split("\0").filter(Boolean);
+  const changes: ChangedFile[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const code = parts[i] as string;
+    const status = code.startsWith("A") ? "A" : code.startsWith("D") ? "D" : "M";
+    changes.push({ status, path: parts[i + 1] as string });
+  }
+  // The acceptance test is the one file allowed under test/acceptance/: it must be as it was locked.
+  const acceptance = acceptancePath(issueNumber);
+  const problems = checkDiff(changes.filter((change) => change.path !== acceptance));
+  if (changes.some((change) => change.path === acceptance)) {
+    try {
+      if (!lockCommit) throw new Error("not locked");
+      await run("git", ["diff", "--quiet", lockCommit, "HEAD", "--", acceptance], { cwd });
+    } catch {
+      problems.push(`${acceptance}: not the locked acceptance test`);
+    }
+  }
+  return problems;
+}
 
 /** Runs checks in order and stops at the first failure. Each check is one span and one event. */
 export async function runChecks(

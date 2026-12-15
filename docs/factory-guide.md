@@ -30,7 +30,7 @@ To run the factory again on the same issue, remove the label and add it again. I
 
 ### Why the checks are started by hand on the factory's branch
 
-GitHub does not start other workflows for a pull request opened with the built-in `GITHUB_TOKEN` (a safety rule against endless loops). So the Factory workflow starts the CI workflow on the new branch itself (`gh workflow run ci.yml --ref factory/issue-N`; CI has a `workflow_dispatch` trigger for this). The results appear on the pull request, because they belong to the same commit.
+GitHub does not start other workflows for a pull request opened with the built-in `GITHUB_TOKEN` (a safety rule against endless loops). So the Factory workflow starts the CI workflow on the new branch itself (`gh workflow run ci.yml --ref factory/issue-N`; CI has a `workflow_dispatch` trigger for this). The results appear on the pull request, because they belong to the same commit. Because a model wrote that branch, two safeguards apply: before any pull request is opened the runtime checks every file the whole run changed (only `src/` and new files under `test/` are allowed, never workflow files or configs), and CI runs started this way never receive the Gemini key (the browser test uses the fake model).
 
 ### The rest of this guide: milestone 1 on your own computer
 

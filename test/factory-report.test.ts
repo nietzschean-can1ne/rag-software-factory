@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { branchProblems } from "../factory-runtime/checks.ts";
 import {
   inGitHubActions,
   issueComment,
@@ -9,7 +10,7 @@ import {
   writeReports,
 } from "../factory-runtime/report.ts";
 import type { RunResult, RunStatus } from "../factory-runtime/run.ts";
-import { makeTempRepo } from "./helpers/tempRepo.ts";
+import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 
 function result(
   status: RunStatus,
@@ -80,5 +81,64 @@ describe("writeReports", () => {
 
     writeReports(result("finished", "Done.", file));
     expect(readFileSync(join(dir, "pull-request.md"), "utf8")).toContain("Closes #7");
+  });
+});
+
+describe("branchProblems", () => {
+  const lockedTest = "test/acceptance/issue-7.test.ts";
+
+  function branch(files: Record<string, string>, remove: string[] = []) {
+    const repo = makeTempRepo({
+      "src/a.ts": "a\n",
+      "test/old.test.ts": "old\n",
+      "package.json": "{}\n",
+    });
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    for (const path of remove) rmSync(join(repo, path));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "stage");
+    return { repo, base, lock: git(repo, "rev-parse", "HEAD").trim() };
+  }
+
+  it("allows src changes, new tests and the locked acceptance test", async () => {
+    const { repo, base, lock } = branch({
+      "src/a.ts": "b\n",
+      "test/new.test.ts": "n\n",
+      [lockedTest]: "t\n",
+    });
+    expect(await branchProblems(repo, base, 7, lock)).toEqual([]);
+  });
+
+  it("names workflow, config, existing-test and deleted files", async () => {
+    const { repo, base, lock } = branch(
+      {
+        ".github/workflows/ci.yml": "x\n",
+        "package.json": '{"a":1}\n',
+        "test/old.test.ts": "new\n",
+      },
+      ["src/a.ts"],
+    );
+    const problems = (await branchProblems(repo, base, 7, lock)).join("\n");
+    for (const path of [
+      ".github/workflows/ci.yml",
+      "package.json",
+      "test/old.test.ts",
+      "src/a.ts",
+    ]) {
+      expect(problems).toContain(path);
+    }
+  });
+
+  it("refuses an acceptance test changed after it was locked", async () => {
+    const { repo, base, lock } = branch({ [lockedTest]: "t\n" });
+    writeFileSync(join(repo, lockedTest), "changed\n");
+    git(repo, "commit", "-q", "-am", "later stage");
+    expect((await branchProblems(repo, base, 7, lock)).join()).toContain(
+      "not the locked acceptance test",
+    );
   });
 });

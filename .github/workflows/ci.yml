@@ -53,9 +53,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # The key goes to this one step only (not to npm ci). Empty on forks and until the owner adds the
       # repository secret: the test then uses the fake Gemini.
+      # Runs started by hand (the factory's branches, written by a model) never get the key.
       - run: npm run test:browser
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ github.event_name != 'workflow_dispatch' && secrets.GEMINI_API_KEY || '' }}
       - name: Name the screenshots after the pull request and commit
         if: always()
         shell: bash
