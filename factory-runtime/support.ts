@@ -60,6 +60,12 @@ function refuseKeys(where: string, value: unknown, allowed: readonly string[], o
   }
 }
 
+function checkModelName(where: string, model: unknown, out: string[]) {
+  if (typeof model === "string" && !SAFE_MODEL.test(model)) {
+    out.push(`${where}: model "${model}" has characters that are not allowed`);
+  }
+}
+
 function checkHarness(where: string, harness: unknown, out: string[]) {
   if (!isMapping(harness)) return;
   refuseKeys(`${where} harness`, harness, SUPPORTED.harness, out);
@@ -69,9 +75,7 @@ function checkHarness(where: string, harness: unknown, out: string[]) {
       `${where}: harness type "${type}" is not supported (supported: ${HARNESS_TYPES.join(", ")})`,
     );
   }
-  if (typeof harness.model === "string" && !SAFE_MODEL.test(harness.model)) {
-    out.push(`${where}: harness model "${harness.model}" has characters that are not allowed`);
-  }
+  checkModelName(`${where} harness`, harness.model, out);
 }
 
 function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
@@ -120,7 +124,10 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
   refuseKeys("factory.yaml", factory, SUPPORTED.factory, out);
   const defaults = factory.workerDefaults;
   refuseKeys("factory.yaml workerDefaults", defaults, SUPPORTED.workerDefaults, out);
-  if (isMapping(defaults)) checkHarness("factory.yaml workerDefaults", defaults.harness, out);
+  if (isMapping(defaults)) {
+    checkHarness("factory.yaml workerDefaults", defaults.harness, out);
+    checkModelName("factory.yaml workerDefaults", defaults.model, out);
+  }
 
   const blueprint = factory.blueprint;
   if (blueprint === undefined) {
@@ -135,6 +142,7 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
   for (const [name, worker] of tree.workers) {
     refuseKeys(`workers/${name}/worker.md`, worker.fields, SUPPORTED.worker, out);
     checkHarness(`workers/${name}/worker.md`, worker.fields.harness, out);
+    checkModelName(`workers/${name}/worker.md`, worker.fields.model, out);
   }
 
   for (const [name, runner] of tree.runners) {

@@ -416,4 +416,16 @@ describe("unsupportedFeatures", () => {
     expect(problems).toContain("made-up-check");
     expect(problems).toContain("gates");
   });
+
+  it("refuses unsafe model names, including the plain top-level model field", () => {
+    const bad = 'x" & calc';
+    const tree = structuredClone(loadFactoryTree(FACTORY_ROOT).tree);
+    (tree.factory.workerDefaults as Record<string, unknown>).model = bad;
+    const worker = tree.workers.get("implementer");
+    if (!worker) throw new Error("no implementer");
+    worker.fields.model = "a b";
+    const problems = unsupportedFeatures(tree).join("\n");
+    expect(problems).toContain(`workerDefaults: model "${bad}"`);
+    expect(problems).toContain('workers/implementer/worker.md: model "a b"');
+  });
 });

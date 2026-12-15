@@ -7,7 +7,7 @@
  * GitHub Actions sandboxes.
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { createEventLog, type EventLog } from "../factory/events.ts";
@@ -94,7 +94,7 @@ async function inGit(cwd: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Puts the worktree back to `commit`, keeping the linked node_modules. */
+/** Puts the worktree back to `commit`, keeping its installed node_modules. */
 async function resetTo(cwd: string, commit: string): Promise<void> {
   await inGit(cwd, ["reset", "--hard", "-q", commit]);
   await inGit(cwd, ["clean", "-fdq", "-e", "node_modules"]);
@@ -231,12 +231,15 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
       }
       mkdirSync(dirname(worktree), { recursive: true });
       await inGit(repoRoot, ["worktree", "add", "-q", "-b", branch, worktree, "HEAD"]);
-      if (existsSync(join(repoRoot, "node_modules"))) {
-        symlinkSync(join(repoRoot, "node_modules"), join(worktree, "node_modules"), "junction");
-      }
       log.emit("worktree.created", { branch });
       const checkEnv = scrubbedEnv(env);
       const runCommand = (deps.commandRunner ?? commandRunner)(worktree, checkEnv);
+      // The worktree gets its own packages. Linking the person's node_modules would let an agent
+      // write through to their real checkout, where no check or review would see it.
+      if (existsSync(join(repoRoot, "node_modules"))) {
+        const install = await runCommand("npm ci");
+        if (!install.ok) throw new Error(`npm ci failed in the worktree:\n${install.output}`);
+      }
       let lockCommit: string | undefined;
       let status: RunStatus = "finished";
       const where = { branch, worktree };
