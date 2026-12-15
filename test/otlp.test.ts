@@ -28,6 +28,9 @@ describe("OTLP settings", () => {
     expect(() => loadSettings({ ...base, OTEL_EXPORTER_OTLP_ENDPOINT: "not a url" })).toThrow(
       /OTEL_EXPORTER_OTLP_ENDPOINT must be a full URL/,
     );
+    expect(() =>
+      loadSettings({ ...base, OTEL_EXPORTER_OTLP_ENDPOINT: "http://example.net" }),
+    ).toThrow(/must start with https/);
     const env = {
       ...base,
       OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.net",

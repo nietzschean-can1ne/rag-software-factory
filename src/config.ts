@@ -49,6 +49,8 @@ const trimmed = (value: string | undefined) => value?.trim() || undefined;
 const url = (value: string | undefined, fallback: string) =>
   (value ?? fallback).replace(/\/+$/, "");
 
+const isLoopback = ({ hostname }: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+
 /** Parses `OTEL_EXPORTER_OTLP_HEADERS` ("Authorization=Basic xxx,other=value"). Never echoes a value. */
 function otlpHeaders(raw: string | undefined): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -105,6 +107,16 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   if (rawEndpoint && !URL.canParse(rawEndpoint)) {
     throw new Error(
       `OTEL_EXPORTER_OTLP_ENDPOINT must be a full URL such as https://otlp-gateway-prod-us-east-0.grafana.net/otlp, got "${rawEndpoint}".`,
+    );
+  }
+  // The headers carry a secret, so only this computer may be reached without https.
+  if (
+    rawEndpoint &&
+    new URL(rawEndpoint).protocol !== "https:" &&
+    !isLoopback(new URL(rawEndpoint))
+  ) {
+    throw new Error(
+      "OTEL_EXPORTER_OTLP_ENDPOINT must start with https:// (http:// is allowed only for localhost).",
     );
   }
   const rawPort = env.PORT ?? String(DEFAULT_PORT);
