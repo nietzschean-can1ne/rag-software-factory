@@ -49,6 +49,16 @@ export function saveAgentLog(
   }
 }
 
+/** Appends one line to the stage's log file as it happens (the ollama loop). Never throws. */
+export function appendAgentLog(file: string, line: string): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${redactKeys(line)}\n`);
+  } catch {
+    // Nothing more can be done.
+  }
+}
+
 /** The saved log, or "" when there is none. */
 export function readAgentLog(file: string): string {
   return existsSync(file) ? readFileSync(file, "utf8") : "";

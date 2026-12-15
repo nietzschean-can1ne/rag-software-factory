@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trimOutput } from "../factory/gates.ts";
-import { saveAgentLog } from "./agent-log.ts";
+import { ollamaUrl, runAgent } from "./agent.ts";
+import { appendAgentLog, saveAgentLog } from "./agent-log.ts";
 import { runProcess } from "./process.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import type { HARNESS_TYPES } from "./support.ts";
@@ -19,13 +20,14 @@ export interface Harness {
 }
 
 /** `model: <id>` alone means "this model on the runtime's default harness" (SPEC.md section 4). */
-export const DEFAULT_HARNESS: HarnessType = "gemini";
+export const DEFAULT_HARNESS: HarnessType = "ollama";
 
 /** The environment variable each program reads its key from. */
 export const KEY_VARIABLES: Record<HarnessType, string[]> = {
   "claude-code": ["ANTHROPIC_API_KEY"],
   codex: ["CODEX_API_KEY", "OPENAI_API_KEY"],
   gemini: ["GEMINI_API_KEY"],
+  ollama: [], // a local model: no key
 };
 
 function isMapping(value: unknown): value is Mapping {
@@ -59,6 +61,7 @@ export function resolveHarness(tree: FactoryTree, workerName: string): Harness {
 /** The variables that carry the harness's key, read from `env`. Throws when the key is missing. */
 export function credentialEnv(harness: Harness, env: NodeJS.ProcessEnv): Record<string, string> {
   const names = KEY_VARIABLES[harness.type];
+  if (names.length === 0) return {};
   if (harness.auth?.source === "secret") {
     const value = env[harness.auth.secretName];
     if (!value) {
@@ -86,6 +89,8 @@ export function credentialEnv(harness: Harness, env: NodeJS.ProcessEnv): Record<
 export function harnessCommand(harness: Harness, outputFile: string): [string, string[]] {
   const model = harness.model ? ["--model", harness.model] : [];
   switch (harness.type) {
+    case "ollama":
+      throw new Error("The ollama harness runs inside the factory (agent.ts); it has no command.");
     case "claude-code":
       // acceptEdits: may edit files, may not run shell commands. The runtime runs the checks.
       return [
@@ -254,6 +259,7 @@ export function unavailableMessage(harness: Harness, models: string[]): string {
     gemini: "Gemini",
     "claude-code": "Claude",
     codex: "Codex",
+    ollama: "Ollama",
   };
   const list = models.map((m) => m || `the default ${harness.type} model`);
   const which = list.length > 1 ? `models ${list.join(" and ")}` : `model ${list[0]}`;
@@ -396,4 +402,29 @@ const runHarnessOnce: RunHarness = async (call) => {
   }
 };
 
-export const runHarness: RunHarness = (call) => retryTemporary(() => runHarnessOnce(call));
+/**
+ * The ollama harness is the factory's own loop (agent.ts), not a program, so there is no process to
+ * start and no output to parse: each turn is written to the stage's agent log as it happens.
+ */
+const runOllama: RunHarness = async (call) => {
+  const log = (line: string) => call.logFile && appendAgentLog(call.logFile, line);
+  log(`--- ollama call at ${new Date().toISOString()} ---`);
+  try {
+    return await runAgent({
+      host: ollamaUrl(call.env.OLLAMA_HOST),
+      model: call.harness.model,
+      prompt: call.prompt,
+      cwd: call.cwd,
+      env: call.env,
+      maxTurns: call.maxTurns,
+      timeoutMs: call.timeoutMs,
+      log,
+    });
+  } catch (error) {
+    log(`agent failed: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
+};
+
+export const runHarness: RunHarness = (call) =>
+  call.harness.type === "ollama" ? runOllama(call) : retryTemporary(() => runHarnessOnce(call));

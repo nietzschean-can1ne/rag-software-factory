@@ -40,6 +40,7 @@ const ALLOWED_ENV = [
   "TMP",
   "TMPDIR",
   "LANG",
+  "OLLAMA_HOST", // where the local model runs; not a secret
 ];
 
 export function scrubbedEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

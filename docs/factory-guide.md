@@ -93,6 +93,39 @@ GitHub does not start other workflows for a pull request opened with the built-i
 
 The sections below describe milestone 1, the older factory you run on your own computer with `npm run factory -- <issue#>`. It still works, but it is **not** the label flow above, and **the issue form it used is gone**. Milestone 1 reads an issue only if you write it by hand with the section headings described in section 2 (including a block of Vitest test code). The label flow above does not need any of that.
 
+## The factory's own agent loop and its model (Ollama)
+
+**What changed.** The factory no longer needs an outside agent program (Gemini CLI, Claude Code or Codex) or a paid or limited model. Every model call goes to **Ollama** (a program that runs AI models on your own computer) and its model **qwen2.5-coder:7b** (a small model made for writing code; "7b" means 7 billion parameters, the numbers a model learns). Why: it is free, it has no daily request limit (Gemini's free tier allows only 20 requests a day for the model the factory used), and it needs only about 6 GB of memory. The cost is speed and skill: a small local model is slower and makes more mistakes than a big hosted one, which is why each stage has a generous time limit and the checks decide whether its work is good.
+
+**One-time setup on the computer that runs the factory:**
+
+1. Install Ollama from <https://ollama.com> and start it (the app, or `ollama serve`).
+2. Download the model: `ollama pull qwen2.5-coder:7b` (about 4.7 GB).
+
+Before the first stage the runtime asks Ollama for its models (`GET /api/tags`). If Ollama is not running it stops with "Ollama is not reachable ... Start Ollama"; if the model is missing it stops with "Run: ollama pull qwen2.5-coder:7b". If Ollama runs on another computer, set `OLLAMA_HOST` (default `http://localhost:11434`).
+
+**How the loop works.** The file [`factory-runtime/agent.ts`](../factory-runtime/agent.ts) is about 300 lines and uses only the built-in `fetch`. Here is the path of one stage:
+
+```
+GitHub issue
+  -> stage prompt (the worker's rules + the stage's task + the ticket + earlier results)
+  -> Ollama   POST /api/chat   (messages + the list of tools)
+  -> the model answers with a tool call, for example read_file {"path": "src/server.ts"}
+  -> the loop runs the tool inside the repository folder
+  -> the result is added to the conversation and sent to Ollama again
+  -> ... until the model answers without a tool call (the stage is done) or x-max-turns is reached
+  -> the runtime runs the stage's checks, commits, and goes to the next stage
+  -> after handoff: draft pull request
+```
+
+The model has four tools: `list_files(dir)`, `read_file(path)`, `write_file(path, content)` and `run_tests()` (runs `npm run test:unit`, returns the last 40 lines). Every path is checked: anything outside the repository folder (`..`) or inside `.git` is refused and the model is told so. Some models write a tool call as JSON text instead of the proper field; the loop accepts that too when it is a valid call to one of the four tools.
+
+**Tokens and limits.** Ollama reports `prompt_eval_count` (input tokens) and `eval_count` (output tokens) for each turn; the loop adds them up for the token table and for `x-token-budget`. `num_ctx` (the context window: how many tokens the model can hold at once) is set to 16384, because Ollama's own default is only 2,048 to 4,096 and silently drops the start of the conversation, which is where the instructions are. Stage limits are in `factory/factory.yaml` with the reasoning for each number.
+
+**Where to look when a run fails.** Every turn is written to `<stage>.ollama.log` in the run folder (and shown as the log tail in the issue comment): the tokens, each tool call with its arguments shortened, and the size of each result.
+
+**Switching back.** To use Gemini again, replace the `harness` block in `factory/factory.yaml` with the commented Gemini example there. The other harness types (`gemini`, `claude-code`, `codex`) still work.
+
 ---
 
 # Milestone 1 on your own computer

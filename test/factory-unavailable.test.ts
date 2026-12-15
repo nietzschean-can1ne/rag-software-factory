@@ -12,12 +12,8 @@ import { runProcess } from "../factory-runtime/process.ts";
 import { issueComment, writeReports } from "../factory-runtime/report.ts";
 import { decideRetry, MODEL_UNAVAILABLE, runMarker } from "../factory-runtime/retry.ts";
 import { runBlueprint } from "../factory-runtime/run.ts";
+import { geminiFactoryRoot } from "./helpers/geminiFactory.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
-
-const FACTORY_ROOT = new URL("../factory/", import.meta.url).pathname.replace(
-  /^\/([A-Za-z]:)/,
-  "$1",
-);
 
 // Lines copied from the Gemini CLI output of the failed factory run for issue 22 (triage.gemini.log).
 const REAL_OUTPUT = [
@@ -79,7 +75,7 @@ describe("model unavailable: the blueprint", () => {
     const calls: { stage: string; model: string }[] = [];
     const deps = {
       repoRoot,
-      factoryRoot: FACTORY_ROOT,
+      factoryRoot: geminiFactoryRoot(),
       env: { GEMINI_API_KEY: "k", PATH: process.env.PATH },
       fetchIssue: async (): Promise<RawIssue> => ({
         number: 5,

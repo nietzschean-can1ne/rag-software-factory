@@ -8,6 +8,7 @@ import {
   isQuotaError,
   quotaMessage,
   RateLimitError,
+  resolveHarness,
   retryTemporary,
 } from "../factory-runtime/harness.ts";
 import { runProcess } from "../factory-runtime/process.ts";
@@ -274,15 +275,15 @@ describe("the blueprint's limits", () => {
   it("hands each stage its time and turn limit, and stops a stage over its token budget", async () => {
     const { deps, calls } = setup(() => "ready\nNEXT: write-tests");
     const result = await runBlueprint(5, deps);
-    // Triage is limited to 150,000 input tokens; the fake agent reports 700,000.
+    // Triage is limited to 60,000 input tokens; the fake agent reports 700,000.
     // Over budget, triage goes to handoff (x-on-check-failure) to report it.
-    expect(calls.map((c) => c.timeoutMs)).toEqual([5 * 60_000, 5 * 60_000]);
-    expect(calls[0]?.timeoutMs).toBe(5 * 60_000);
-    expect(calls[0]?.maxTurns).toBe(10);
+    expect(calls.map((c) => c.timeoutMs)).toEqual([10 * 60_000, 10 * 60_000]);
+    expect(calls[0]?.timeoutMs).toBe(10 * 60_000);
+    expect(calls[0]?.maxTurns).toBe(8);
     expect(result.status).toBe("checks-failed");
     expect(result.stages[0]?.checks[0]).toMatchObject({ name: "token-budget", ok: false });
     expect(result.stages[0]?.checks[0]?.output).toBe(
-      "triage used 700,000 input tokens, budget 150,000.",
+      "triage used 700,000 input tokens, budget 60,000.",
     );
     // No second attempt: it would only spend more tokens.
     expect(result.stages[0]?.attempts).toBe(1);
@@ -340,9 +341,16 @@ describe("the blueprint's limits", () => {
 });
 
 describe("worker model", () => {
-  it("runs the implementer on its own model and the others on the default", () => {
+  it("runs every worker on the one default model (Ollama qwen2.5-coder:7b)", () => {
     const tree = loadFactoryTree(FACTORY_ROOT).tree;
     expect(existsSync(join(FACTORY_ROOT, "..", ".geminiignore"))).toBe(true);
-    expect(tree.workers.get("implementer")?.fields.harness).toEqual({ model: "gemini-3.8-flash" });
+    for (const worker of tree.workers.keys()) {
+      expect(tree.workers.get(worker)?.fields.harness).toBeUndefined();
+      expect(resolveHarness(tree, worker)).toEqual({
+        type: "ollama",
+        model: "qwen2.5-coder:7b",
+        auth: null,
+      });
+    }
   });
 });

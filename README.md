@@ -543,6 +543,8 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 ## 11. The software factory
 
+> **The factory's model (Open Factory runtime).** The factory's coding model is **Ollama** with **qwen2.5-coder:7b**, run on your own computer, driven by the factory's own small agent loop ([`factory-runtime/agent.ts`](factory-runtime/agent.ts)). Why: it is free, has no daily request limit (Gemini's free tier allows only 20 requests a day for the model the factory used), and needs only about 6 GB of memory. Set it up with `ollama pull qwen2.5-coder:7b`; the agent loop, its tools and the one-line switch back to Gemini are explained in [`docs/factory-guide.md`](docs/factory-guide.md).
+
 ### Quick start: write an issue, add the `factory` label
 
 The factory runs on GitHub, not on your computer. You write a normal GitHub **issue** (a request on the repository's page) in plain words, add the label `factory`, and GitHub Actions (GitHub's built-in automatic runner) builds the feature and opens a **draft pull request** (a proposed change that nobody has merged yet).
