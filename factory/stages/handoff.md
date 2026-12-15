@@ -6,4 +6,4 @@ Use the results of the earlier stages:
 - If a stage's checks failed, name the check and explain what went wrong in one or two sentences.
 - If everything passed, say what changed, which files, and how the acceptance test proves it.
 
-The factory posts your report on the issue and, when the checks passed, opens a draft pull request from the branch `factory/issue-N` whose description starts with `Closes #N` (phase 3; until then it prints the report).
+The factory posts your report on the issue and, when the checks passed, opens a draft pull request from the branch `factory/issue-N` whose description starts with `Closes #N` (phase 3, run by `.github/workflows/factory.yml`). When you run on a personal computer it prints the report instead.

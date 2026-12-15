@@ -30,7 +30,7 @@ Each decision lists what we gave up, as in `factory.md`.
 
 ### OF2. Tickets are plain language: no code in a GitHub issue
 
-- **Decision:** the issue form keeps Summary, Usage example, Acceptance criteria (Given / When / Then), Files hint and Out of scope. The "Acceptance test (Vitest code)" field is removed. The factory writes the test from the acceptance criteria.
+- **Decision (updated in phase 3):** a ticket is an ordinary GitHub issue: any title, any free-form body, no issue form, no required headings, no Given / When / Then. The first version of this decision kept a form with Summary, Usage example, Acceptance criteria and so on; phase 3 removed the form because the owner writes issues in plain words. The triage stage decides whether the issue has enough detail and, if not, lists what is missing; the factory posts that list as a comment on the issue. The test writer derives the acceptance checks from the plain description.
 - **Why:** people who file issues do not write code. This matches the spec, where a task is a prompt plus success criteria written in prose.
 - **What we gave up:** the test is no longer written by an independent person. Decision OF6 sets the rules that keep it honest.
 
@@ -87,7 +87,7 @@ Each decision lists what we gave up, as in `factory.md`.
 ## 3. How a run works
 
 ```text
-Issue filed with the form (plain language)
+Issue written in plain words and labelled `factory`
   └─ label "factory" added by a trusted person
        └─ automation: GitHub Actions job starts in the runner image
             └─ foreman: blueprint begins
@@ -193,8 +193,8 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 0. **This design**, approved by the owner. Also: close PR #5 and carry its useful parts (blank issues off, `CONTRIBUTING.md`, the guide link) into phase 4.
 1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet. **Built:** `factory/factory.yaml`, `stages/`, `workers/` (foreman, test-writer, implementer), `automations/intake/`, `runners/linux.yaml`; `factory-runtime/spec.ts` checks them with Ajv and the spec's cross-file rules; `test/factory-spec.test.ts`.
 2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today. **Built:** `support.ts` (the supported subset; anything else stops the run), `ticket.ts` (plain-language tickets), `harness.ts` (Claude Code, Codex and Gemini command lines and keys), `checks.ts` (the `x-checks`: test written, test real, test fails first, protected paths, locked test unchanged, verify), `run.ts` (`npm run open-factory -- <issue> --unsandboxed`). Each stage with checks gets one more attempt with the failure as feedback; when it still fails, `x-on-check-failure` names the stage to go to (handoff). An agent that names its next stage ends its answer with `NEXT: <stage>`. Until phase 3, runs are on the person's computer: runners and `networkPolicy` are not enforced, which is why the command needs `--unsandboxed`.
-3. **Cloud:** dev container, runner image, the `factory.yml` workflow, both automations, secrets, network policy.
-4. **Plain-language issue form**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.
+3. **Cloud (status: workflow built, first run pending):** `.github/workflows/factory.yml` starts when the `factory` label is added to an issue, and runs `factory-runtime/run.ts` on a GitHub-hosted `ubuntu-latest` machine (a fresh virtual machine per run, which is the sandbox; the runtime does not need `--unsandboxed` when `GITHUB_ACTIONS=true`). It then pushes `factory/issue-N`, opens a draft pull request ("Closes #N" plus the handoff report), comments the result on the issue (also when triage hands back or checks fail, with no pull request in those cases), and uploads `.factory/runs/issue-N/` as an artifact. Because pull requests opened with `GITHUB_TOKEN` do not start `pull_request` workflows, the workflow starts `ci.yml` on the new branch with `workflow_dispatch` (the checks then show on the pull request, same commit). Secrets: `GEMINI_API_KEY` required, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` optional. Not done yet: the dev container, a custom runner image, and `networkPolicy` enforcement (the runner is a plain GitHub-hosted machine, so outbound network is not restricted).
+4. **Guide and contribution docs**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.
 5. **Scorers and benchmarks.**
 
 ## 7. What happens to milestone 1

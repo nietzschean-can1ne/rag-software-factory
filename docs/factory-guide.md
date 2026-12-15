@@ -1,4 +1,44 @@
-# The software factory: a student guide (milestone 1)
+# The software factory: a student guide
+
+## Start here: build a feature by adding a label
+
+This is the way to use the factory. You write an ordinary GitHub issue, add one label, and GitHub Actions (GitHub's built-in automatic runner) does the rest. There is no form and nothing to install on your computer.
+
+**One-time setup (the owner of the repository does this once):**
+
+1. Add your Gemini key as a repository secret: **Settings → Secrets and variables → Actions → New repository secret**, name `GEMINI_API_KEY`. (`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are optional and only used if `factory/factory.yaml` points a worker at that provider.)
+2. Create the `factory` label (a label is a coloured tag on an issue). Run this once, signed in with the GitHub command line (`gh`):
+
+   ```
+   gh label create factory --description "Build this issue with the software factory" --color 5319e7
+   ```
+
+   Or click **Issues → Labels → New label** on GitHub and name it `factory`.
+3. In **Settings → Actions → General → Workflow permissions**, tick **Allow GitHub Actions to create and approve pull requests**. Without it the factory cannot open its pull request.
+
+**Each time you want a feature:**
+
+1. **Write an issue in plain words.** Open **Issues → New issue**, give it a short title, and describe what you want: what should be different in the bakery assistant, how you would see it or use it, and how you would know it works. Examples with real wording help ("when I ask *Do you sell gluten-free bread?* the answer should mention the rice loaf"). Do not write code. Only people with write access to the repository (the owner, members and collaborators) may write tickets the factory accepts.
+2. **Add the `factory` label** to the issue. Only people with write access can add labels, so a stranger cannot start a run.
+3. **Watch the run.** Open the repository's **Actions** tab and click the **Factory** run for your issue. Each step is listed: install, run the factory, push, comment.
+4. **Read the result on the issue.** The factory comments on your issue with one of three outcomes:
+   - **Built:** a link to a **draft pull request** (a proposed change that is not ready to merge yet) whose description starts with `Closes #N` and explains what changed and how the test proves it. Its automatic checks (the CI workflow) start on the branch `factory/issue-N`. Read the changes, then mark it ready and merge it yourself if you agree.
+   - **Needs more detail:** the factory's triage step (a first read of the ticket) lists exactly what is missing. Edit the issue, then remove and add the `factory` label again to run it again. Nothing was built and no pull request was opened.
+   - **Checks failed:** the comment names the check and what went wrong. No pull request is opened. The run's event log, attached to the run on the Actions page (artifact `factory-issue-N`), has the details.
+
+To run the factory again on the same issue, remove the label and add it again. If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
+
+### Why the checks are started by hand on the factory's branch
+
+GitHub does not start other workflows for a pull request opened with the built-in `GITHUB_TOKEN` (a safety rule against endless loops). So the Factory workflow starts the CI workflow on the new branch itself (`gh workflow run ci.yml --ref factory/issue-N`; CI has a `workflow_dispatch` trigger for this). The results appear on the pull request, because they belong to the same commit.
+
+### The rest of this guide: milestone 1 on your own computer
+
+The sections below describe milestone 1, the older factory you run on your own computer with `npm run factory -- <issue#>`. It still works, but it is **not** the label flow above, and **the issue form it used is gone**. Milestone 1 reads an issue only if you write it by hand with the section headings described in section 2 (including a block of Vitest test code). The label flow above does not need any of that.
+
+---
+
+# Milestone 1 on your own computer
 
 > **Which factory is current?** This guide covers the milestone 1 factory, the one that runs today with `npm run factory`. It is being rebuilt on the Open Factory Spec (a portable YAML-and-Markdown format for software factories); see [`design/open-factory.md`](design/open-factory.md). The new runtime (`npm run open-factory`) has not been run for real yet, so follow this guide. The default model is the same Gemini model the app uses (`GEMINI_CHAT_MODEL` in `src/providers/gemini.ts`).
 
@@ -95,15 +135,9 @@ Do **not** run `npm run factory` just to test your setup. It reads a real issue,
 
 ## 2. Writing a ticket
 
-### Where the form is
+### The form is gone
 
-1. Open the repository on GitHub and click the **Issues** tab.
-2. Click **New issue**.
-3. Choose **Factory feature request** and click **Get started**. This is the form defined in [`.github/ISSUE_TEMPLATE/factory-feature.yml`](../.github/ISSUE_TEMPLATE/factory-feature.yml). The title starts with `[factory] `; finish it with a short name for the feature.
-4. Fill in the sections below and click **Submit new issue**.
-5. Note the issue number in the page title (`#12` means the number is 12). You give this number to the factory.
-
-The form text mentions adding a `factory` label. Milestone 1 does not look at labels: it works on the number you give it. (Watching for labels arrives in milestone 4.)
+The issue form (`.github/ISSUE_TEMPLATE/factory-feature.yml`) was removed when the factory moved to plain-language tickets. Milestone 1 still needs its own layout, so write the issue by hand: open **Issues → New issue**, give it a title, and type the sections below as headings that start with `### `, for example `### Summary`. Note the issue number in the page title (`#12` means the number is 12). You give this number to the factory. Milestone 1 does not look at labels.
 
 ### Who may write a ticket
 

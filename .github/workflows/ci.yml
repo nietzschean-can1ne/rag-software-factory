@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Pull requests opened by the factory use the built-in token, and GitHub does not start
+  # `pull_request` workflows for those. factory.yml starts this one by hand on the factory branch.
+  workflow_dispatch:
 
 permissions:
   contents: read

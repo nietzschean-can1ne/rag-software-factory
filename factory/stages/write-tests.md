@@ -1,1 +1,1 @@
-Write the acceptance test for this ticket from its Given / When / Then acceptance criteria, following your worker rules. The file is `test/acceptance/issue-N.test.ts`. It must fail today.
+Write the acceptance test for this ticket from the plain description in the ticket (what should change, how it is used, and how to tell it works), following your worker rules. The file is `test/acceptance/issue-N.test.ts`. It must fail today.
