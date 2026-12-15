@@ -1,0 +1,77 @@
+name: "CI (full: three operating systems and browser screenshots)"
+
+# The old full checks, kept for running by hand: the checks on Ubuntu, Windows and macOS, and the
+# browser screenshots on all three. The normal checks (ci.yml) run on Ubuntu only to be fast.
+# Start this one from the Actions tab (CI full, Run workflow, pick a branch) or with
+# `gh workflow run ci-full.yml --ref <branch>`. It never runs by itself.
+# The "screenshots on the pull request" comment job is left out: it needs a pull_request event,
+# and this workflow has none. The screenshots are in each run's artifacts instead.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run build
+
+  browser:
+    name: browser screenshots (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: ubuntu }
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: macos }
+    env:
+      SCREENSHOT_DIR: screenshots/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # The key goes to this one step only (not to npm ci). Empty on forks and until the owner adds the
+      # repository secret: the test then uses the fake Gemini.
+      # Runs started by hand (the factory's branches, written by a model) never get the key.
+      - run: npm run test:browser
+        env:
+          # Started by hand by a person who picks the branch, so this run does get the key. Do not pick a
+          # branch written by a model (a factory branch) until you have read its changes.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Name the screenshots after the pull request and commit
+        if: always()
+        shell: bash
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number || 'push' }}
+        run: echo "artifact=screenshots-pr-${PR}-${{ matrix.name }}-${COMMIT::7}" >> "$GITHUB_OUTPUT"
+        id: names
+      # Fallback for forks (no comment there): download the zip from the run page.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: screenshots/${{ matrix.name }}
+          if-no-files-found: warn

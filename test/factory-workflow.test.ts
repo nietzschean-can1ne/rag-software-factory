@@ -20,6 +20,7 @@ describe("GitHub workflows and the self-hosted runner", () => {
 
   it("never lets the automatic checks or the retry reach a self-hosted runner", () => {
     expect(workflow("ci.yml")).not.toContain("self-hosted");
+    expect(workflow("ci-full.yml")).not.toContain("self-hosted");
     expect(workflow("factory-retry.yml")).not.toContain("self-hosted");
   });
 
@@ -32,6 +33,15 @@ describe("GitHub workflows and the self-hosted runner", () => {
       "if: false",
     );
     expect(ci.slice(ci.indexOf("  screenshots-comment:"))).toContain("${{ false && ");
+  });
+
+  it("keeps the full checks in ci-full.yml, started only by hand", () => {
+    const full = workflow("ci-full.yml");
+    expect(full).toMatch(/\non:\n {2}workflow_dispatch:\n\npermissions:/);
+    expect(full).toContain("os: [ubuntu-latest, windows-latest, macos-latest]");
+    expect(full).toContain("{ os: windows-latest, name: windows }");
+    expect(full).toContain("{ os: macos-latest, name: macos }");
+    expect(full).not.toContain("if: false");
   });
 
   it("starts a new issue only for the owner, a member or a collaborator", () => {
