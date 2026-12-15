@@ -84,7 +84,18 @@ function handoffReport(result: RunResult): string {
 export function issueComment(result: RunResult): string {
   const detail = handoffReport(result) || result.message;
   const table = usageTable(result);
-  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}`;
+  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}${agentLogBlock(result)}`;
+}
+
+/** The end of the failed stage's agent output, collapsed. The full file is in the run's artifact. */
+function agentLogBlock(result: RunResult): string {
+  const log = result.agentLog;
+  if (!log) return "";
+  // A fence longer than any run of backticks in the text cannot be closed early by it.
+  const fence = "`".repeat(
+    Math.max(3, ...[...log.tail.matchAll(/`+/g)].map((m) => m[0].length + 1)),
+  );
+  return `\n<details>\n<summary>Last lines of the agent output for stage "${log.stage}" (full output: ${log.file} in the run artifact)</summary>\n\n${fence}text\n${log.tail}\n${fence}\n\n</details>\n`;
 }
 
 /** The draft pull request description. It starts with "Closes #N" so merging closes the issue. */

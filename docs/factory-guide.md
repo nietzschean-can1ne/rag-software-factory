@@ -397,6 +397,12 @@ The worktree keeps the failed attempt so you can look at it.
 
 **An error message and no summary.** Some problems are not a "result" but an error printed on its own, and the exit code is `1`: a missing or rejected key, no network, `gh` not signed in, a rate limit, or a worktree left over from an earlier run. Examples are in [section 5](#5-troubleshooting).
 
+### The agent's own output: `<stage>.<program>.log`
+
+Next to the event log, each stage keeps everything its agent program (for example Gemini CLI, the command-line interface for Gemini) printed, standard output and standard error, in `.factory/runs/issue-12/<stage>.gemini.log`. Anything shaped like an API (application programming interface) key is replaced with `[redacted]` before it is saved. In GitHub Actions the whole folder is uploaded as the run's `factory-issue-<number>` artifact, so download that to read the file.
+
+When a stage fails or times out, the last 60 lines are also printed in the Actions log, and the last 20 are in a collapsed "Last lines of the agent output" block in the issue comment. If the program printed token counts or tool calls before it was stopped, the failure message says so (tokens so far, and the last tool call seen).
+
 ### The event log: `events.jsonl`
 
 Every run appends to one file per issue:
