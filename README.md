@@ -51,7 +51,7 @@ The documents live in [`bakery-docs/`](bakery-docs/). They describe a **fictiona
 
 Read these in order; each builds on the last.
 
-**Large language model (LLM).** A program that, given text, writes the text most likely to follow. We use **llama3.2**, a small model that runs on a laptop.
+**Large language model (LLM).** A program that, given text, writes the text most likely to follow. By default we use Google's **Gemini** (the model `gemini-3.5-flash-lite`, reached through a free key). The optional offline choice is **llama3.2**, a small model from Meta that runs on a laptop through Ollama.
 
 **Hallucination.** An LLM writing fluent but false text, because it predicts plausible words rather than looking facts up. RAG reduces this by supplying the facts.
 
@@ -63,7 +63,7 @@ Read these in order; each builds on the last.
 
 **A lesson from real testing: write topical documents.** A chunk is matched as a whole, so a chunk that mixes several topics is a blurry match for all of them. In our first corpus the opening hours shared a chunk with the address and half of the contact details; asked *Are you open on Wednesday?*, the app ranked that chunk fourth, kept only the top three, and answered *I don't know*, although the fact was in the documents. The language model was not at fault: handed that chunk, it answered correctly. Giving the opening hours their own short file ([`bakery-docs/opening-hours.md`](bakery-docs/opening-hours.md)), with each day written out, fixed it for every day of the week. When an app answers *I don't know* to something the documents cover, look at the retrieved chunks first (switch tracing on, section 7); the cause is usually retrieval, not the model.
 
-**Embedding.** A way to turn a piece of text into a list of numbers (here **768** of them, called a *vector*) so that **texts with similar meaning get similar numbers**. "How much is the croissant?" and "Comet Croissant - $4.50" end up close together even though they share few words. The model that does this is **nomic-embed-text**. It likes a short label in front of its input saying which side of the search the text is on, so we write `search_document: ` before chunks and `search_query: ` before questions.
+**Embedding.** A way to turn a piece of text into a list of numbers (here **768** of them, called a *vector*, with either provider) so that **texts with similar meaning get similar numbers**. "How much is the croissant?" and "Comet Croissant - $4.50" end up close together even though they share few words. The default model that does this is Gemini's **gemini-embedding-001**, which we ask for 768 numbers and tell whether the text is a document or a query. The Ollama option uses **nomic-embed-text**, which likes a short label in front of its input saying which side of the search the text is on, so on that path we write `search_document: ` before chunks and `search_query: ` before questions.
 
 **Vector search and cosine similarity.** Once everything is a list of numbers, "which chunks are most relevant?" becomes "which vectors point in nearly the same direction as the question's vector?" The measure for that is **cosine similarity**: 1 means the same direction (very similar meaning), 0 means unrelated, -1 means opposite. In practice our scores for good matches are well below 1; what matters is the *ranking*. The plain-code definition is in [`src/similarity.ts`](src/similarity.ts).
 
@@ -102,12 +102,12 @@ sequenceDiagram
     U->>S: POST /api/ask {"question": "..."}
     S->>S: validate: JSON, non-empty text, at most 500 characters
     S->>A: answerQuestion(question)
-    A->>L: embed 'search_query: ' + question
+    A->>L: embed the question (as a query)
     L-->>A: question vector
     A->>D: 3 closest chunks by cosine similarity
     D-->>A: chunks + scores
     A->>A: buildPrompt (prompt.ts): numbered context + rules + question
-    A->>L: generate (llama3.2, temperature 0)
+    A->>L: generate (temperature 0)
     L-->>A: answer text
     A-->>S: {answer, sources}
     S-->>U: JSON
@@ -128,14 +128,14 @@ When the model gives that refusal, the app returns an empty source list (a list 
 
 ```text
  "How much is a Comet Croissant?"
-          |  embed (nomic-embed-text)            -> [0.01, -0.07, ... 768 numbers]
+          |  embed (gemini-embedding-001 or nomic-embed-text) -> [0.01, -0.07, ... 768 numbers]
           v
    +-----------------+   cosine similarity
    |  LanceDB table  | ---------------------->  top 3 chunks: menu.md#0 (0.7x), ...
    +-----------------+
           |  buildPrompt: rules + [1] [2] [3] + question
           v
-   llama3.2 (temperature 0)  ->  "The Comet Croissant costs $4.50. [1]"
+   Gemini or llama3.2 (temperature 0)  ->  "The Comet Croissant costs $4.50. [1]"
           v
    {answer, sources: [{id: "menu.md#0", source: "menu.md", score: 0.7xx}, ...]}
 ```
@@ -215,7 +215,7 @@ If your computer is short of memory, you can use the smaller model `llama3.2:1b`
 1. **Builds** the TypeScript into JavaScript in `dist/`.
 2. **Ingests** the documents, but only if the database folder `data/lancedb` does not exist yet (the first start takes a little while).
 3. **Starts the web server** on `http://127.0.0.1:2253`.
-4. **Prints the address** and **opens your browser** to it. (It stays quiet and does not open a browser if the `CI` or `NO_OPEN` environment variable is set.)
+4. **Prints the address** and **opens your browser** to it. (It stays quiet and does not open a browser if the `CI` (continuous integration, set by automatic check systems) or `NO_OPEN` environment variable is set.)
 
 Press `Ctrl+C` in the terminal to stop the server.
 
@@ -237,7 +237,7 @@ Each answer is followed by its sources, such as `[1] menu.md#0 (score 0.71)`: th
 | `npm run ingest` | Rebuild the database from `bakery-docs/` (do this after editing the documents) |
 | `npm run ask "question"` | Ask from the terminal; prints the answer and a Sources list |
 | `npm test` | Run the fast tests, then the browser test, then open a gallery page of the screenshots (see "Playwright" in section 9). Needs the one-time `npx playwright install chromium` |
-| `npm run test:unit` | Only the fast tests (offline, with pretend AI servers; no key, browser or Ollama needed). This is what `npm run verify` and the factory use |
+| `npm run test:unit` | Only the fast tests (offline, with pretend Gemini and Ollama servers; no key, browser or Ollama needed). This is what `npm run verify` and the factory use |
 | `npm run test:browser` | Only the browser test: save screenshots (real Gemini if `GEMINI_API_KEY` is set, otherwise a pretend Gemini) |
 | `npm run typecheck` | Check types with the TypeScript compiler, without writing files |
 | `npm run lint` | Check style and common mistakes with Biome |
@@ -254,9 +254,9 @@ POST /api/ask      body: {"question": "How much is a Comet Croissant?"}
 reply:             {"answer": "...", "sources": [{"id": "menu.md#0", "source": "menu.md", "score": 0.712}]}
 ```
 
-Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HTTP method (405), a request that is not labelled `Content-Type: application/json` (415). If the Gemini key is wrong or the free limit is reached, or (with Ollama) Ollama is not running or a model has not been downloaded, the reply says exactly what to do (503 or 429), for example `Run: ollama pull llama3.2`.
+Bad input is refused with a clear message: not JSON (400), empty question (400), longer than 500 characters (400), wrong HyperText Transfer Protocol (HTTP) method (405), a request that is not labelled `Content-Type: application/json` (415). If the Gemini key is missing or wrong, the free limit is reached, or (with Ollama) Ollama is not running or a model has not been downloaded, the reply says exactly what to do (status 503), for example `Run: ollama pull llama3.2`. A request body over the size limit gets 413.
 
-The server also protects itself from other web pages you may have open. It answers only requests addressed to `127.0.0.1` or `localhost` (otherwise 403, which blocks a trick called DNS rebinding), and it requires the JSON content type, which a web page on another site cannot send without a permission check (a CORS preflight, cross-origin resource sharing) that this server never grants.
+The server also protects itself from other web pages you may have open. It answers only requests addressed to `127.0.0.1` or `localhost` (otherwise 403, which blocks a trick called DNS (Domain Name System) rebinding, where another site's name is pointed at your own computer), and it requires the JSON content type, which a web page on another site cannot send without a permission check (a CORS preflight, cross-origin resource sharing) that this server never grants.
 
 ## 6. Settings
 
@@ -268,7 +268,10 @@ cp .env.example .env          # Windows: copy .env.example .env
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening |
+| `MODEL_PROVIDER` | `gemini` | Which AI service answers: `gemini` (default) or `ollama` (optional, offline). After changing it, run `npm run ingest` again |
+| `GEMINI_API_KEY` | unset | Your free Gemini key. **The one secret the app needs** unless `MODEL_PROVIDER=ollama`. Never commit it |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Where Gemini is reached. Only the tests change this (they point it at a pretend server) |
+| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening (used only with `MODEL_PROVIDER=ollama`) |
 | `PORT` | `2253` | Web server port |
 | `NO_OPEN` | unset | Set to any value to stop `npm start` opening a browser |
 | `DOCS_DIR` | `bakery-docs` | Folder of documents to ingest |
@@ -276,24 +279,27 @@ cp .env.example .env          # Windows: copy .env.example .env
 | `OTEL_TRACES_EXPORTER` | `none` (the example file sets `console`) | `none` or `console` (section 7) |
 | `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` | Name shown on traces |
 | `TRACE_CONTENT` | `false` (the example file sets `true`) | Also record question, prompt and answer text on traces |
-| `LANGFUSE_*` | unused | Reserved for the future Langfuse ticket (section 12) |
+| `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | example file lists the base address `https://us.cloud.langfuse.com` and empty keys | Not read by any code yet; reserved for the future Langfuse ticket (section 12). The two keys are secrets |
+| `FACTORY_MODEL_KEY` | unset | Your Gemini key for the software factory's coding agent (section 11). A secret; the factory refuses to run without it |
+| `FACTORY_MODEL_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | The OpenAI-compatible web address the factory calls (Gemini's) |
+| `FACTORY_MODEL` | `gemini-3.5-flash-lite` | The model the factory uses; change it if Google stops offering this one for free |
 
 `.env` is listed in `.gitignore` so it is never committed. **Never put a real secret in `.env.example`**, which is committed and public. If `.env` is missing, Node prints `.env not found. Continuing without it.`; that is harmless.
 
-The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) because changing them requires re-ingesting.
+The factory settings are read only by `npm run factory`, not by the app. The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) because changing them requires re-ingesting.
 
 ## 7. Seeing inside: tracing
 
 How do you know *why* the app gave an answer? A **trace** is a record of one request: each step it took, how long each took, and key facts about each. Each step is a **span**; spans nest like a tree.
 
-With `OTEL_TRACES_EXPORTER=console` (set in `.env.example`), every finished span is printed to the terminal. A question produces:
+With `OTEL_TRACES_EXPORTER=console` (set in `.env.example`), every finished span is printed to the terminal. A question produces (the model names shown are for the Gemini default; with Ollama they read `nomic-embed-text` and `llama3.2`):
 
 ```text
-POST /api/ask                      <- the whole request (or "ask" for the command line)
- +- embeddings nomic-embed-text    <- turning the question into numbers
- +- retrieval                      <- the vector search: which chunks, what scores
- +- prompt.build                   <- assembling the prompt
- +- text_completion llama3.2       <- the model writing the answer (token counts, load time)
+POST /api/ask                          <- the whole request (or "ask" for the command line)
+ +- embeddings gemini-embedding-001    <- turning the question into numbers
+ +- retrieval                          <- the vector search: which chunks, what scores
+ +- prompt.build                       <- assembling the prompt
+ +- text_completion gemini-3.5-flash-lite  <- the model writing the answer (token counts; with Ollama also load time)
 ```
 
 Spans print when they *finish*, so you will see children before their parent. Ingest produces `ingest`, one `embeddings` span per file, and `lancedb.write`. Names and attributes follow the OpenTelemetry (OTel) "GenAI" naming conventions; the full list is in [`docs/design/monitoring.md`](docs/design/monitoring.md).
@@ -310,7 +316,7 @@ src/
   types.ts           shared data shapes
   chunk.ts           cut text into overlapping chunks
   similarity.ts      cosine similarity (reference) and distance -> score
-  llm.ts             the ONLY file that talks to Ollama (embed, generate, friendly errors)
+  llm.ts             the ONLY file that talks to Gemini or Ollama (embed, generate, friendly errors)
   store.ts           the ONLY file that talks to LanceDB (write, search)
   prompt.ts          prompt text, sources list
   answer.ts          answerQuestion: the whole question flow
@@ -318,14 +324,16 @@ src/
   ask.ts             npm run ask
   server.ts          the web server and /api/ask
   start.ts           npm start: ingest if needed, serve, open browser
+  open-browser.ts    opens your browser at the app's address (skipped when CI or NO_OPEN is set)
   telemetry.ts       tracing
-factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
+factory/             the software factory (section 11). Milestone 1 (TypeScript, `npm run factory`): run, ticket, context, llm, agent, gates, guard, events, prompts/. Open Factory definition files (read by factory-runtime): factory.yaml, stages/, workers/, automations/, runners/
+factory-runtime/     the Open Factory runtime (`npm run open-factory`): checks the definition files against the spec's schemas (spec-schemas/, copied unchanged, never edited) and runs the blueprint. Never run for real yet
 test/                tests; test/helpers/fakeGemini.ts (the default provider) and fakeOllama.ts are pretend Gemini and Ollama servers, fakeModel.ts a pretend model for the factory
 browser/             the Playwright browser test (app.spec.ts), the runner behind `npm test` (run.ts, which builds the gallery page) and shared paths; config in playwright.config.ts
-docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
+docs/design/         the approved designs: README.md (overview), rag-app.md, factory.md, open-factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
-.github/             CI workflow (ci.yml) and the factory ticket form
+.github/             CI workflow (ci.yml) and the factory ticket form (ISSUE_TEMPLATE/factory-feature.yml)
 AGENTS.md            quick map and rules for AI coding agents
 .env.example         every setting, documented
 ```
@@ -347,18 +355,21 @@ For each choice: what it is, why we picked it, and what we passed over.
 
 **Passed over: `tsx`** (a popular tool that runs TypeScript). It works, but it is another dependency that Node 26 makes unnecessary.
 
-### Ollama
+### Gemini (the default) and Ollama (the offline option)
 
-A free program that runs AI models on your own computer and offers them over a local web address (`http://localhost:11434`). We chose it because the app then works **offline, with no account, no key, no cost and no data leaving your machine**. **Passed over:** cloud AI services (need accounts, keys and money, and send your data away).
+**Gemini** is Google's family of AI models, reached over the internet with a free key from Google AI Studio (the free tier needs no credit card, but has limits on how many requests you may send, and your questions and the matching passages go to Google). We made it the default because there is **nothing to download** and the answers come from a stronger model than a laptop can run. The app uses two Gemini models:
 
-**Why Ollama for the app but Gemini for the factory?** Answering a bakery question from three short passages is easy, and a small local model does it well. Writing and fixing program code is far harder: the factory's coding agent needs a much stronger model than a laptop can run. So the factory will use Google's Gemini through a free API key, while the bakery app stays fully offline and sign-up free.
+- **gemini-embedding-001** (embeddings): turns text into numbers. We ask for 768 numbers per text and say whether the text is a document or a query.
+- **gemini-3.5-flash-lite** (answers): a fast, small chat model on the free tier. Google changes which models are free, so check the [rate limits page](https://ai.google.dev/gemini-api/docs/rate-limits) if answers stop working.
 
-### nomic-embed-text (embeddings) and llama3.2 (answers)
+**Ollama** is a free program that runs AI models on your own computer and offers them over a local web address (`http://localhost:11434`). It is the **optional** choice (`MODEL_PROVIDER=ollama`) when you want **no account, no key, no cost, no internet and no data leaving your machine**. It uses two models:
 
 - **nomic-embed-text:** a small, accurate, free embedding model made for retrieval. Needs the `search_document:` / `search_query:` prefixes described above.
 - **llama3.2:** a small chat model from Meta that fits an ordinary laptop. Small models sometimes ignore instructions; that is a real limit (section 14), and why the app shows its sources.
 
-Both are called through Ollama's web interface with Node's built-in `fetch`, so there is no AI library to learn.
+Both providers are called through their web interfaces with Node's built-in `fetch`, so there is no AI library to learn, and only [`src/llm.ts`](src/llm.ts) talks to either of them. **Passed over:** other cloud AI services (more accounts and money, and they send your data away just as Gemini does).
+
+The software factory also uses Gemini (section 11): the same service, a different job and a different key setting.
 
 ### LanceDB (versus a JSON file or other vector databases)
 
@@ -380,7 +391,7 @@ The industry standard (an open specification and libraries) for traces. Learning
 
 ### Vitest and the fake model servers
 
-**Vitest** is a fast test runner for TypeScript. The fast suite (`npm run test:unit`) never calls a real AI model: a real model is slow, costs quota, needs a key (so it would fail for anyone who forks the repository) and gives slightly different answers each time. Faking it is standard practice: tests stay fast, free and repeatable, and work for everybody. Real Gemini is still used where it matters: by the browser test below and by manual checks such as `npm run ask`. [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) is a tiny web server that pretends to be Ollama: it turns words into numbers by hashing them (similar wording gives similar vectors), returns a canned answer, and **records every request** so tests can check exactly what the app sent (the prefixes, the model names, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
+**Vitest** is a fast test runner for TypeScript. The fast suite (`npm run test:unit`) never calls a real AI model: a real model is slow, costs quota, needs a key (so it would fail for anyone who forks the repository) and gives slightly different answers each time. Faking it is standard practice: tests stay fast, free and repeatable, and work for everybody. Real Gemini is still used where it matters: by the browser test below and by manual checks such as `npm run ask`. [`test/helpers/fakeGemini.ts`](test/helpers/fakeGemini.ts) (the default provider) and [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) are tiny web servers that pretend to be Gemini and Ollama: they turn words into numbers by hashing them (similar wording gives similar vectors), return a canned answer, and **record every request** so tests can check exactly what the app sent (the model names, the key header, the Ollama prefixes, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
 
 **Why each pretend piece exists:**
 
@@ -413,9 +424,9 @@ A scanner that searches code and git history for accidentally committed secrets 
 
 ### GitHub Actions, secrets, and `.env` (Twelve-Factor config)
 
-**GitHub Actions** runs our checks automatically on GitHub for every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): on Linux, Windows and macOS with Node 26 it runs typecheck, lint, test and build, and a separate job runs gitleaks. Because some bugs appear on only one operating system (for example, Windows line endings), three systems matter.
+**GitHub Actions** runs our checks automatically on GitHub for every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): on Linux, Windows and macOS with Node 26 the `check` job runs typecheck, lint, the fast tests and build. A separate `browser screenshots` job runs the Playwright test on each of the three systems (section 9, "Playwright"), a `screenshots on the pull request` job then posts one comment with those pictures on pull requests from this repository, and a `gitleaks` job scans for secrets. Because some bugs appear on only one operating system (for example, Windows line endings), three systems matter.
 
-**Settings** follow the "Twelve-Factor App" rule: *configuration lives in environment variables, never in code*. The same code then runs anywhere with different settings. Locally, a gitignored `.env` file holds them and `node --env-file-if-exists=.env` loads it. On GitHub, real secrets would live in **Actions secrets**, which are injected only when a job runs. Today the app needs no secrets at all.
+**Settings** follow the "Twelve-Factor App" rule: *configuration lives in environment variables, never in code*. The same code then runs anywhere with different settings. Locally, a gitignored `.env` file holds them and `node --env-file-if-exists=.env` loads it. On GitHub, real secrets would live in **Actions secrets**, which are injected only when a job runs. The app needs **one secret, `GEMINI_API_KEY`** (not even that with Ollama), and the software factory needs its own, `FACTORY_MODEL_KEY`. The fast tests need none; CI passes `GEMINI_API_KEY` only to the browser test step, when the repository owner has added it.
 
 ### Port 2253
 
@@ -431,12 +442,12 @@ The server is about 100 lines of Node's built-in `http` module, and the page is 
 
 1. **`typecheck`** types are consistent;
 2. **`lint`** style and likely mistakes;
-3. **`test`** behavior;
+3. **`test`** behavior (the fast `npm run test:unit` suite);
 4. **`build`** the program compiles.
 
 `npm run verify` stays fast and offline: its test gate is `npm run test:unit`, so the factory never needs a browser. The browser test (`npm test` locally, `npm run test:browser` alone, see Playwright in section 9) needs a downloaded browser, so CI runs it once per operating system in its own job on every pull request.
 
-What the tests cover: chunk boundaries, overlap and line endings; cosine similarity edge cases; the exact prompt text; that LanceDB's scores agree with our reference similarity; the full ingest and ask commands and the server (input checks, friendly errors, refusal, port in use) against the fake Ollama; and every tracing rule (span tree, attributes, content switch, errors). None of them need Ollama or an internet connection.
+What the tests cover: chunk boundaries, overlap and line endings; cosine similarity edge cases; the exact prompt text; that LanceDB's scores agree with our reference similarity; the full ingest and ask commands and the server (input checks, friendly errors, refusal, port in use) against the fake Gemini and the fake Ollama, including a missing key, a rejected key, the free-limit error and a provider switch; the software factory's pieces; and every tracing rule (span tree, attributes, content switch, errors). None of them need a Gemini key, Ollama or an internet connection.
 
 ## 11. The software factory (milestone 1 is built)
 
@@ -444,7 +455,7 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 > **What to build next?** [`docs/backlog.md`](docs/backlog.md) lists every planned feature with its size, files, whether it needs a new dependency, and whether the factory can build it, plus a suggested order.
 
-> **Which factory is current?** The factory this guide and the tickets assume is **milestone 1** (`npm run factory`, the TypeScript in `factory/*.ts`). It is being rebuilt on the Open Factory Spec (a shared, portable format for describing software factories as YAML and Markdown files); the design is [`docs/design/open-factory.md`](docs/design/open-factory.md). So far the definition files (`factory/factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`), their schema check and a first runtime core (`factory-runtime/`, started with `npm run open-factory`) exist; the runtime has never been run for real. Both use the same Gemini model as the app.
+> **Which factory is current?** The factory this guide and the tickets assume is **milestone 1** (`npm run factory`, the TypeScript in `factory/*.ts`). It is being rebuilt on the Open Factory Spec (a shared, portable format for describing software factories as YAML (YAML Ain't Markup Language, a plain-text settings format) and Markdown files); the design is [`docs/design/open-factory.md`](docs/design/open-factory.md). So far the definition files (`factory/factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`), their schema check and a first runtime core (`factory-runtime/`, started with `npm run open-factory`) exist; the runtime has never been run for real. Both use Gemini; `npm run open-factory` reads the key of whichever agent program it is told to use (for Gemini, `GEMINI_API_KEY`).
 
 > **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
@@ -453,6 +464,8 @@ A **software factory** turns a written request into a code change with no human 
 ### The ticket is the specification
 
 The ticket is a GitHub **issue** filled in with the form [`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. It also **rejects tickets written by anyone but the repository owner or a collaborator**: the acceptance test in a ticket runs as code on your computer, and this repository is public, so a stranger's issue must never reach it. The project owner writes the acceptance test for each ticket.
+
+> **This will change.** The acceptance-test field belongs to milestone 1. In phase 4 of the Open Factory rebuild ([`docs/design/open-factory.md`](docs/design/open-factory.md)) the field goes away from the form: tickets will be written in plain language only, and the factory itself will write the test from the Given / When / Then criteria. Until then, fill in the field as described here.
 
 ### Two loops
 
@@ -496,7 +509,7 @@ Do not put anything private in the bakery documents or in questions while using 
 ### Settings and the Gemini key
 
 1. Open **Google AI Studio** at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, and choose **Create API key**. The free tier needs no credit card.
-2. Copy `.env.example` to `.env` and set `FACTORY_MODEL_KEY=` to your key.
+2. Copy `.env.example` to `.env` and set `FACTORY_MODEL_KEY=` to your key (you may paste the same key as `GEMINI_API_KEY`).
 3. **Never commit `.env`.** It is in `.gitignore`, and gitleaks (a secret scanner) checks every pull request.
 
 ### The anti-cheating rules
@@ -525,6 +538,8 @@ Your `.env` holds a secret key, and the gates run code the agent wrote. So every
 | M6 | Retrieval evaluation | later |
 | M7 | More agents, a planner, a "red-green" check (new tests must fail before the change) | later |
 
+Open Factory phase 3 (running in the cloud, in a sandbox) and phase 4 (a plain-language ticket form and the end of milestone 1) are described in [`docs/design/open-factory.md`](docs/design/open-factory.md) and are not built yet.
+
 Every student runs **their own** factory on their own machine, with their own GitHub login and free Gemini key, so no shared secrets exist.
 
 ## 12. Coming next: monitoring
@@ -539,7 +554,12 @@ Every student runs **their own** factory on their own machine, with their own Gi
 
 | Symptom | Likely cause and fix |
 | --- | --- |
-| `Cannot reach Ollama at http://localhost:11434` | Ollama is not running. Open the Ollama app (Windows, macOS) or run `ollama serve` (Linux). |
+| `GEMINI_API_KEY is not set` | You are on the default Gemini provider without a key. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), put it after `GEMINI_API_KEY=` in `.env` (copy `.env.example` first), or set `MODEL_PROVIDER=ollama`. Status 503. |
+| `Gemini did not accept the API key` | The key is wrong, expired or revoked (Gemini answered 401 or 403). Check `GEMINI_API_KEY` in `.env` for stray spaces or quotes, or create a new key. The app shows this as 503. |
+| `Gemini says too many requests were sent` | You hit the free-tier limit (Gemini answered 429). Wait a minute and ask again; a busy class sharing one key can hit it. See [Google's rate limits](https://ai.google.dev/gemini-api/docs/rate-limits). |
+| `Cannot reach Gemini` | No internet connection or Google is unreachable. Check your network, or set `MODEL_PROVIDER=ollama` to work offline. |
+| `The bakery database was built with ..., but the app is now set to ... Re-run: npm run ingest` | You changed `MODEL_PROVIDER` (or the database came from an older version). The two providers make incompatible numbers, so run `npm run ingest` to rebuild the database. |
+| `Cannot reach Ollama at http://localhost:11434` | (Only with `MODEL_PROVIDER=ollama`.) Ollama is not running. Open the Ollama app (Windows, macOS) or run `ollama serve` (Linux). |
 | `Ollama does not have the model "llama3.2". Run: ollama pull llama3.2` | Run exactly that command (also `ollama pull nomic-embed-text`). |
 | `Port 2253 is already in use` | Another copy is running, or another program has the port. Stop it, or choose another: `PORT=2300 npm start` (PowerShell: `$env:PORT=2300; npm start`). |
 | The browser did not open | Open the printed address yourself. Browser opening is skipped if `CI` or `NO_OPEN` is set. |
@@ -548,17 +568,17 @@ Every student runs **their own** factory on their own machine, with their own Gi
 | `node: bad option: --env-file-if-exists` or syntax errors on `.ts` files | Your Node is too old. `node --version` must be 26 or higher. |
 | `npm install` fails on `@lancedb` | Your platform may not have a LanceDB binary (Intel Macs do not). Use Windows, Linux or an Apple Silicon Mac. |
 | A `WARN ... No existing dataset ... it will be created` line during ingest | Normal. LanceDB is telling you it is creating the table for the first time. |
-| The first answer is slow | Ollama loads the model into memory on first use (the trace shows it as `rag.ollama.load_ms`). Later answers are faster. |
+| The first answer is slow (Ollama only) | Ollama loads the model into memory on first use (the trace shows it as `rag.ollama.load_ms`). Later answers are faster. |
 | The answer is wrong or ignores its instructions | Small models make mistakes. Check the Sources list and the retrieval span to see whether the right passage was found. |
 
 ## 14. Tradeoffs
 
 | Decision | Gain | Cost |
 | --- | --- | --- |
-| Small local model (llama3.2) | Free, private, offline | Less capable than cloud models; may ignore instructions |
+| Gemini as the default provider, Ollama optional | One free key and no download; stronger answers | Questions and passages go to Google, the internet is needed, and the free tier has limits. Ollama (offline, private) is the optional alternative, with a bigger download and a weaker model |
 | Embedded LanceDB, flat search | No server, exact results, simple | Compares against every chunk; fine for tiny corpora only |
 | Fixed 500/100 character chunks | Easy to understand and test | May cut a table or sentence badly; smarter chunking is a ticket |
-| Small local model (llama3.2) wording | Free and private | Occasionally clumsy phrasing, for example "Yes, we are closed on Mondays" |
+| Small models (especially llama3.2 on Ollama) | Free and private | Occasionally clumsy phrasing or ignored instructions, for example "Yes, we are closed on Mondays" |
 | Top 3 chunks | Small prompts, fast | A question needing four passages is only partly answered |
 | Temperature 0 | Repeatable answers | Less natural variety |
 | Sources produced by code, not by the model | Cannot be invented | Shows what was *retrieved*, not necessarily what the model *used* |
@@ -568,7 +588,7 @@ Every student runs **their own** factory on their own machine, with their own Gi
 | Re-ingest everything every time | No update bugs | Slow for large collections (incremental ingest is a ticket) |
 | Tracing off by default | Clean output, no cost | You must switch it on to see inside |
 | Tracing content on in `.env.example` | Maximum learning detail | Prompts and answers appear in logs; turn off for real customer data |
-| Ollama for the app, Gemini for the factory | Offline app, strong coder | The factory needs a free Gemini key and the internet |
+| Same Gemini service for the app and the factory | One signup, one kind of key | Two settings to fill in (`GEMINI_API_KEY`, `FACTORY_MODEL_KEY`), though they may hold the same key; and a provider switch needs a re-ingest |
 
 ## 15. Future tickets
 
@@ -582,7 +602,6 @@ Each of these will be a written ticket for the factory (customer or owner reques
 - Faster search: an approximate-nearest-neighbour (ANN) index
 - Better retrieval: hybrid keyword search (BM25, a classic word-matching score) plus vectors, and re-ranking
 - Checking that the model's `[n]` citations are valid
-- A Gemini provider for the app
 - Command-line options: `--top-k`, `--min-score`, `--model`, `--filter`, `--show-context`, `--json`, `--stream`
 - Observability: Langfuse export, pretty terminal tree, trace ids, feedback scores, Sentry, Grafana
 - Public hosting
@@ -608,11 +627,12 @@ Each of these will be a written ticket for the factory (customer or owner reques
 | **HTTP** (HyperText Transfer Protocol) | The language browsers and servers use to talk |
 | **JSON** (JavaScript Object Notation) | A text format for structured data, like `{"question": "..."}` |
 | **LanceDB** | The embedded vector database we use |
-| **LLM** (large language model) | An AI model that writes text, such as llama3.2 |
+| **LLM** (large language model) | An AI model that writes text, such as Gemini or llama3.2 |
 | **LTS** (long-term support) | A release that receives fixes for a long time |
 | **Langfuse** | A dashboard for AI traces (planned) |
 | **npm** (Node Package Manager) | The tool that installs libraries and runs our `npm run ...` commands |
-| **Ollama** | The program that runs models locally |
+| **Gemini** | Google's AI models, the default provider, reached with a free API key |
+| **Ollama** | The program that runs models on your own computer (optional provider) |
 | **OTel / OpenTelemetry** | The standard for traces |
 | **Prompt** | The full text sent to the model |
 | **RAG** (retrieval-augmented generation) | Look up relevant text first, then generate an answer from it |
@@ -622,6 +642,7 @@ Each of these will be a written ticket for the factory (customer or owner reques
 | **TypeScript** | JavaScript with types |
 | **Type stripping** | Node removing type labels when loading a `.ts` file |
 | **Vector** | A list of numbers (here 768) |
+| **YAML** (YAML Ain't Markup Language) | A plain-text format for structured settings, used by the Open Factory definition files |
 | **Vector database** | A store that finds the vectors closest to a given one |
 | **Vitest** | The test runner |
 | **Worktree** | A second checked-out copy of a git repository, used by the factory to work safely |
