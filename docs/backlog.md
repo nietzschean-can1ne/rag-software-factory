@@ -8,6 +8,8 @@ Where the ideas come from:
 - Monitoring features: the section "Later tickets" in [`docs/design/monitoring.md`](design/monitoring.md) (items T1 to T6).
 - The factory's own roadmap (milestones M2 to M7, Docker isolation, sending factory traces to Langfuse) is **not repeated here**. It is in section 7 of [`docs/design/factory.md`](design/factory.md).
 
+The factory that builds these tickets today is the milestone 1 factory; it is being rebuilt on the Open Factory Spec (see [`docs/design/open-factory.md`](design/open-factory.md)). Tickets are written the same way for both.
+
 Abbreviations are spelled out the first time they appear in this file. For the words used in the design documents, see the glossary in [`docs/design/README.md`](design/README.md).
 
 ## How to read the tables
@@ -29,7 +31,7 @@ The factory in milestone 1 follows strict rules (see [`docs/design/factory.md`](
 - It may edit only `src/**` and add **new** test files under `test/`.
 - It may **not** edit `package.json` or the lockfile, so it cannot add a dependency.
 - It may **not** edit `public/` (the chat page), `bakery-docs/`, `docs/`, `.env.example` or `.github/`.
-- Tests must run offline, using the fake Ollama server (`test/helpers/fakeOllama.ts`).
+- Tests must run offline, using the fake Gemini server (`test/helpers/fakeGemini.ts`; `fakeOllama.ts` only for Ollama-specific tests).
 
 So each feature gets one of these labels:
 

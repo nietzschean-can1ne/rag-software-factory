@@ -79,7 +79,7 @@ Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks bina
 
 ## Tests
 
-The fast suite is offline, with `test/helpers/fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
+The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
 
 - Browser (Playwright, separate from `npm test`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.

@@ -19,8 +19,10 @@
     "@biomejs/biome": "^2.6.11",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
+    "ajv": "^8.20.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "scripts": {
@@ -34,6 +36,7 @@
     "format": "biome check --write .",
     "verify": "node factory/gates.ts",
     "factory": "node --env-file-if-exists=.env factory/run.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "open-factory": "node --env-file-if-exists=.env factory-runtime/run.ts"
   }
 }

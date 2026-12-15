@@ -1,0 +1,1 @@
+Implement the ticket so that the locked acceptance test passes, following your worker rules. After this stage the factory runs its checks: `npm run verify`, the acceptance test unchanged, and only allowed files changed.

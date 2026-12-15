@@ -1,0 +1,9 @@
+# The sandbox every worker runs in: a GitHub Actions job inside this image (decision OF4).
+# Phase 3 replaces the image with one built from .devcontainer/, shared with Codespaces.
+description: Linux sandbox with Node 26, matching the project's required Node version.
+platform:
+  os: linux
+  linux:
+    dockerImage: node:26-bookworm
+setupCommands:
+  - npm ci
