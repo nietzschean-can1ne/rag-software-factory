@@ -5,6 +5,8 @@
       "**",
       "!dist",
       "!node_modules",
+      "!test-results",
+      "!screenshots",
       "!data",
       "!package-lock.json",
       "!**/*.md",

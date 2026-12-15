@@ -505,7 +505,7 @@ The message names the gate:
 | `guard` | The final diff touched a protected file, or deleted or renamed a file. The message lists them. |
 | `typecheck` | The code has type errors (`npm run typecheck`). |
 | `lint` | Style or correctness problems found by Biome (`npm run lint`). In the worktree, `npm run format` fixes formatting. |
-| `test` | A test failed, probably your acceptance test (`npm test`). Read the output: the model's code did not do what the test expects. Check that your **test** is right. |
+| `test` | A test failed, probably your acceptance test (`npm run test:unit`). Read the output: the model's code did not do what the test expects. Check that your **test** is right. |
 | `build` | The program does not compile (`npm run build`). |
 
 Steps: open the worktree (section 4), run the failing command yourself (for example `npm run typecheck`), and read the full output. The summary only keeps the last 30 lines. `events.jsonl` has the same text in the `error` field. You can fix a small mistake yourself in the worktree and continue with the pull request steps. Milestone 2 will feed failures back to the model automatically; milestone 1 does not.

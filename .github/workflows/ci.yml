@@ -25,8 +25,151 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
+      - run: npm run test:unit
       - run: npm run build
+
+  browser:
+    name: browser screenshots (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: ubuntu }
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: macos }
+    env:
+      SCREENSHOT_DIR: screenshots/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # The key goes to this one step only (not to npm ci). Empty on forks and until the owner adds the
+      # repository secret: the test then uses the fake Gemini.
+      - run: npm run test:browser
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Name the screenshots after the pull request and commit
+        if: always()
+        shell: bash
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number || 'push' }}
+        run: echo "artifact=screenshots-pr-${PR}-${{ matrix.name }}-${COMMIT::7}" >> "$GITHUB_OUTPUT"
+        id: names
+      # Fallback for forks (no comment there): download the zip from the run page.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: screenshots/${{ matrix.name }}
+          if-no-files-found: warn
+
+  screenshots-comment:
+    name: screenshots on the pull request
+    needs: browser
+    # Same-repository pull requests only: forks and Dependabot get a read-only token and no secrets.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    # One at a time, so two runs never push to the screenshots branch together.
+    concurrency:
+      group: screenshots-branch
+      cancel-in-progress: false
+    permissions:
+      contents: write # push the images to the "screenshots" branch
+      pull-requests: write # create or update the one comment
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      COMMIT: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: screenshots-pr-${{ github.event.pull_request.number }}-*
+          path: ${{ runner.temp }}/shots
+      - name: Publish the images to the screenshots branch
+        run: |
+          short="${COMMIT::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin screenshots > /dev/null; then
+            git fetch --depth=1 origin screenshots
+            git switch -c screenshots FETCH_HEAD
+          else
+            git switch --orphan screenshots
+            git rm -rfq --ignore-unmatch .
+          fi
+          for os in ubuntu windows macos; do
+            from="${RUNNER_TEMP}/shots/screenshots-pr-${PR}-${os}-${short}"
+            [ -d "$from" ] || continue
+            to="pr-${PR}/${short}/${os}"
+            mkdir -p "$to"
+            cp "$from"/*.png "$from"/mode.txt "$to"/ 2> /dev/null || true
+          done
+          git add "pr-${PR}"
+          if git diff --cached --quiet; then
+            echo "Nothing new to publish."
+          else
+            git commit -m "Screenshots for pull request ${PR} at ${short}"
+            git push origin screenshots
+          fi
+      - name: Create or update the pull request comment
+        run: |
+          short="${COMMIT::7}"
+          base="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/screenshots/pr-${PR}/${short}"
+          mode="no screenshots were produced (see the browser jobs)"
+          steps=""
+          for os in ubuntu windows macos; do
+            dir="pr-${PR}/${short}/${os}"
+            [ -f "$dir/mode.txt" ] && mode="$(cat "$dir/mode.txt")"
+            steps="$steps $(cd "$dir" 2> /dev/null && ls *.png 2> /dev/null || true)"
+          done
+          steps="$(printf '%s\n' $steps | sort -u)"
+          {
+            echo "<!-- screenshots -->"
+            echo "### Browser screenshots (${mode}) for commit \`${short}\`"
+            echo
+            if [ "$mode" = "fake Gemini" ]; then
+              echo "> These ran against the **fake Gemini** (the repository secret \`GEMINI_API_KEY\` is not set), so the answer text is a stand-in, not a real model answer."
+            else
+              echo "> These ran against **real Gemini**."
+            fi
+            echo
+            if [ -z "$steps" ]; then
+              echo "**No screenshots were produced: the browser test failed on every operating system. See the \`browser screenshots\` jobs of this run.**"
+            fi
+            echo "| Step | Ubuntu | Windows | macOS |"
+            echo "| --- | --- | --- | --- |"
+            for step in $steps; do
+              row="| ${step%.png} |"
+              for os in ubuntu windows macos; do
+                if [ -f "pr-${PR}/${short}/${os}/${step}" ]; then
+                  url="${base}/${os}/${step}"
+                  row="$row <a href=\"${url}\"><img src=\"${url}\" width=\"260\"></a> |"
+                else
+                  row="$row not available |"
+                fi
+              done
+              echo "$row"
+            done
+            echo
+            echo "The same files are in this run's \`screenshots-pr-${PR}-*\` artifacts."
+          } > "${RUNNER_TEMP}/comment.md"
+          id="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- screenshots -->"))) | .id' | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" -F body="@${RUNNER_TEMP}/comment.md" > /dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F body="@${RUNNER_TEMP}/comment.md" > /dev/null
+          fi
 
   gitleaks:
     name: gitleaks (secret scan)

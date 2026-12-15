@@ -89,7 +89,7 @@ export function repoGates(options: {
   return [
     commandGate("typecheck", "npm run typecheck", options),
     commandGate("lint", "npm run lint", options),
-    commandGate("test", "npm test", options),
+    commandGate("test", "npm run test:unit", options),
     commandGate("build", "npm run build", options),
   ];
 }

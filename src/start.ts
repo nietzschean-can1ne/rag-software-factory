@@ -1,24 +1,10 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { HOST, loadSettings } from "./config.ts";
 import { ingest } from "./ingest.ts";
 import { assertModelReady } from "./llm.ts";
+import { openBrowser } from "./open-browser.ts";
 import { createAppServer, listen } from "./server.ts";
 import { initTelemetry } from "./telemetry.ts";
-
-function openBrowser(url: string): void {
-  const [command, args]: [string, string[]] =
-    process.platform === "win32"
-      ? ["cmd", ["/c", "start", "", url]]
-      : process.platform === "darwin"
-        ? ["open", [url]]
-        : ["xdg-open", [url]];
-  const child = spawn(command, args, { stdio: "ignore", detached: true });
-  child.on("error", () =>
-    console.log(`(Could not open a browser automatically. Open ${url} yourself.)`),
-  );
-  child.unref();
-}
 
 async function main(): Promise<void> {
   const settings = loadSettings();

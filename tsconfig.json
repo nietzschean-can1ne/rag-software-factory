@@ -14,5 +14,13 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "factory", "factory-runtime", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "factory",
+    "factory-runtime",
+    "browser",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ]
 }

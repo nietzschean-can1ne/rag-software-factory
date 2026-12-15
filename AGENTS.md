@@ -9,7 +9,9 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
 | `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
 | `npm run open-factory -- <issue#> --unsandboxed`          | The Open Factory Spec runtime, phase 2 (needs the agent program and its key; humans only) |
-| `npm test`                                                | Vitest, fully offline (fake Gemini and Ollama servers)         |
+| `npm test`                                                | `test:unit`, then the browser test and a screenshot gallery (`screenshots/<branch>-<commit>/index.html`, opened locally unless `CI`/`NO_OPEN`); needs `npx playwright install chromium` |
+| `npm run test:unit`                                       | Vitest, fast and offline (fake Gemini and Ollama servers); what `verify` and CI's `check` job run |
+| `npm run test:browser`                                    | Playwright browser test only; real Gemini if `GEMINI_API_KEY` is set, else fake |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
 | `npm run build`                                           | `tsc` to `dist/`                                                |
@@ -40,6 +42,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
+| `browser/`          | Playwright browser test (`app.spec.ts`); CI posts its screenshots on each pull request |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` and `fakeGemini.ts` are fake HTTP servers  |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 | `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phases 1 and 2 are built: `factory-runtime/` runs these files. **Which is current:** `npm run open-factory` is the new runtime; the milestone 1 TypeScript (`npm run factory`) still works beside it |
@@ -49,7 +52,8 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
 ## Rules
 
-- Tests must pass **offline**. Never make a test call real Gemini or Ollama; use `test/helpers/fakeGemini.ts` or `fakeOllama.ts`.
+- The fast Vitest suite (`npm run test:unit`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, `fakeOllama.ts` or `fakeModel.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
+- The `screenshots` branch only hosts pull request pictures; never merge it into `main`.
 - Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
 - Settings come only from environment variables (`.env.example` lists them). Never commit `.env` or any secret.
 - Spans never contain vectors, keys, headers or environment variables. Question, prompt and answer text may be recorded only through `setContent` (gated by `TRACE_CONTENT`).

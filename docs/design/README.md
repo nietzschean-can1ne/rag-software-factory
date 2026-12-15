@@ -30,7 +30,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Vector storage | **LanceDB**, a database that stores vectors in a local folder (`data/lancedb`), with exact (flat) search by cosine similarity | No server to install; the data is tiny, so exact search is fast enough and has no approximation errors |
 | Chunking and retrieval | 500-character pieces, 100 characters of overlap, top **3** pieces | Small enough to embed well and to quote back; overlap stops a fact being cut in half |
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets would live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
-| Testing | **Vitest** with a **fake Gemini** and **fake Ollama** servers and a fake model server; tests never need a real model | Fast, free and repeatable. The same tests run on Linux, Windows and macOS in CI |
+| Testing | **Vitest** with a **fake Gemini** and **fake Ollama** servers and a fake model server: the fast suite stays offline. **Playwright** (Chromium only) runs one browser test with real Gemini when `GEMINI_API_KEY` is available, otherwise the fake | The fast suite is fast, free, deterministic and works for forks. The browser test proves the whole app, with the real model, on Linux, Windows and macOS; CI shows its screenshots on each pull request (decision 2026-12-14: the owner dropped the rule that nothing may call real Gemini) |
 | Code checks | One shared list of gates: typecheck, lint (Biome), test, build. `npm run verify` and the factory both use `factory/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
 | Where the factory runs | On the **student's own machine**: `npm run factory -- <issue#>` today, `--watch` (planned) for hands-free use | Each student owns their factory, key and GitHub login; no cloud setup |
 | Coding agent | Our own small built-in agent calling **Gemini** with a free key from Google AI Studio; Claude Code and opencode are possible later upgrades | Free, transparent, cannot run commands or touch protected files. Writing multi-file code needs a bigger model than a laptop runs |
@@ -108,7 +108,8 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── telemetry.ts               OpenTelemetry setup: initTelemetry, withSpan, setContent
 │   └── types.ts                   the shared data shapes (Chunk, ScoredChunk, SourceRef, Answer)
 │
-└── test/                      all tests run offline
+├── browser/                   app.spec.ts: the Playwright browser test (real Gemini with a key, else fake); screenshots to screenshots/ (gitignored)
+└── test/                      the fast Vitest suite, all offline
     ├── chunk.test.ts              chunking
     ├── e2e.test.ts                the whole ingest and ask flow against fake Ollama (gemini.test.ts: against fake Gemini)
     ├── factory-agent.test.ts      edit parsing and applying, protected paths, the guard
