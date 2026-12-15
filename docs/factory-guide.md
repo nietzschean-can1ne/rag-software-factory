@@ -1,26 +1,55 @@
 # The software factory: a student guide
 
-## Start here: build a feature by adding a label
+## Start here: build a feature by opening an issue
 
-This is the way to use the factory. You write an ordinary GitHub issue, add one label, and GitHub Actions (GitHub's built-in automatic runner) does the rest. There is no form and nothing to install on your computer.
+This is the way to use the factory. You write an ordinary GitHub issue, and GitHub hands the job to a small program (the **runner**) that you keep on your own computer. The runner starts the factory, the factory asks the AI model on your computer (Ollama) to write the change, and a draft pull request comes back. Nothing is paid for and no API key (a secret password for an online service) is needed.
 
-**One-time setup (the owner of the repository does this once):**
+```
+you open an issue  ->  GitHub  ->  runner on your computer  ->  factory + Ollama  ->  draft pull request
+```
 
-1. Add the factory's Gemini key as a repository secret: **Settings → Secrets and variables → Actions → New repository secret**, name `FACTORY_GEMINI_API_KEY`. Make it a key from its **own Google Cloud project** (see "A separate key for the factory" below). If `FACTORY_GEMINI_API_KEY` is not set, the factory falls back to `GEMINI_API_KEY` (the key the app's tests use), and the run log says which secret name it used (never the value). (`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are optional and only used if `factory/factory.yaml` points a worker at that provider.)
-2. Create the `factory` label (a label is a coloured tag on an issue). Run this once, signed in with the GitHub command line (`gh`):
+The runner is like a game client talking to a game server: it holds a connection open to GitHub, and when a job is waiting GitHub sends it down that connection. GitHub never connects into your computer, and your computer must be switched on, with the runner running, for a job to start.
+
+## Set up your factory (once)
+
+1. **Get your own copy of the repository.** Clone (download) the project, create a new empty repository on your own GitHub account (private is recommended), and push to it:
 
    ```
-   gh label create factory --description "Build this issue with the software factory" --color 5319e7
+   git clone https://github.com/<owner>/<project>.git moonbeam
+   cd moonbeam
+   git remote set-url origin https://github.com/<you>/<your-repo>.git
+   git push -u origin main
    ```
 
-   Or click **Issues → Labels → New label** on GitHub and name it `factory`.
-3. In **Settings → Actions → General → Workflow permissions**, tick **Allow GitHub Actions to create and approve pull requests**. Without it the factory cannot open its pull request.
+   You create issues in **your** repository, not in the original.
+2. **Install Ollama** (the program that runs AI models on your own computer) from <https://ollama.com>, start it, and download the model the factory uses:
+
+   ```
+   ollama pull qwen2.5-coder:7b
+   ```
+
+   The model is a few gigabytes. Ollama listens at `http://localhost:11434`; the first step of every run checks that it answers and that the model is there, and says exactly what to fix if not.
+3. **Install the tools the runner needs:** Node.js 26 (run `node --version` to check), Git (on Windows, Git for Windows, which also provides `bash`) and the GitHub command line, `gh` (<https://cli.github.com>), which the workflow uses to open the pull request and comment on the issue.
+4. **Add a self-hosted runner** (a runner that you host yourself). In your repository on GitHub open **Settings → Actions → Runners → New self-hosted runner**, choose your operating system, and run the commands GitHub shows, one by one, in a new folder **outside** the project. When the `config` command asks for a runner group, name or labels, press Enter to accept the defaults. Then start it:
+   - Windows: `run.cmd`
+   - macOS or Linux: `./run.sh`
+
+   Leave that window open. It prints "Listening for Jobs" when it is ready, and the runner shows as **Idle** in **Settings → Actions → Runners**. To keep it running without a window, install it as a service (a program the operating system keeps running): on Windows run `config.cmd` again and answer `Y` to "run as service", or use `svc.cmd install` then `svc.cmd start`; on macOS or Linux run `sudo ./svc.sh install` then `sudo ./svc.sh start`.
+5. **Allow the pull request.** In **Settings → Actions → General → Workflow permissions**, choose **Read and write permissions** and tick **Allow GitHub Actions to create and approve pull requests**. Without it the factory cannot open its pull request.
+6. **Create the `factory` label** (a coloured tag on an issue), with `gh label create factory --description "Build this issue with the software factory" --color 5319e7` or **Issues → Labels → New label**.
+
+**Keep your runner safe.** A self-hosted runner runs the repository's workflow files on your own computer, so anyone who can make it run something can run commands as you. Because of that:
+
+- Use a **private** repository, and do not add collaborators you do not trust. (In a public repository, **Settings → Actions → General → Fork pull request workflows** should require approval for everyone.)
+- The factory workflow starts only for trusted people: the repository owner, organization members and collaborators (a stranger's new issue, comment or label starts nothing), and the checks in `ci.yml` always run on GitHub's own computers, never on your runner.
+- Only add a runner to a repository you own. Remove it (**Settings → Actions → Runners**) when you stop using it.
+
 
 **Each time you want a feature:**
 
 1. **Write an issue in plain words.** Open **Issues → New issue**, give it a short title, and describe what you want: what should be different in the bakery assistant, how you would see it or use it, and how you would know it works. Examples with real wording help ("when I ask *Do you sell gluten-free bread?* the answer should mention the rice loaf"). Do not write code. Only people with write access to the repository (the owner, members and collaborators) may write tickets the factory accepts.
-2. **Add the `factory` label** to the issue. Only people with write access can add labels, so a stranger cannot start a run.
-3. **Watch the run.** Open the repository's **Actions** tab and click the **Factory** run for your issue. Each step is listed: install, run the factory, push, comment.
+2. **Start it.** Opening the issue is enough when you are the repository owner, a member or a collaborator. You can also add the `factory` label later, or comment exactly `/factory`, to run it again. Only people with write access can do these, so a stranger cannot start a run on your computer.
+3. **Watch the run.** Look at your runner window (it prints `Running job`), then open the repository's **Actions** tab and click the **Factory** run for your issue. Each step is listed: check Ollama, install, run the factory, push, comment. The first step fails with a plain message if Ollama is not running or the model is not pulled.
 4. **Read the result on the issue.** The factory comments on your issue with one of three outcomes:
    - **Built:** a link to a **draft pull request** (a proposed change that is not ready to merge yet) whose description starts with `Closes #N` and explains what changed and how the test proves it. Its automatic checks (the CI workflow) start on the branch `factory/issue-N`. Read the changes, then mark it ready and merge it yourself if you agree.
    - **Needs more detail:** the factory's triage step (a first read of the ticket) lists exactly what is missing. Edit the issue, then remove and add the `factory` label again to run it again. Nothing was built and no pull request was opened.
@@ -52,6 +81,8 @@ A run stopped because Gemini was down (HTTP 503, "unavailable") is also **not co
 If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
 
 ### Token budgets, limits and the table in the comment
+
+> **Note:** the model names, usage limits and "quota" text in this section describe the earlier setup that used Google's Gemini model. The factory now runs on your own computer with Ollama and `qwen2.5-coder:7b`, which has no key and no quota; the token counts and budgets still apply.
 
 A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Models are priced and limited by tokens, and the free tier of the Gemini API limits **input tokens** (what the model reads) to 250,000 per minute on `gemini-3.5-flash-lite`. An agent re-reads the whole conversation on every turn, so a long run can use millions of input tokens and hit that limit.
 
@@ -116,17 +147,6 @@ Words used in this guide:
 - **Gemini**: Google's AI model family. The factory uses it through a free key.
 - **HTTP** (Hypertext Transfer Protocol): the language browsers and programs use to talk to web servers. An HTTP status code such as 429 is the server's short answer.
 
-
-### A separate key for the factory
-
-Google's free-tier limits (requests, input tokens per minute, and a daily total) are counted **per Google Cloud project** (the account-like container a key belongs to), not per key. The app's CI (continuous integration, the automatic checks) browser tests and the factory used to share one key, so each used up the other's daily quota and runs failed with HTTP 429 ("too many requests"). Give the factory its own key in a different project:
-
-1. Open [Google AI Studio](https://aistudio.google.com/apikey) and choose **Create API key**.
-2. When asked, choose **Create a new project** (or pick a project that is not the one behind your `GEMINI_API_KEY`). Using the same project again would share the quota and change nothing.
-3. Copy the key and save it as the repository secret `FACTORY_GEMINI_API_KEY` (Settings → Secrets and variables → Actions → New repository secret).
-4. Keep `GEMINI_API_KEY` for `ci.yml`'s browser screenshots; the factory no longer touches it once the new secret exists.
-
-**Why `gemini-3.8-flash` and not Flash-Lite?** Every stage (triage, write the tests, implement, hand off) uses `gemini-3.8-flash`. Flash-Lite is a smaller, cheaper model and was too weak for writing code and tests. The backup model used when a stage's model is unavailable is `gemini-3.6-flash`, the previous Flash generation, which also has a free tier (checked on Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing)). Google changes which models are free, so check that page if a stage reports "model not found".
 
 ## Contents
 

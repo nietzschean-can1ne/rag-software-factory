@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/** A workflow file, with Windows line endings turned into plain ones. */
+function workflow(name: string): string {
+  return readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
+}
+
+describe("GitHub workflows and the self-hosted runner", () => {
+  it("runs only the factory's build job on the student's computer", () => {
+    const factory = workflow("factory.yml");
+    expect(factory.match(/runs-on: self-hosted/g)).toHaveLength(1);
+    // The job that decides who may start a run stays on GitHub's own computers.
+    const gate = factory.slice(factory.indexOf("  gate:"), factory.indexOf("  build:"));
+    expect(gate).toContain("runs-on: ubuntu-latest");
+  });
+
+  it("never lets the automatic checks or the retry reach a self-hosted runner", () => {
+    expect(workflow("ci.yml")).not.toContain("self-hosted");
+    expect(workflow("factory-retry.yml")).not.toContain("self-hosted");
+  });
+
+  it("starts a new issue only for the owner, a member or a collaborator", () => {
+    const factory = workflow("factory.yml");
+    expect(factory).toContain("types: [opened, labeled, edited]");
+    expect(factory).toContain("OWNER|MEMBER|COLLABORATOR)");
+  });
+
+  it("needs no API key, no Gemini install and no jq on the runner", () => {
+    const factory = workflow("factory.yml");
+    expect(factory).not.toMatch(/GEMINI|gemini|ANTHROPIC_API_KEY|OPENAI_API_KEY|secrets\./);
+    expect(factory).not.toContain("jq -r");
+  });
+
+  it("checks Ollama and the model first", () => {
+    const factory = workflow("factory.yml");
+    expect(factory).toContain("http://localhost:11434/api/tags");
+    expect(factory).toContain("qwen2.5-coder:7b");
+    const build = factory.slice(factory.indexOf("  build:"));
+    expect(build.indexOf("Check that Ollama")).toBeLessThan(build.indexOf("actions/checkout"));
+  });
+});
