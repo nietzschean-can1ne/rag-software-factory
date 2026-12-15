@@ -3,10 +3,12 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { branchProblems } from "../factory-runtime/checks.ts";
 import {
+  crashResult,
   inGitHubActions,
   issueComment,
   pullRequestBody,
   sandboxAllowed,
+  statusLabel,
   writeReports,
 } from "../factory-runtime/report.ts";
 import type { RunResult, RunStatus } from "../factory-runtime/run.ts";
@@ -43,6 +45,16 @@ describe("GitHub Actions detection", () => {
     expect(sandboxAllowed(["node", "run.ts", "7"], {})).toBe(false);
     expect(sandboxAllowed(["node", "run.ts", "7", "--unsandboxed"], {})).toBe(true);
     expect(sandboxAllowed(["node", "run.ts", "7"], { GITHUB_ACTIONS: "true" })).toBe(true);
+  });
+});
+
+describe("crash report", () => {
+  it("turns an unexpected error into a failed result with the reason in the comment", () => {
+    const crashed = crashResult(22, "/repo", "Command failed: git add\nignored paths");
+    expect(crashed.status).toBe("stage-failed");
+    expect(statusLabel(crashed.status)).toBe("factory: failed");
+    expect(crashed.eventsFile).toMatch(/issue-22[\\/]events\.jsonl$/);
+    expect(issueComment(crashed)).toContain("Command failed: git add");
   });
 });
 

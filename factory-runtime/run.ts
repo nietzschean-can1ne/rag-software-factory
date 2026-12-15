@@ -30,7 +30,7 @@ import {
   resolveHarness,
   runHarness,
 } from "./harness.ts";
-import { sandboxAllowed, writeReports } from "./report.ts";
+import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
 import { unsupportedFeatures } from "./support.ts";
 import { type PlainTicket, parsePlainTicket, ticketText } from "./ticket.ts";
@@ -343,7 +343,19 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         }
 
         // Commit what the stage changed. The first commit with the acceptance test locks it.
-        await inGit(worktree, ["add", "-A", "--", ".", ":!node_modules"]);
+        // node_modules is gitignored, and naming an ignored path in a pathspec makes `git add` fail,
+        // so add everything and then unstage it in case it was linked in (a symlink is not matched
+        // by the directory rule `node_modules/`).
+        await inGit(worktree, ["add", "-A"]);
+        await inGit(worktree, [
+          "rm",
+          "--cached",
+          "-r",
+          "-q",
+          "--ignore-unmatch",
+          "--",
+          "node_modules",
+        ]);
         const staged = await inGit(worktree, ["diff", "--cached", "--name-only"]);
         if (staged) {
           await inGit(worktree, [
@@ -440,7 +452,14 @@ if (import.meta.main) {
     writeReports(result);
     code = result.status === "finished" ? 0 : 1;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    // Still leave result.json and comment.md, so the issue says what broke.
+    try {
+      writeReports(crashResult(issue, process.cwd(), message));
+    } catch {
+      // Nothing more can be done; the exit code still reports the failure.
+    }
   }
   await shutdown();
   process.exit(code);
