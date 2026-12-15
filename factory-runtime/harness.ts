@@ -218,6 +218,48 @@ export function quotaMessage(harness: Harness, output: string): string {
   return `Quota reached on ${harness.model || `the default ${harness.type} model`}${which ? ` (${which})` : ""}. Try again later or ${key}.`;
 }
 
+/** The model service itself is down or overloaded (HTTP 503), which no wait inside one run fixes. */
+export class ModelUnavailableError extends Error {
+  /** The program's own output, for the run log. */
+  readonly detail: string;
+  /** The models that were tried, in order. */
+  readonly models: string[];
+  constructor(message: string, detail: string, models: string[]) {
+    super(message);
+    this.name = "ModelUnavailableError";
+    this.detail = detail;
+    this.models = models;
+  }
+}
+
+/**
+ * One failed model call as Gemini CLI prints it while it retries on its own, for example
+ * "Attempt 1 failed with status 503. Retrying with backoff... _ApiError: ... UNAVAILABLE" or
+ * "Attempt 2 failed. Retrying with backoff... Error: exception TypeError: fetch failed sending request".
+ */
+const UNAVAILABLE_ATTEMPT =
+  /^.*Attempt \d+ failed.*(?:\b503\b|UNAVAILABLE|overloaded|high demand|fetch failed).*$/gim;
+
+/** How many such failed calls end a run early, instead of waiting for the stage's time limit. */
+export const UNAVAILABLE_LIMIT = 3;
+
+/** How many failed model calls the output shows (503, UNAVAILABLE, overloaded or fetch failed). */
+export function countUnavailable(output: string): number {
+  return output.match(UNAVAILABLE_ATTEMPT)?.length ?? 0;
+}
+
+/** "Gemini was unavailable (503) for model X; try again later." or for models X and Y. */
+export function unavailableMessage(harness: Harness, models: string[]): string {
+  const names: Record<HarnessType, string> = {
+    gemini: "Gemini",
+    "claude-code": "Claude",
+    codex: "Codex",
+  };
+  const list = models.map((m) => m || `the default ${harness.type} model`);
+  const which = list.length > 1 ? `models ${list.join(" and ")}` : `model ${list[0]}`;
+  return `${names[harness.type]} was unavailable (503) for ${which}; try again later.`;
+}
+
 /**
  * True for errors that usually go away by themselves: the model service says "too many requests"
  * (HTTP 429, status 429) or the network dropped. Anything else (a bad key, a crash) is not retried.
@@ -248,7 +290,11 @@ export async function retryTemporary<T>(
       const message = error instanceof Error ? error.message : String(error);
       // A quota error is retried only when it is a per-minute limit; a daily limit will not clear.
       const retryable =
-        error instanceof RateLimitError ? error.clearsSoon : isTemporaryError(message);
+        error instanceof ModelUnavailableError
+          ? false
+          : error instanceof RateLimitError
+            ? error.clearsSoon
+            : isTemporaryError(message);
       if (retry >= waits.length || !retryable) throw error;
       await sleep(waits[retry] as number);
     }
@@ -275,6 +321,7 @@ const runHarnessOnce: RunHarness = async (call) => {
       input: call.prompt,
       timeoutMs: call.timeoutMs,
       shell: windows,
+      stopWhen: (out, err) => countUnavailable(`${out}\n${err}`) >= UNAVAILABLE_LIMIT,
     }).catch((error: Error) => {
       throw new Error(
         `Could not start "${command}" (${error.message}). Is the ${call.harness.type} program installed?`,
@@ -283,12 +330,24 @@ const runHarnessOnce: RunHarness = async (call) => {
     // Saved before anything can throw, so a stopped or failed run still leaves its output behind.
     if (call.logFile) {
       const secrets = KEY_VARIABLES[call.harness.type].map((name) => call.env[name] ?? "");
-      const ended = result.timedOut ? "timed out" : `exit code ${result.code}`;
+      const ended = result.stopped
+        ? "stopped: model unavailable"
+        : result.timedOut
+          ? "timed out"
+          : `exit code ${result.code}`;
       saveAgentLog(
         call.logFile,
         `${call.harness.type} call at ${new Date().toISOString()}, ${ended}`,
         result,
         secrets,
+      );
+    }
+    const failedCalls = countUnavailable(`${result.stdout}\n${result.stderr}`);
+    if (result.stopped || (result.timedOut && failedCalls > 0)) {
+      throw new ModelUnavailableError(
+        unavailableMessage(call.harness, [call.harness.model]),
+        trimOutput(`${result.stderr}\n${result.stdout}`),
+        [call.harness.model],
       );
     }
     if (result.timedOut) {
@@ -315,6 +374,13 @@ const runHarnessOnce: RunHarness = async (call) => {
         quotaMessage(call.harness, output),
         trimOutput(output),
         /per minute|\bRPM\b|\bTPM\b/i.test(output) && !/per day|\bRPD\b/i.test(output),
+      );
+    }
+    if (failedCalls > 0) {
+      throw new ModelUnavailableError(
+        unavailableMessage(call.harness, [call.harness.model]),
+        trimOutput(output),
+        [call.harness.model],
       );
     }
     if (call.harness.type === "gemini" && result.code === 53) {

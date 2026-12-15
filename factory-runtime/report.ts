@@ -28,6 +28,7 @@ const HEADLINES: Record<RunResult["status"], string> = {
 };
 
 const RATE_LIMITED_HEADLINE = "The factory stopped because the model's usage limit was reached.";
+const UNAVAILABLE_HEADLINE = "The factory stopped because the model service was unavailable.";
 
 /** The three status labels. Exactly one is on an issue after a run. */
 export const STATUS_LABELS = ["factory: done", "factory: needs info", "factory: failed"] as const;
@@ -66,11 +67,11 @@ export function usageTable(result: RunResult): string {
   if (result.stages.length === 0) return "";
   const rows = result.stages.map(
     (r) =>
-      `| ${r.stage} | ${formatDuration(r.durationMs ?? 0)} | ${formatTokens(r.usage?.input)} | ${formatTokens(r.usage?.output)} |`,
+      `| ${r.stage} | ${r.model || "default"} | ${formatDuration(r.durationMs ?? 0)} | ${formatTokens(r.usage?.input)} | ${formatTokens(r.usage?.output)} |`,
   );
   return [
-    "| Stage | Time | Input tokens | Output tokens |",
-    "| --- | --- | --- | --- |",
+    "| Stage | Model | Time | Input tokens | Output tokens |",
+    "| --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
 }
@@ -84,7 +85,7 @@ function handoffReport(result: RunResult): string {
 export function issueComment(result: RunResult): string {
   const detail = handoffReport(result) || result.message;
   const table = usageTable(result);
-  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}${agentLogBlock(result)}`;
+  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : result.modelUnavailable ? UNAVAILABLE_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}${agentLogBlock(result)}`;
 }
 
 /** The end of the failed stage's agent output, collapsed. The full file is in the run's artifact. */
@@ -130,7 +131,7 @@ export function writeReports(result: RunResult): void {
   const { issue, status } = result;
   writeFileSync(
     join(dir, "result.json"),
-    `${JSON.stringify({ issue, status, label: statusLabel(status), rateLimited: result.rateLimited || undefined }, null, 2)}\n`,
+    `${JSON.stringify({ issue, status, label: statusLabel(status), rateLimited: result.rateLimited || undefined, modelUnavailable: result.modelUnavailable || undefined }, null, 2)}\n`,
   );
   if (result.status === "finished") {
     writeFileSync(join(dir, "pull-request.md"), pullRequestBody(result));

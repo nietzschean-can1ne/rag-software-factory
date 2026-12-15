@@ -36,10 +36,12 @@ import {
   credentialEnv,
   DEFAULT_TIMEOUT_MINUTES,
   type Harness,
+  ModelUnavailableError,
   RateLimitError,
   type RunHarness,
   resolveHarness,
   runHarness,
+  unavailableMessage,
 } from "./harness.ts";
 import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
@@ -72,6 +74,8 @@ export interface StageRecord {
   durationMs?: number;
   /** Tokens the stage's agent calls used, all attempts together; null when the program did not say. */
   usage?: TokenUsage | null;
+  /** The model the stage's last agent call used (the backup, when the first was unavailable). */
+  model?: string;
 }
 
 export interface RunResult {
@@ -84,6 +88,8 @@ export interface RunResult {
   eventsFile: string;
   /** A model quota or rate limit stopped the run: not a bug, and not an automatic try (retry.ts). */
   rateLimited?: boolean;
+  /** The model service was unavailable (503) for every model tried: not a bug, and not an automatic try. */
+  modelUnavailable?: boolean;
   /** The end of the agent program's output for the stage that failed (the full log is in the run folder). */
   agentLog?: { stage: string; file: string; tail: string };
 }
@@ -297,6 +303,11 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           (numberOf(stage["x-timeout-minutes"]) ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
         const maxTurns = numberOf(stage["x-max-turns"]);
         const tokenBudget = numberOf(stage["x-token-budget"]);
+        const fallbackModel =
+          typeof stage["x-fallback-model"] === "string" ? stage["x-fallback-model"] : undefined;
+        // Once the first model is unavailable, the rest of the stage stays on the backup.
+        let stageHarness = harness;
+        record.model = harness.model;
         let usage: TokenUsage | null | undefined;
         const logName = `${name}.${harness.type}.log`;
         const logFile = join(dirname(log.file), logName);
@@ -325,18 +336,56 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
               (span) =>
                 withSpan(
                   `invoke_agent ${harness.type}`,
-                  { "factory.harness": harness.type, "gen_ai.request.model": harness.model },
+                  {
+                    "factory.harness": stageHarness.type,
+                    "gen_ai.request.model": stageHarness.model,
+                  },
                   async (agentSpan) => {
                     setContent(agentSpan, "factory.prompt", prompt);
-                    const raw = await (deps.runHarness ?? runHarness)({
-                      harness,
-                      prompt,
-                      cwd: worktree,
-                      env: { ...checkEnv, ...keys.get(worker) },
-                      timeoutMs,
-                      maxTurns,
-                      logFile,
-                    });
+                    const callAgent = (h: Harness) =>
+                      (deps.runHarness ?? runHarness)({
+                        harness: h,
+                        prompt,
+                        cwd: worktree,
+                        env: { ...checkEnv, ...keys.get(worker) },
+                        timeoutMs,
+                        maxTurns,
+                        logFile,
+                      });
+                    let raw: string | HarnessResult;
+                    try {
+                      raw = await callAgent(stageHarness);
+                    } catch (error) {
+                      if (
+                        !(error instanceof ModelUnavailableError) ||
+                        !fallbackModel ||
+                        fallbackModel === stageHarness.model
+                      ) {
+                        throw error;
+                      }
+                      const backup = { ...stageHarness, model: fallbackModel };
+                      console.error(
+                        `Model ${stageHarness.model} is unavailable for stage ${name}; trying the backup model ${fallbackModel}.`,
+                      );
+                      log.emit("model.fallback", {
+                        stage: name,
+                        from: stageHarness.model,
+                        to: fallbackModel,
+                      });
+                      stageHarness = backup;
+                      record.model = fallbackModel;
+                      try {
+                        raw = await callAgent(backup);
+                      } catch (second) {
+                        if (!(second instanceof ModelUnavailableError)) throw second;
+                        const models = [error.models[0] ?? "", fallbackModel];
+                        throw new ModelUnavailableError(
+                          unavailableMessage(harness, models),
+                          `${error.detail}\n${second.detail}`,
+                          models,
+                        );
+                      }
+                    }
                     const done: HarnessResult =
                       typeof raw === "string" ? { message: raw, usage: null } : raw;
                     setContent(agentSpan, "factory.output", done.message);
@@ -351,6 +400,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
             log.emit("harness.finished", {
               stage: name,
               attempt,
+              model: stageHarness.model || "default",
               outputChars: record.output.length,
               // "unknown" when the agent program does not report tokens; never a guess.
               inputTokens: result.usage?.input ?? "unknown",
@@ -406,8 +456,17 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
             stage: name,
             error: message,
             ...(recovered ? { recovered } : {}),
-            ...(error instanceof RateLimitError ? { detail: error.detail } : {}),
+            ...(error instanceof RateLimitError || error instanceof ModelUnavailableError
+              ? { detail: error.detail }
+              : {}),
           });
+          if (error instanceof ModelUnavailableError) {
+            return finish("stage-failed", message, {
+              ...where,
+              modelUnavailable: true,
+              agentLog,
+            });
+          }
           if (error instanceof RateLimitError) {
             // The program's own output (it can hold a stack trace) goes to the event log only.
             return finish("stage-failed", message, { ...where, rateLimited: true, agentLog });
@@ -500,7 +559,7 @@ export function formatSummary(result: RunResult): string {
   for (const record of result.stages) {
     const checks = record.checks.map((c) => `${c.name} ${c.ok ? "passed" : "FAILED"}`).join(", ");
     lines.push(
-      `- ${record.stage} (${record.worker}, ${record.harness}), ${record.attempts} attempt(s)${checks ? `: ${checks}` : ""}`,
+      `- ${record.stage} (${record.worker}, ${record.harness}${record.model ? ` ${record.model}` : ""}), ${record.attempts} attempt(s)${checks ? `: ${checks}` : ""}`,
     );
   }
   const last = result.stages.at(-1);

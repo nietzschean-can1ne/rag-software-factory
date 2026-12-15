@@ -122,10 +122,24 @@ jobs:
         continue-on-error: true
         # An empty secret counts as "not set", so provider keys you did not add are ignored.
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # The factory has its own Gemini key (a separate Google Cloud project, so it does not share a
+          # daily quota with ci.yml's tests, which use GEMINI_API_KEY). The step below uses
+          # FACTORY_GEMINI_API_KEY when it is set and falls back to GEMINI_API_KEY.
+          FACTORY_GEMINI_API_KEY: ${{ secrets.FACTORY_GEMINI_API_KEY }}
+          APP_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node factory-runtime/run.ts "$ISSUE"
+        run: |
+          # Only the secret's name is printed, never its value.
+          if [ -n "${FACTORY_GEMINI_API_KEY}" ]; then
+            echo "Gemini key: using the secret FACTORY_GEMINI_API_KEY"
+            export GEMINI_API_KEY="${FACTORY_GEMINI_API_KEY}"
+          else
+            echo "Gemini key: FACTORY_GEMINI_API_KEY is not set, falling back to the secret GEMINI_API_KEY"
+            export GEMINI_API_KEY="${APP_GEMINI_API_KEY}"
+          fi
+          unset FACTORY_GEMINI_API_KEY APP_GEMINI_API_KEY
+          node factory-runtime/run.ts "$ISSUE"
 
       - name: Upload the event log
         if: always()
@@ -171,10 +185,13 @@ jobs:
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
           # The hidden marker the main-push retry reads to count tries (factory-runtime/retry.ts).
-          # A run the model's usage limit stopped says so (reason=rate-limited) and is not counted.
+          # A run the model's usage limit stopped says so (reason=rate-limited), and one the model
+          # service being down stopped says reason=model-unavailable. Neither is counted.
           reason=""
           if [ -f "${dir}/result.json" ] && [ "$(jq -r '.rateLimited // false' "${dir}/result.json")" = "true" ]; then
             reason="rate-limited"
+          elif [ -f "${dir}/result.json" ] && [ "$(jq -r '.modelUnavailable // false' "${dir}/result.json")" = "true" ]; then
+            reason="model-unavailable"
           fi
           printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}" "${reason}")" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md

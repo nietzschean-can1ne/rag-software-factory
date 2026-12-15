@@ -32,6 +32,7 @@ const SUPPORTED = {
     "x-max-turns",
     "x-token-budget",
     "x-timeout-minutes",
+    "x-fallback-model",
   ],
   runner: ["description", "platform", "setupCommands"],
   automation: ["displayName", "enabled", "triggers"],
@@ -121,6 +122,7 @@ function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
         out.push(`${where}: "${key}" must be a whole number above 0`);
       }
     }
+    checkModelName(`${where} x-fallback-model`, stage["x-fallback-model"], out);
     if (
       stage["x-token-budget"] !== undefined &&
       !(Array.isArray(checks) && checks.includes("token-budget"))
