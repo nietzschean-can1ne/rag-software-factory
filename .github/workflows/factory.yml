@@ -7,7 +7,14 @@
 #   - sets one status label on the issue (factory: done, factory: needs info or factory: failed),
 #   - uploads the run's event log (events.jsonl) as an artifact.
 #
-# Five things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
+# The build job runs on a self-hosted runner: the GitHub runner program on the student's own
+# computer, which talks to the model on that computer (Ollama). No API key secret is needed.
+# A self-hosted runner executes whatever the workflow says, so a stranger must never be able to
+# start it: every way of starting a run below needs write access to the repository (or, for a new
+# issue, an author who is the owner, a member or a collaborator), and ci.yml never uses it.
+#
+# Six things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
+#   0. a trusted person opens an issue (handled by the `Decide a new issue` step below),
 #   1. the `factory` label is added to an issue,
 #   2. an issue labelled `factory` and `factory: needs info` is edited (fixing the ticket),
 #   3. someone trusted comments exactly `/factory` on an issue labelled `factory` (manual retry),
@@ -18,7 +25,7 @@ name: Factory
 
 on:
   issues:
-    types: [labeled, edited]
+    types: [opened, labeled, edited]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -46,6 +53,7 @@ jobs:
     # label (only people with write access can add it), and for comments one that says /factory.
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      (!github.event.issue.pull_request && github.event.action == 'opened') ||
       (!github.event.issue.pull_request &&
        contains(github.event.issue.labels.*.name, 'factory') &&
        (github.event_name != 'issue_comment' || contains(github.event.comment.body, '/factory')))
@@ -54,9 +62,9 @@ jobs:
       contents: read
       issues: write # only to react to the /factory comment
     outputs:
-      start: ${{ steps.decide.outputs.start }}
-      issue: ${{ steps.decide.outputs.issue }}
-      auto: ${{ steps.decide.outputs.auto }}
+      start: ${{ steps.decide.outputs.start || steps.decide-new.outputs.start }}
+      issue: ${{ steps.decide.outputs.issue || steps.decide-new.outputs.issue }}
+      auto: ${{ steps.decide.outputs.auto || steps.decide-new.outputs.auto }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,7 +74,31 @@ jobs:
           node-version: 26
       - name: Decide
         id: decide
+        if: github.event.action != 'opened'
         run: node factory-runtime/trigger.ts
+
+      # A newly opened issue starts the factory only when its author is trusted: the repository
+      # owner, a member of its organization or a collaborator (the same people factory-runtime
+      # trusts for tickets, TRUSTED_AUTHORS). GitHub fills in author_association; the issue text
+      # is not used here. A stranger's issue starts nothing, so nothing reaches the self-hosted runner.
+      - name: Decide a new issue
+        id: decide-new
+        if: github.event.action == 'opened'
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ASSOCIATION: ${{ github.event.issue.author_association }}
+        run: |
+          case "${ASSOCIATION}" in
+            OWNER|MEMBER|COLLABORATOR)
+              echo "Starting a run for the new issue #${ISSUE_NUMBER}"
+              printf 'start=true\nissue=%s\nauto=0\n' "${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Not starting: the author is not the owner, a member or a collaborator (${ASSOCIATION})"
+              echo "start=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
 
       # The eyes reaction shows the commenter that the /factory comment was picked up.
       - name: React to the /factory comment
@@ -81,8 +113,12 @@ jobs:
     name: build issue #${{ needs.gate.outputs.issue }}
     needs: gate
     if: needs.gate.outputs.start == 'true'
-    runs-on: ubuntu-latest
+    # The student's own computer (Windows, macOS or Linux). Steps use bash (Git for Windows has it).
+    runs-on: self-hosted
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write # push the branch factory/issue-N
       pull-requests: write # open the draft pull request
@@ -100,6 +136,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      # First step: the model runs on this computer, so fail early, with the fix, when Ollama
+      # (the program that runs the model) is not ready. Needs only curl, which Windows, macOS and Linux have.
+      - name: Check that Ollama is running and the model is pulled
+        env:
+          OLLAMA_MODEL: qwen2.5-coder:7b
+        run: |
+          if ! tags="$(curl --silent --show-error --fail --max-time 10 http://localhost:11434/api/tags)"; then
+            echo "::error title=Ollama is not reachable::Nothing answered at http://localhost:11434. Install Ollama (https://ollama.com), start it, then run this workflow again."
+            exit 1
+          fi
+          if ! grep -qF "\"${OLLAMA_MODEL}\"" <<<"${tags}"; then
+            echo "::error title=Model not pulled::Ollama is running but the model ${OLLAMA_MODEL} is not downloaded. Run: ollama pull ${OLLAMA_MODEL}"
+            exit 1
+          fi
+          echo "Ollama is running and ${OLLAMA_MODEL} is available."
       # persist-credentials: false keeps the token out of .git/config, where an agent working in
       # the checkout could read it. The push step passes the token explicitly instead.
       - uses: actions/checkout@v7
@@ -110,36 +161,16 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      # The agent program the blueprint's workers run (harness type "gemini"). Pinned version.
-      - run: npm install --global @google/gemini-cli@0.73.0
+      # Local only (no --global): this is the student's own computer, so its git settings stay alone.
       - name: Set the git identity for the factory's commits
         run: |
-          git config --global user.name "moonbeam-factory[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "moonbeam-factory[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Run the factory
         id: factory
         continue-on-error: true
-        # An empty secret counts as "not set", so provider keys you did not add are ignored.
-        env:
-          # The factory has its own Gemini key (a separate Google Cloud project, so it does not share a
-          # daily quota with ci.yml's tests, which use GEMINI_API_KEY). The step below uses
-          # FACTORY_GEMINI_API_KEY when it is set and falls back to GEMINI_API_KEY.
-          FACTORY_GEMINI_API_KEY: ${{ secrets.FACTORY_GEMINI_API_KEY }}
-          APP_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          # Only the secret's name is printed, never its value.
-          if [ -n "${FACTORY_GEMINI_API_KEY}" ]; then
-            echo "Gemini key: using the secret FACTORY_GEMINI_API_KEY"
-            export GEMINI_API_KEY="${FACTORY_GEMINI_API_KEY}"
-          else
-            echo "Gemini key: FACTORY_GEMINI_API_KEY is not set, falling back to the secret GEMINI_API_KEY"
-            export GEMINI_API_KEY="${APP_GEMINI_API_KEY}"
-          fi
-          unset FACTORY_GEMINI_API_KEY APP_GEMINI_API_KEY
-          node factory-runtime/run.ts "$ISSUE"
+        run: node factory-runtime/run.ts "$ISSUE"
 
       - name: Upload the event log
         if: always()
@@ -188,9 +219,9 @@ jobs:
           # A run the model's usage limit stopped says so (reason=rate-limited), and one the model
           # service being down stopped says reason=model-unavailable. Neither is counted.
           reason=""
-          if [ -f "${dir}/result.json" ] && [ "$(jq -r '.rateLimited // false' "${dir}/result.json")" = "true" ]; then
+          if [ -f "${dir}/result.json" ] && [ "$(node -p "Boolean(require('./${dir}/result.json').rateLimited)")" = "true" ]; then
             reason="rate-limited"
-          elif [ -f "${dir}/result.json" ] && [ "$(jq -r '.modelUnavailable // false' "${dir}/result.json")" = "true" ]; then
+          elif [ -f "${dir}/result.json" ] && [ "$(node -p "Boolean(require('./${dir}/result.json').modelUnavailable)")" = "true" ]; then
             reason="model-unavailable"
           fi
           printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}" "${reason}")" >> comment.md
@@ -204,7 +235,7 @@ jobs:
         run: |
           label="factory: failed"
           if [ -f ".factory/runs/issue-${ISSUE}/result.json" ]; then
-            label="$(jq -r .label ".factory/runs/issue-${ISSUE}/result.json")"
+            label="$(node -p "require('./.factory/runs/issue-${ISSUE}/result.json').label")"
           fi
           if [ "${label}" = "factory: done" ] && [ -z "${{ steps.pr.outputs.url }}" ]; then
             label="factory: failed"

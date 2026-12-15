@@ -504,7 +504,7 @@ The industry standard (an open specification and libraries) for traces. Learning
 - **Fallback (pull requests from forks, which cannot write to this repository):** open the run's page under the **Checks** tab; the screenshots are attached as artifacts (downloadable zip files) named `screenshots-pr-<number>-<os>-<short commit>`.
 - **The `screenshots` branch:** the images in the comment are stored on a special branch called `screenshots`, which has no connection to `main` (an *orphan* branch, with its own separate history), in folders `pr-<number>/<short commit>/<os>/`. **Never merge the `screenshots` branch into `main`**; it only exists to host pictures.
 - **Repository owner only:** for real Gemini in CI, add the secret `GEMINI_API_KEY` in GitHub under **Settings → Secrets and variables → Actions → New repository secret**. Until it exists, CI uses the pretend Gemini and the comment says so. Secrets are never given to pull requests from forks, but a pull request from this repository runs its own code with the key, so only trust people you would give the key to, and prefer a key with a small quota.
-- **Separate key for the software factory:** Gemini's free-tier limits are counted per Google Cloud project (the container a key belongs to), so if the factory and these browser tests share a key, they use up each other's daily quota and runs fail with HTTP 429 ("too many requests"). Create a second key in a *different* project in [Google AI Studio](https://aistudio.google.com/apikey) (**Create API key → Create a new project**) and save it as the repository secret `FACTORY_GEMINI_API_KEY`. The factory uses it when set, otherwise it falls back to `GEMINI_API_KEY`. The factory runs on `gemini-3.8-flash` because the smaller Flash-Lite model is too weak for writing code. Details: [docs/factory-guide.md](docs/factory-guide.md).
+- **The factory needs no key.** It runs on your own computer with Ollama (see "Set up your factory" in section 11), so these browser tests are the only thing that uses `GEMINI_API_KEY` in GitHub Actions.
 
 ### Biome
 
@@ -543,13 +543,33 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 ## 11. The software factory
 
-### Quick start: write an issue, add the `factory` label
+### Set up your factory
 
-The factory runs on GitHub, not on your computer. You write a normal GitHub **issue** (a request on the repository's page) in plain words, add the label `factory`, and GitHub Actions (GitHub's built-in automatic runner) builds the feature and opens a **draft pull request** (a proposed change that nobody has merged yet).
+The factory runs on **your own computer**, using the AI model (Ollama, a program that runs models locally) that you install there. The path of one run is:
+
+```
+you open an issue -> GitHub -> runner on your computer -> factory + Ollama -> draft pull request
+```
+
+The **runner** is a small program from GitHub. It keeps a connection open to GitHub, like a game client talking to a game server, and when you open an issue GitHub sends the job down that connection. GitHub never connects into your computer. No API key (a secret password for an online service) and no money is needed.
+
+Do this once (the longer version is in [`docs/factory-guide.md`](docs/factory-guide.md)):
+
+1. **Clone and push to your own repository.** Clone (download) this project, create a new empty repository on your own GitHub account (private is recommended), point the clone at it with `git remote set-url origin <your repo URL>`, and `git push -u origin main`.
+2. **Install Ollama** from [ollama.com](https://ollama.com), start it, and run `ollama pull qwen2.5-coder:7b` (a download of a few gigabytes). Ollama listens at `http://localhost:11434`.
+3. **Install Node.js 26, Git and `gh`** (the GitHub command line, [cli.github.com](https://cli.github.com)). On Windows, Git for Windows provides the `bash` the workflow uses.
+4. **Add a self-hosted runner** (a runner you host yourself). In your repository open *Settings → Actions → Runners → New self-hosted runner*, choose your operating system, and run the commands GitHub shows in a folder outside the project. Then start it with `run.cmd` (Windows) or `./run.sh` (macOS, Linux) and leave it open. Optionally install it as a service (a program your operating system keeps running) with `svc.cmd install` / `svc.cmd start` on Windows or `sudo ./svc.sh install` / `sudo ./svc.sh start` on macOS and Linux.
+5. In *Settings → Actions → General → Workflow permissions* choose **Read and write permissions** and tick **Allow GitHub Actions to create and approve pull requests**. Create the `factory` label once (*Issues → Labels → New label*, or `gh label create factory --color 5319e7`).
+
+**Security note.** A self-hosted runner runs workflow files on your computer, so only you should be able to make it run. Use a private repository, add no collaborators you do not trust, and keep your repository's Actions settings limited to you. The factory workflow starts only for the owner, members and collaborators; the automatic checks in `ci.yml` always run on GitHub's own computers, never on your runner.
+
+### Quick start: open an issue
+
+You write a normal GitHub **issue** (a request on the repository's page) in plain words. The runner on your computer builds the feature and opens a **draft pull request** (a proposed change that nobody has merged yet).
 
 1. **Write the issue.** *Issues → New issue*. Give it a short title and describe, in your own words: what should be different, how you would see or use it, and how you would know it works. A real example of a question and the answer you expect helps a lot. There is no form and you write no code.
-2. **Add the label `factory`** (right-hand side of the issue). Only people with write access to the repository can add labels, so strangers cannot start a run. The label must exist first; the owner creates it once with `gh label create factory --description "Build this issue with the software factory" --color 5319e7` (`gh` is the GitHub command line).
-3. **Watch the run.** Open the repository's *Actions* tab and click the *Factory* run for your issue. The log shows each step.
+2. **Opening it starts the run** when you are the repository owner (a member or collaborator works too). A stranger's issue starts nothing. Adding the `factory` label or commenting exactly `/factory` also starts a run.
+3. **Watch the run.** The runner window prints `Running job`. Open the repository's *Actions* tab and click the *Factory* run for your issue. The first step checks that Ollama is running and the model is pulled, and says what to fix if not.
 4. **Read the result on the issue.** The factory comments with what happened:
    - *Built:* a link to a draft pull request. Its description starts with `Closes #N`, so merging it closes the issue. Its automatic checks run on the branch `factory/issue-N`. You read the changes and decide whether to merge.
    - *Needs more detail:* a list of what is missing. Edit the issue: the factory runs again by itself.
@@ -652,7 +672,7 @@ Your `.env` holds a secret key, and the gates run code the agent wrote. So every
 
 Open Factory phase 3 (running in the cloud, in a sandbox) and phase 4 (a plain-language ticket form and the end of milestone 1) are described in [`docs/design/open-factory.md`](docs/design/open-factory.md) and are not built yet.
 
-Every student runs **their own** factory on their own machine, with their own GitHub login and free Gemini key, so no shared secrets exist.
+Every student runs **their own** factory on their own machine, with their own GitHub login and their own local Ollama model, so no shared secrets exist.
 
 ## 12. Coming next: monitoring
 
