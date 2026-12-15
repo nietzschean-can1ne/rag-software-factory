@@ -48,7 +48,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts` (shared provider settings), `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
-| `browser/`          | Playwright browser test (`app.spec.ts`); CI posts its screenshots on each pull request |
+| `browser/`          | Playwright browser test (`app.spec.ts`); CI posts its screenshots on each pull request only when turned back on (off since 2026-12-15 for speed; see `ci.yml`) |
 | `browser/run.ts`, `browser/paths.ts` | What `npm test` runs after the unit tests: `run.ts` runs Playwright and builds the screenshot gallery; `paths.ts` picks the screenshot folder (`SCREENSHOT_DIR` or `screenshots/<branch>-<commit>/<os>`) |
 | `playwright.config.ts` | Playwright settings: Chromium only, tests in `browser/`                           |
 | `.env.example`      | Every setting with its default; copy to `.env` (never commit `.env`)                  |

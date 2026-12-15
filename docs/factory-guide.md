@@ -576,7 +576,7 @@ git push -u origin factory/issue-12
 gh pr create --title "Add /api/health" --body "Closes #12. Written by the software factory and reviewed by me. Verified with npm run verify."
 ```
 
-Replace `src/server.ts` with the real file names. Check `git status` shows only files you expect before you commit. `Closes #12` makes GitHub close the issue when the pull request is merged. Then wait for the checks on GitHub (continuous integration, or CI: the same checks, run automatically on three operating systems) and ask for a review as usual. Keep pull requests small and say in the description what you verified.
+Replace `src/server.ts` with the real file names. Check `git status` shows only files you expect before you commit. `Closes #12` makes GitHub close the issue when the pull request is merged. Then wait for the checks on GitHub (continuous integration, or CI: the same checks, run automatically, now on Ubuntu (a Linux system) only, to make them faster) and ask for a review as usual. Keep pull requests small and say in the description what you verified.
 
 If something is wrong, edit the files in the worktree yourself, run `npm run verify` again, and commit. You may also throw the attempt away and write a better ticket (next).
 

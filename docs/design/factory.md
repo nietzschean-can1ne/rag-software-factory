@@ -64,7 +64,7 @@ Steps marked "later" are planned, not built.
  pull request  <---------- (later) -----------+
    |
    v
- CI on Linux, Windows, macOS + gitleaks  (same checks again, independently)
+ CI on Linux + gitleaks  (same checks again, independently)
    |
    v
  review by the owner (first few), later auto-merge  -->  main
@@ -208,7 +208,7 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 - **Decision:** the order, cheapest first: a **format fix** (not a gate), then **guard**, **typecheck** (`tsc --noEmit`, the TypeScript compiler checking types), **lint** (Biome), **test** (`npm run test:unit`: Vitest, offline, using pretend Gemini and Ollama servers), **build**. In CI there is also **gitleaks** (a secret scanner). `npm run verify` runs `factory/gates.ts`, the same list the factory uses (without the fix step and the guard, which only make sense for a factory change).
 - **Why:** cheap checks first means a failure is found in seconds and the slow ones are skipped. One shared definition of "passing" means a human, the factory and CI can never disagree about it. Biome is used instead of ESLint (the other common linter) because it is one tool with almost no configuration.
-- **What we gave up (tradeoff):** the first failure hides later ones, so a student may fix problems one at a time. CI still runs its steps separately on three operating systems.
+- **What we gave up (tradeoff):** the first failure hides later ones, so a student may fix problems one at a time. CI still runs its steps separately (on Linux only since 2026-12-15, to speed up checks).
 - **Alternatives considered:** running every gate and listing all failures (slower, noisier feedback for the model); ESLint plus Prettier (two tools, more configuration).
 
 ### D13. Answer quality is evaluated later, not in the gates

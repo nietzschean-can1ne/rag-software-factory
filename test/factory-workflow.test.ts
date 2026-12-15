@@ -23,6 +23,17 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(workflow("factory-retry.yml")).not.toContain("self-hosted");
   });
 
+  it("checks on Ubuntu only and keeps the browser screenshots switched off", () => {
+    const ci = workflow("ci.yml");
+    expect(ci).toContain("os: [ubuntu-latest]");
+    expect(ci).not.toMatch(/os: \[[^\]]*(windows|macos)/);
+    // Both screenshot jobs stay defined but skipped (turned off 2026-12-15 to speed up checks).
+    expect(ci.slice(ci.indexOf("  browser:"), ci.indexOf("    name: browser"))).toContain(
+      "if: false",
+    );
+    expect(ci.slice(ci.indexOf("  screenshots-comment:"))).toContain("${{ false && ");
+  });
+
   it("starts a new issue only for the owner, a member or a collaborator", () => {
     const factory = workflow("factory.yml");
     expect(factory).toContain("types: [opened, labeled, edited]");
