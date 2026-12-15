@@ -2,6 +2,7 @@ import type { Settings } from "./config.ts";
 import { PROVIDERS } from "./providers/index.ts";
 import type { LlmProvider } from "./providers/types.ts";
 import { setContent, withSpan } from "./telemetry.ts";
+import { recordUsage } from "./usage.ts";
 
 /** The provider that answers questions: `LLM_PROVIDER`. This file never names one: `src/providers/index.ts` does. */
 function answerProviderFor(settings: Settings): LlmProvider {
@@ -41,7 +42,7 @@ export async function embed(
   texts: string[],
 ): Promise<number[][]> {
   const provider = embedProviderFor(settings);
-  return withSpan(
+  const vectors = await withSpan(
     `embeddings ${provider.embedModel}`,
     {
       "gen_ai.operation.name": "embeddings",
@@ -52,12 +53,21 @@ export async function embed(
     },
     async () => provider.embed(kind, texts),
   );
+  // No provider reports embedding tokens, so they are logged as unknown (null), never guessed.
+  await recordUsage(settings.usageLogPath, {
+    provider: provider.name,
+    model: provider.embedModel,
+    kind: "embed",
+    inputTokens: null,
+    outputTokens: null,
+  });
+  return vectors;
 }
 
 /** Asks the chat model for one complete (non-streamed) answer. Temperature 0 = same prompt, same answer. */
 export async function generate(settings: Settings, prompt: string): Promise<string> {
   const provider = answerProviderFor(settings);
-  return withSpan(
+  const { answer, attributes } = await withSpan(
     `text_completion ${provider.chatModel}`,
     {
       "gen_ai.operation.name": "text_completion",
@@ -73,7 +83,16 @@ export async function generate(settings: Settings, prompt: string): Promise<stri
       for (const [key, value] of Object.entries(attributes)) span.setAttribute(key, value);
       const answer = text.trim();
       setContent(span, "langfuse.observation.output", answer);
-      return answer;
+      return { answer, attributes };
     },
   );
+  const count = (key: string) => (typeof attributes[key] === "number" ? attributes[key] : null);
+  await recordUsage(settings.usageLogPath, {
+    provider: provider.name,
+    model: provider.chatModel,
+    kind: "generate",
+    inputTokens: count("gen_ai.usage.input_tokens"),
+    outputTokens: count("gen_ai.usage.output_tokens"),
+  });
+  return answer;
 }

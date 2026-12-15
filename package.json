@@ -30,6 +30,7 @@
     "start": "npm run build && node --env-file-if-exists=.env dist/start.js",
     "ingest": "node --env-file-if-exists=.env src/ingest.ts",
     "ask": "node --env-file-if-exists=.env src/ask.ts",
+    "usage": "node --env-file-if-exists=.env src/show-usage.ts",
     "build": "tsc -p tsconfig.build.json",
     "test": "npm run test:unit && node browser/run.ts",
     "test:unit": "vitest run",
