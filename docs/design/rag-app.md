@@ -4,7 +4,7 @@ Status: approved, implemented as version zero (milestone 0). Decisions dated 202
 
 ## Product
 
-A customer help chat on a web page. It answers only from the bakery's own documents and shows the source of every answer. It runs entirely on the user's computer, offline, with no sign-up.
+A customer help chat on a web page. It answers only from the bakery's own documents and shows the source of every answer. By default it uses Gemini (Google's hosted model) with one free API (application programming interface) key from Google AI Studio, so it needs the internet. With Ollama (a program that runs models on the user's own computer) as the optional provider it runs entirely offline with no sign-up. The web server itself always runs only on the user's computer.
 
 ## Principles
 
@@ -33,9 +33,10 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 bakery-docs/        menu.md, opening-hours.md, location-and-contact.md, staff-policies.txt, history.md (the corpus)
 public/index.html   the chat page
 src/                config, types, chunk, similarity, prompt, llm, store, answer,
-                    ingest, ask, server, start, telemetry
+                    ingest, ask, server, start, open-browser, telemetry
+browser/            Playwright browser test, screenshot paths and gallery runner
 test/               unit tests, store test, telemetry test, end-to-end tests
-test/helpers/       fakeOllama.ts, fakeGemini.ts and process helpers
+test/helpers/       fakeGemini.ts, fakeOllama.ts, fakeModel.ts, tempRepo.ts, ticketBody.ts, run.ts
 docs/design/        these documents
 .github/            workflows/ci.yml, ISSUE_TEMPLATE/factory-feature.yml
 ```
@@ -44,7 +45,7 @@ docs/design/        these documents
 
 **Ingest** (`npm run ingest`): list `.md` and `.txt` files in `bakery-docs/` (sorted) -> normalize line endings -> cut into chunks of 500 characters with 100 characters of overlap -> embed each file's chunks with the `search_document: ` prefix -> write rows `{id, source, index, text, vector}` to the LanceDB table `chunks` (overwriting any previous table).
 
-**Ask** (`POST /api/ask` or `npm run ask`): embed the question with the `search_query: ` prefix -> LanceDB returns the 3 chunks with the highest cosine similarity -> build the prompt -> `llama3.2` writes the answer -> return `{answer, sources}`. Both entry points call the same function, `answerQuestion` in `src/answer.ts`.
+**Ask** (`POST /api/ask` or `npm run ask`): embed the question (task type `RETRIEVAL_QUERY` with Gemini, `search_query: ` prefix with Ollama) -> LanceDB returns the 3 chunks with the highest cosine similarity -> build the prompt -> the chat model (`gemini-3.5-flash-lite`, or `llama3.2` with Ollama) writes the answer -> return `{answer, sources}`. Both entry points call the same function, `answerQuestion` in `src/answer.ts`.
 
 Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` and tells the model to cite them. The code (not the model) produces the Sources list, so sources can never be invented. When the answer is the refusal sentence, the sources list is empty.
 
@@ -68,7 +69,7 @@ Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` an
 
 - `GET /` serves the chat page.
 - `POST /api/ask` with `{"question": "..."}` returns `{"answer": "...", "sources": [{"id", "source", "score"}]}`.
-- Input is validated: the body must be JSON (at most 10 KB), `question` must be a non-empty string of at most 500 characters. Errors use friendly messages and the right status: 400 bad input, 405 wrong method, 415 wrong content type, 403 a Host header that is not 127.0.0.1 or localhost (blocks DNS rebinding), 400 also for a malformed request target, 503 when Ollama is unreachable or a model is missing, 502 for other Ollama errors, 500 for anything unexpected (details stay in the server log).
+- Input is validated: the body must be JSON (at most 10 KB), `question` must be a non-empty string of at most 500 characters. Errors use friendly messages and the right status: 400 bad input, 405 wrong method, 415 wrong content type, 403 a Host header that is not 127.0.0.1 or localhost (blocks DNS rebinding), 400 also for a malformed request target, 413 when the body is over 10 KB, 503 when the provider cannot be used (the Gemini key is missing or rejected, Gemini says too many requests were sent (its rate limit, HTTP 429), Gemini or Ollama is unreachable, an Ollama model is missing, the documents are not ingested yet, or the database was built with another provider or model), 502 for other Gemini or Ollama errors, 500 for anything unexpected (details stay in the server log).
 - Port **2253** (B-A-K-E on a phone keypad), override with `PORT`. It binds to `127.0.0.1` only. If the port is taken, the process exits with a message naming `PORT`. The number avoids 3000, 5173, 8080, 8000, 5000 (macOS AirPlay), 6006, 11434 (Ollama) and the ephemeral and reserved ranges above 32768.
 
 ## Settings
@@ -79,12 +80,12 @@ Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks bina
 
 ## Tests
 
-The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
+The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model (Ollama) or a rejected key and a rate limit (Gemini).
 
 - Browser (Playwright, `npm test` runs it after the Vitest suite and builds a gallery page; `verify` and CI's `check` job run only `npm run test:unit`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
 - Store: LanceDB scores match the reference cosine similarity; overwrite replaces data.
-- End to end: spawn the real `ingest` and `ask` commands and the real server process; check request contents (prefixes, models, temperature 0, top 3), validation errors, friendly Ollama errors, the refusal path, and the port-in-use message.
+- End to end: spawn the real `ingest` and `ask` commands and the real server process; check request contents (prefixes, models, temperature 0, top 3), validation errors, friendly Gemini and Ollama errors, the refusal path, and the port-in-use message.
 - Telemetry: see [monitoring.md](monitoring.md).
 
 ## Corpus
@@ -93,8 +94,8 @@ A fictional Moonbeam Bakery: the Comet Croissant ($4.50, cardamom), free Wi-Fi p
 
 ## Non-goals for version zero
 
-No framework, streaming, chat history, PDF or HTML ingestion, other model providers, re-ranking, incremental ingest, command-line flags, Docker, evaluation harness, or hosting beyond the local computer.
+No framework, streaming, chat history, PDF or HTML ingestion, model providers other than Gemini and Ollama, re-ranking, incremental ingest, command-line flags, Docker, evaluation harness, or hosting beyond the local computer.
 
 ## Future tickets for the factory
 
-Customer and owner requests, each a ticket: clickable sources, streaming answers, chat history, PDF upload, an allergen filter, a minimum-score cut-off, a Gemini provider, an approximate-nearest-neighbour vector index, hybrid keyword (BM25) search, re-ranking, recursive and Markdown-aware chunking, inline citation validation, PDF ingestion, documents in subfolders, incremental re-ingest by content hash, and one ticket per command-line option (`--top-k`, `--min-score`, `--model`, `--filter`, `--show-context`, `--json`, `--stream`). Public hosting (Gemini plus a free host, then Sentry and Grafana) is a later project.
+Customer and owner requests, each a ticket: clickable sources, streaming answers, chat history, PDF upload, an allergen filter, a minimum-score cut-off, an approximate-nearest-neighbour vector index, hybrid keyword (BM25) search, re-ranking, recursive and Markdown-aware chunking, inline citation validation, PDF ingestion, documents in subfolders, incremental re-ingest by content hash, and one ticket per command-line option (`--top-k`, `--min-score`, `--model`, `--filter`, `--show-context`, `--json`, `--stream`). Public hosting (Gemini plus a free host, then Sentry and Grafana) is a later project.
