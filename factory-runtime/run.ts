@@ -15,6 +15,15 @@ import { scrubbedEnv } from "../factory/gates.ts";
 import { fetchIssue, type RawIssue } from "../factory/ticket.ts";
 import { initTelemetry, setContent, withSpan } from "../src/telemetry.ts";
 import {
+  COMMENT_TAIL_LINES,
+  describePartial,
+  LOG_TAIL_LINES,
+  partialFacts,
+  readAgentLog,
+  redactKeys,
+  tailLines,
+} from "./agent-log.ts";
+import {
   acceptancePath,
   branchProblems,
   type CheckName,
@@ -75,6 +84,8 @@ export interface RunResult {
   eventsFile: string;
   /** A model quota or rate limit stopped the run: not a bug, and not an automatic try (retry.ts). */
   rateLimited?: boolean;
+  /** The end of the agent program's output for the stage that failed (the full log is in the run folder). */
+  agentLog?: { stage: string; file: string; tail: string };
 }
 
 export interface RunDeps {
@@ -287,6 +298,8 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         const maxTurns = numberOf(stage["x-max-turns"]);
         const tokenBudget = numberOf(stage["x-token-budget"]);
         let usage: TokenUsage | null | undefined;
+        const logName = `${name}.${harness.type}.log`;
+        const logFile = join(dirname(log.file), logName);
         stages.push(record);
         log.emit("stage.started", { stage: name, worker, harness: record.harness });
 
@@ -322,6 +335,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                       env: { ...checkEnv, ...keys.get(worker) },
                       timeoutMs,
                       maxTurns,
+                      logFile,
                     });
                     const done: HarnessResult =
                       typeof raw === "string" ? { message: raw, usage: null } : raw;
@@ -373,14 +387,36 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           }
         } catch (error) {
           record.durationMs = Date.now() - stageStart;
-          const message = error instanceof Error ? error.message : String(error);
+          const message = redactKeys(error instanceof Error ? error.message : String(error));
+          // What the agent program printed (already redacted when saved): its end goes to the
+          // Actions log and the issue comment, and whatever tokens and steps show are recovered.
+          const output = readAgentLog(logFile);
+          const facts = partialFacts(output);
+          if (!usage && facts.usage) {
+            usage = facts.usage;
+            record.usage = facts.usage;
+          }
+          const tail = tailLines(output, LOG_TAIL_LINES);
+          if (tail) console.error(`--- Last lines of ${logName} (${name}) ---\n${tail}\n---`);
+          const agentLog = output
+            ? { stage: name, file: logName, tail: tailLines(output, COMMENT_TAIL_LINES) }
+            : undefined;
+          const recovered = describePartial(facts);
+          log.emit("stage.failed", {
+            stage: name,
+            error: message,
+            ...(recovered ? { recovered } : {}),
+            ...(error instanceof RateLimitError ? { detail: error.detail } : {}),
+          });
           if (error instanceof RateLimitError) {
             // The program's own output (it can hold a stack trace) goes to the event log only.
-            log.emit("stage.failed", { stage: name, error: message, detail: error.detail });
-            return finish("stage-failed", message, { ...where, rateLimited: true });
+            return finish("stage-failed", message, { ...where, rateLimited: true, agentLog });
           }
-          log.emit("stage.failed", { stage: name, error: message });
-          return finish("stage-failed", `Stage "${name}" failed: ${message}`, where);
+          return finish(
+            "stage-failed",
+            `Stage "${name}" failed: ${message}${recovered ? `\n\n${recovered}` : ""}`,
+            { ...where, agentLog },
+          );
         }
         record.durationMs = Date.now() - stageStart;
 

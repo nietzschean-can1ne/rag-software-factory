@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trimOutput } from "../factory/gates.ts";
+import { saveAgentLog } from "./agent-log.ts";
 import { runProcess } from "./process.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import type { HARNESS_TYPES } from "./support.ts";
@@ -159,6 +160,8 @@ export interface HarnessCall {
   timeoutMs: number;
   /** The most turns the program may take, for programs that have such a setting. */
   maxTurns?: number;
+  /** Where the program's full standard output and standard error are appended (redacted). */
+  logFile?: string;
 }
 
 /**
@@ -277,6 +280,17 @@ const runHarnessOnce: RunHarness = async (call) => {
         `Could not start "${command}" (${error.message}). Is the ${call.harness.type} program installed?`,
       );
     });
+    // Saved before anything can throw, so a stopped or failed run still leaves its output behind.
+    if (call.logFile) {
+      const secrets = KEY_VARIABLES[call.harness.type].map((name) => call.env[name] ?? "");
+      const ended = result.timedOut ? "timed out" : `exit code ${result.code}`;
+      saveAgentLog(
+        call.logFile,
+        `${call.harness.type} call at ${new Date().toISOString()}, ${ended}`,
+        result,
+        secrets,
+      );
+    }
     if (result.timedOut) {
       const minutes = Number((call.timeoutMs / 60_000).toFixed(2));
       throw new Error(
