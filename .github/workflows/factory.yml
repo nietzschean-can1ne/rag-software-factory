@@ -122,10 +122,24 @@ jobs:
         continue-on-error: true
         # An empty secret counts as "not set", so provider keys you did not add are ignored.
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # The factory has its own Gemini key (a separate Google Cloud project, so it does not share a
+          # daily quota with ci.yml's tests, which use GEMINI_API_KEY). The step below uses
+          # FACTORY_GEMINI_API_KEY when it is set and falls back to GEMINI_API_KEY.
+          FACTORY_GEMINI_API_KEY: ${{ secrets.FACTORY_GEMINI_API_KEY }}
+          APP_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node factory-runtime/run.ts "$ISSUE"
+        run: |
+          # Only the secret's name is printed, never its value.
+          if [ -n "${FACTORY_GEMINI_API_KEY}" ]; then
+            echo "Gemini key: using the secret FACTORY_GEMINI_API_KEY"
+            export GEMINI_API_KEY="${FACTORY_GEMINI_API_KEY}"
+          else
+            echo "Gemini key: FACTORY_GEMINI_API_KEY is not set, falling back to the secret GEMINI_API_KEY"
+            export GEMINI_API_KEY="${APP_GEMINI_API_KEY}"
+          fi
+          unset FACTORY_GEMINI_API_KEY APP_GEMINI_API_KEY
+          node factory-runtime/run.ts "$ISSUE"
 
       - name: Upload the event log
         if: always()

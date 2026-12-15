@@ -7,7 +7,10 @@ codeForges: [github]
 repositories:
   - owner: nietzschean-can1ne
     name: rag-software-factory
-# Secret NAMES only. The values live in the repository's GitHub Actions secrets.
+# Secret NAMES only. The values live in the repository's GitHub Actions secrets. In GitHub Actions
+# the factory's Gemini key is the secret FACTORY_GEMINI_API_KEY (its own Google Cloud project, so it does
+# not share a daily quota with the app's tests), falling back to GEMINI_API_KEY; factory.yml does the
+# choosing and hands the value to the agent program as GEMINI_API_KEY.
 secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
 # Outbound network: the three model providers, GitHub and the npm registry. Nothing else.
 networkPolicy:
@@ -21,16 +24,16 @@ networkPolicy:
 workerDefaults:
   harness:
     type: gemini
-    model: gemini-3.5-flash-lite
+    model: gemini-3.8-flash
     auth: { source: secret, secretName: GEMINI_API_KEY }
   runner: linux
 # Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them):
 #   x-max-turns        most turns (model call plus tool use rounds) the agent may take. Passed to
 #                      Gemini CLI as model.maxSessionTurns; the other agent programs have no such setting.
 #   x-token-budget     most INPUT tokens a stage may use over all its attempts, checked by the
-#                      "token-budget" check. Input tokens are what the free tier limits (250,000 per
-#                      minute on gemini-3.5-flash-lite) and each turn resends the whole conversation, so
-#                      this is the number that grows fastest.
+#                      "token-budget" check. Input tokens are what the free tier limits (per minute, per model, see
+#                      https://ai.google.dev/gemini-api/docs/rate-limits) and each turn resends the whole
+#                      conversation, so this is the number that grows fastest.
 #   x-timeout-minutes  wall-clock time before the agent program is killed. 15 when not set.
 #   x-fallback-model   backup model for when the stage's model is unavailable (HTTP 503: Gemini CLI keeps
 #                      retrying until the time limit). The stage then runs once more on this model, with a fresh
@@ -50,7 +53,7 @@ blueprint:
       x-max-turns: 10
       x-token-budget: 150000
       x-timeout-minutes: 5
-      x-fallback-model: gemini-3.8-flash
+      x-fallback-model: gemini-3.6-flash
       x-checks: [token-budget]
       x-on-check-failure: handoff
       to:
@@ -67,7 +70,7 @@ blueprint:
       x-max-turns: 25
       x-token-budget: 400000
       x-timeout-minutes: 10
-      x-fallback-model: gemini-3.8-flash
+      x-fallback-model: gemini-3.6-flash
       x-checks: [token-budget, acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
       x-on-check-failure: handoff
       to: implement
@@ -78,7 +81,7 @@ blueprint:
       x-max-turns: 40
       x-token-budget: 600000
       x-timeout-minutes: 15
-      x-fallback-model: gemini-3.5-flash-lite
+      x-fallback-model: gemini-3.6-flash
       x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
@@ -88,5 +91,5 @@ blueprint:
       outputs: A short report for the issue.
       x-max-turns: 5
       x-timeout-minutes: 5
-      x-fallback-model: gemini-3.8-flash
+      x-fallback-model: gemini-3.6-flash
       to: end

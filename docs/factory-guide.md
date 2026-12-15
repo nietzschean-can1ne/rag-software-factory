@@ -6,7 +6,7 @@ This is the way to use the factory. You write an ordinary GitHub issue, add one 
 
 **One-time setup (the owner of the repository does this once):**
 
-1. Add your Gemini key as a repository secret: **Settings → Secrets and variables → Actions → New repository secret**, name `GEMINI_API_KEY`. (`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are optional and only used if `factory/factory.yaml` points a worker at that provider.)
+1. Add the factory's Gemini key as a repository secret: **Settings → Secrets and variables → Actions → New repository secret**, name `FACTORY_GEMINI_API_KEY`. Make it a key from its **own Google Cloud project** (see "A separate key for the factory" below). If `FACTORY_GEMINI_API_KEY` is not set, the factory falls back to `GEMINI_API_KEY` (the key the app's tests use), and the run log says which secret name it used (never the value). (`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` are optional and only used if `factory/factory.yaml` points a worker at that provider.)
 2. Create the `factory` label (a label is a coloured tag on an issue). Run this once, signed in with the GitHub command line (`gh`):
 
    ```
@@ -115,6 +115,18 @@ Words used in this guide:
 - **Acceptance test**: a test, written by you inside the ticket, that fails today and must pass when the feature is done.
 - **Gemini**: Google's AI model family. The factory uses it through a free key.
 - **HTTP** (Hypertext Transfer Protocol): the language browsers and programs use to talk to web servers. An HTTP status code such as 429 is the server's short answer.
+
+
+### A separate key for the factory
+
+Google's free-tier limits (requests, input tokens per minute, and a daily total) are counted **per Google Cloud project** (the account-like container a key belongs to), not per key. The app's CI (continuous integration, the automatic checks) browser tests and the factory used to share one key, so each used up the other's daily quota and runs failed with HTTP 429 ("too many requests"). Give the factory its own key in a different project:
+
+1. Open [Google AI Studio](https://aistudio.google.com/apikey) and choose **Create API key**.
+2. When asked, choose **Create a new project** (or pick a project that is not the one behind your `GEMINI_API_KEY`). Using the same project again would share the quota and change nothing.
+3. Copy the key and save it as the repository secret `FACTORY_GEMINI_API_KEY` (Settings → Secrets and variables → Actions → New repository secret).
+4. Keep `GEMINI_API_KEY` for `ci.yml`'s browser screenshots; the factory no longer touches it once the new secret exists.
+
+**Why `gemini-3.8-flash` and not Flash-Lite?** Every stage (triage, write the tests, implement, hand off) uses `gemini-3.8-flash`. Flash-Lite is a smaller, cheaper model and was too weak for writing code and tests. The backup model used when a stage's model is unavailable is `gemini-3.6-flash`, the previous Flash generation, which also has a free tier (checked on Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing)). Google changes which models are free, so check that page if a stage reports "model not found".
 
 ## Contents
 
@@ -558,7 +570,7 @@ The stage read more text than its `x-token-budget` allows (see [Token budgets](#
 
 ### "Quota reached on gemini-... Try again later or use a key from another Google Cloud project."
 
-The free tier's limit (for example "input tokens per minute, limit 250,000") was reached. Wait a few minutes (per-minute limits) or until midnight Pacific time (daily limits) and comment `/factory`, or put a key from another Google Cloud project into the `GEMINI_API_KEY` secret. The automatic retry on `main` will try again without counting this run.
+The free tier's limit (for example "input tokens per minute, limit 250,000") was reached. Wait a few minutes (per-minute limits) or until midnight Pacific time (daily limits) and comment `/factory`, or put a key from another Google Cloud project into the `FACTORY_GEMINI_API_KEY` secret. The automatic retry on `main` will try again without counting this run.
 
 ### Model unavailable: "Gemini was unavailable (503) for models ..."
 
