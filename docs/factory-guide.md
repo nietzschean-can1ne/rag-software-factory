@@ -49,6 +49,40 @@ Inside a run, a model call that fails with a rate limit (HTTP 429) or a network 
 
 If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
 
+### Token budgets, limits and the table in the comment
+
+A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Models are priced and limited by tokens, and the free tier of the Gemini API limits **input tokens** (what the model reads) to 250,000 per minute on `gemini-3.5-flash-lite`. An agent re-reads the whole conversation on every turn, so a long run can use millions of input tokens and hit that limit.
+
+Every factory comment ends with a table of what each stage cost:
+
+| Stage | Time | Input tokens | Output tokens |
+| --- | --- | --- | --- |
+| triage | 22 s | 41,300 | 310 |
+| implement | 11 min 4 s | 512,900 | 6,200 |
+
+- **Time** is the wall-clock time of the stage, all attempts included (a stage with checks gets a second attempt when a check fails).
+- **Input tokens** is everything the model read, summed over all its requests, cached text included.
+- **Output tokens** is what the model wrote, including its hidden "thinking".
+- **unknown** means the agent program did not report usage. The factory never guesses.
+
+The same numbers are in the event log, on the `harness.finished` event (`inputTokens`, `outputTokens`, `totalTokens`).
+
+Each stage in `factory/factory.yaml` has three limits (our own `x-` extension fields, like `x-checks`):
+
+| Field | Meaning | triage | write-tests | implement | handoff |
+| --- | --- | --- | --- | --- | --- |
+| `x-max-turns` | Most turns (a turn is one model reply, possibly with tool calls) the agent may take. Only Gemini CLI has such a setting; the other agent programs ignore it. | 10 | 25 | 40 | 5 |
+| `x-token-budget` | Most input tokens the stage may use, over all its attempts | 150,000 | 400,000 | 600,000 | none |
+| `x-timeout-minutes` | Time before the agent program and everything it started is killed. 15 when not written. | 5 | 10 | 15 | 5 |
+
+Implement is the largest because it reads the most code and gets a second attempt. After each stage the `token-budget` check compares the stage's input tokens with its budget. Over the budget the check fails with a message like "implement used 1,200,000 input tokens, budget 400,000.", the stage is **not** tried again (another try would spend even more), and the factory hands off with the checks-failed result. A budget is a guard rail, not a goal: raise it in `factory/factory.yaml` if good runs keep hitting it.
+
+**Reading less.** The file `.geminiignore` (same format as `.gitignore`) tells Gemini CLI not to read `node_modules`, `package-lock.json`, `dist`, `data`, `screenshots`, `.factory` and other large generated files. Claude Code and Codex CLI have no equivalent file that this runtime relies on.
+
+**Which model.** Triage, write-tests and handoff use `gemini-3.5-flash-lite`. Implement uses `gemini-3.8-flash`, a stronger model that Google lists as stable with a free tier ([models](https://ai.google.dev/gemini-api/docs/models), [pricing](https://ai.google.dev/gemini-api/docs/pricing), [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)). Google shows the exact free limits per model only in AI Studio ([aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit)), after you sign in. If implement keeps hitting the free limit, remove the `harness` lines from `factory/workers/implementer/worker.md` to use the default model again.
+
+**Usage limits (quota).** When the model service says the free (or paid) quota is used up (HTTP 429, "Quota exceeded", `RESOURCE_EXHAUSTED`), the factory stops the stage and the issue gets a short message: which limit, which model, and "try again later or use a key from another Google Cloud project". A per-minute limit is tried again after 5 and 20 seconds; a daily limit is not. Gemini CLI itself is limited to 3 attempts per request, so it no longer retries for half an hour. The program's full error output stays in the run log (the event log) and is never pasted into the issue. The label is still `factory: failed`, but the hidden marker says `reason=rate-limited` and such a run does **not** count as one of the 3 automatic tries.
+
 ### Why the checks are started by hand on the factory's branch
 
 GitHub does not start other workflows for a pull request opened with the built-in `GITHUB_TOKEN` (a safety rule against endless loops). So the Factory workflow starts the CI workflow on the new branch itself (`gh workflow run ci.yml --ref factory/issue-N`; CI has a `workflow_dispatch` trigger for this). The results appear on the pull request, because they belong to the same commit. Because a model wrote that branch, two safeguards apply: before any pull request is opened the runtime checks every file the whole run changed (only `src/` and new files under `test/` are allowed, never workflow files or configs), and CI runs started this way never receive the Gemini key (the browser test uses the fake model).
@@ -501,6 +535,22 @@ If the worktree folder was deleted by hand, `git worktree prune` makes git forge
 ## 5. Troubleshooting
 
 Match what you see in the terminal to the heading.
+
+### "timed out after N minutes and was stopped"
+
+```text
+Stage "implement" failed: The gemini program timed out after 15 minutes and was stopped.
+```
+
+The agent program ran longer than the stage's `x-timeout-minutes` (15 when not written), so the factory killed it and everything it started. Usually the agent is stuck in a loop or reading too much. Run again; if it repeats, make the ticket smaller or raise `x-timeout-minutes` for that stage in `factory/factory.yaml`.
+
+### "implement used 1,200,000 input tokens, budget 400,000."
+
+The stage read more text than its `x-token-budget` allows (see [Token budgets](#token-budgets-limits-and-the-table-in-the-comment)). The check is called `token-budget`, the stage is not tried again, and no pull request is opened. A smaller ticket or a narrower "Files hint" usually fixes it. Raise the budget only if the token table shows a normal run needing more.
+
+### "Quota reached on gemini-... Try again later or use a key from another Google Cloud project."
+
+The free tier's limit (for example "input tokens per minute, limit 250,000") was reached. Wait a few minutes (per-minute limits) or until midnight Pacific time (daily limits) and comment `/factory`, or put a key from another Google Cloud project into the `GEMINI_API_KEY` secret. The automatic retry on `main` will try again without counting this run.
 
 ### `TICKET-REJECTED`: "Issue author is ..."
 

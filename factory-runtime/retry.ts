@@ -9,7 +9,8 @@
  *
  * `auto` is how many automatic retries have happened since a person last started the factory
  * (a person starting it, by label, edit, /factory or the Run workflow button, means auto=0), and
- * `main` is the commit of main the run used. Only comments written by the github-actions bot
+ * `main` is the commit of main the run used. A run the model's usage limit stopped adds
+ * `reason=rate-limited` and does not count as a try. Only comments written by the github-actions bot
  * count, so nobody can fake a marker by pasting one into a comment.
  *
  * Used by `.github/workflows/factory-retry.yml` through the two commands at the bottom.
@@ -32,12 +33,15 @@ export type RetryDecision =
   /** Out of automatic tries: post `comment` once and stop. */
   | { action: "wait"; comment: string };
 
-export function runMarker(auto: number, mainCommit: string): string {
-  return `<!-- factory-run auto=${auto} main=${mainCommit} -->`;
+/** Why a run did not count as an automatic try: the model's usage limit stopped it. */
+export const RATE_LIMITED = "rate-limited";
+
+export function runMarker(auto: number, mainCommit: string, reason?: string): string {
+  return `<!-- factory-run auto=${auto} main=${mainCommit}${reason ? ` reason=${reason}` : ""} -->`;
 }
 
 const WAITING_MARKER = "<!-- factory-waiting -->";
-const RUN_MARKER = /<!-- factory-run auto=(\d+) main=([0-9a-f]+) -->/;
+const RUN_MARKER = /<!-- factory-run auto=(\d+) main=([0-9a-f]+)(?: reason=([a-z-]+))? -->/;
 
 export function waitingComment(): string {
   return [
@@ -47,14 +51,14 @@ export function waitingComment(): string {
   ].join("\n\n");
 }
 
-type Marker = { kind: "run"; auto: number; main: string } | { kind: "waiting" };
+type Marker = { kind: "run"; auto: number; main: string; reason?: string } | { kind: "waiting" };
 
 /** The newest marker written by the bot, or undefined when the factory has never reported. */
 function lastMarker(comments: IssueComment[]): Marker | undefined {
   for (const comment of [...comments].reverse()) {
     if (comment.author !== BOT_LOGIN) continue;
     const run = RUN_MARKER.exec(comment.body);
-    if (run) return { kind: "run", auto: Number(run[1]), main: run[2] as string };
+    if (run) return { kind: "run", auto: Number(run[1]), main: run[2] as string, reason: run[3] };
     if (comment.body.includes(WAITING_MARKER)) return { kind: "waiting" };
   }
   return undefined;
@@ -71,8 +75,10 @@ export function decideRetry(comments: IssueComment[], mainCommit: string): Retry
   if (last.main === mainCommit) {
     return { action: "skip", reason: "the last attempt already used this main commit" };
   }
-  if (last.auto >= MAX_AUTO_ATTEMPTS) return { action: "wait", comment: waitingComment() };
-  return { action: "run", auto: last.auto + 1 };
+  // A run stopped by the model's usage limit did not test the code, so it does not count as a try.
+  const tried = last.reason === RATE_LIMITED ? Math.max(last.auto - 1, 0) : last.auto;
+  if (tried >= MAX_AUTO_ATTEMPTS) return { action: "wait", comment: waitingComment() };
+  return { action: "run", auto: tried + 1 };
 }
 
 /** Parses the lines `gh api ... --jq '.[] | {author: .user.login, body: .body}'` prints. */
@@ -84,17 +90,17 @@ export function parseComments(text: string): IssueComment[] {
 }
 
 if (import.meta.main) {
-  const [command, first, second] = process.argv.slice(2);
+  const [command, first, second, third] = process.argv.slice(2);
   if (command === "decide" && first) {
     // Comments as JSON lines on standard input; the decision as JSON on standard output.
     let input = "";
     for await (const part of process.stdin) input += part;
     console.log(JSON.stringify(decideRetry(parseComments(input), first)));
   } else if (command === "marker" && first && second) {
-    console.log(runMarker(Number(first), second));
+    console.log(runMarker(Number(first), second, third));
   } else {
     console.error(
-      "Usage: retry.ts decide <main commit>   |   retry.ts marker <auto> <main commit>",
+      "Usage: retry.ts decide <main commit>   |   retry.ts marker <auto> <main commit> [reason]",
     );
     process.exit(2);
   }

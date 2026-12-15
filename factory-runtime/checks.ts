@@ -6,6 +6,7 @@ import type { EventLog } from "../factory/events.ts";
 import { commandGate, trimOutput } from "../factory/gates.ts";
 import { type ChangedFile, checkDiff, listChanges } from "../factory/guard.ts";
 import { withSpan } from "../src/telemetry.ts";
+import { formatTokens, type TokenUsage } from "./usage.ts";
 
 const run = promisify(execFile);
 
@@ -20,6 +21,7 @@ export const CHECK_NAMES = [
   "protected-paths",
   "locked-test-unchanged",
   "verify",
+  "token-budget",
 ] as const;
 export type CheckName = (typeof CHECK_NAMES)[number];
 
@@ -35,6 +37,12 @@ export interface CheckContext {
   issueNumber: number;
   /** The commit that locked the acceptance test, once it exists. */
   lockCommit?: string;
+  /** The stage's name, for messages. */
+  stage?: string;
+  /** What the stage's agent calls have used so far (all attempts); null when the program did not say. */
+  tokenUsage?: TokenUsage | null;
+  /** The stage's input-token budget (`x-token-budget`), when it has one. */
+  tokenBudget?: number;
   /** Runs a fixed command line in the worktree with a scrubbed environment. Tests replace it. */
   runCommand: (command: string) => Promise<CommandResult>;
 }
@@ -99,6 +107,22 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
     }
     if (/No test files found/i.test(result.output)) return fail(result.output);
     return pass(result.output);
+  },
+
+  // The stage stayed inside its input-token budget. Unknown usage cannot be judged, so it passes
+  // and says so.
+  async "token-budget"(ctx) {
+    if (ctx.tokenBudget === undefined) return pass("No token budget is set for this stage.");
+    if (!ctx.tokenUsage) {
+      return pass("Token usage is unknown for this agent program, so the budget was not checked.");
+    }
+    const used = ctx.tokenUsage.input;
+    if (used > ctx.tokenBudget) {
+      return fail(
+        `${ctx.stage ?? "The stage"} used ${formatTokens(used)} input tokens, budget ${formatTokens(ctx.tokenBudget)}.`,
+      );
+    }
+    return pass(`Used ${formatTokens(used)} of ${formatTokens(ctx.tokenBudget)} input tokens.`);
   },
 
   // Only src/** and new files under test/ may change (milestone 1's guard, unchanged).

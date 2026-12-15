@@ -25,7 +25,9 @@ import {
 } from "./checks.ts";
 import {
   credentialEnv,
+  DEFAULT_TIMEOUT_MINUTES,
   type Harness,
+  RateLimitError,
   type RunHarness,
   resolveHarness,
   runHarness,
@@ -34,6 +36,7 @@ import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
 import { unsupportedFeatures } from "./support.ts";
 import { type PlainTicket, parsePlainTicket, ticketText } from "./ticket.ts";
+import { addUsage, type HarnessResult, type TokenUsage } from "./usage.ts";
 
 const git = promisify(execFile);
 
@@ -56,6 +59,10 @@ export interface StageRecord {
   attempts: number;
   output: string;
   checks: CheckResult[];
+  /** Wall-clock time of the whole stage, all attempts and checks included. */
+  durationMs?: number;
+  /** Tokens the stage's agent calls used, all attempts together; null when the program did not say. */
+  usage?: TokenUsage | null;
 }
 
 export interface RunResult {
@@ -66,6 +73,8 @@ export interface RunResult {
   worktree?: string;
   stages: StageRecord[];
   eventsFile: string;
+  /** A model quota or rate limit stopped the run: not a bug, and not an automatic try (retry.ts). */
+  rateLimited?: boolean;
 }
 
 export interface RunDeps {
@@ -81,6 +90,10 @@ export interface RunDeps {
     cwd: string,
     env: NodeJS.ProcessEnv,
   ) => (command: string) => Promise<CommandResult>;
+}
+
+function numberOf(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
 }
 
 function isMapping(value: unknown): value is Mapping {
@@ -265,7 +278,15 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           attempts: 0,
           output: "",
           checks: [],
+          durationMs: 0,
+          usage: null,
         };
+        const stageStart = Date.now();
+        const timeoutMs =
+          (numberOf(stage["x-timeout-minutes"]) ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
+        const maxTurns = numberOf(stage["x-max-turns"]);
+        const tokenBudget = numberOf(stage["x-token-budget"]);
+        let usage: TokenUsage | null | undefined;
         stages.push(record);
         log.emit("stage.started", { stage: name, worker, harness: record.harness });
 
@@ -285,7 +306,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
               edges: edgesOf(stage),
               feedback,
             });
-            record.output = await withSpan(
+            const result = await withSpan(
               "factory.stage",
               { "factory.stage": name, "factory.worker": worker, "factory.attempt": attempt },
               (span) =>
@@ -294,22 +315,33 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                   { "factory.harness": harness.type, "gen_ai.request.model": harness.model },
                   async (agentSpan) => {
                     setContent(agentSpan, "factory.prompt", prompt);
-                    const output = await (deps.runHarness ?? runHarness)({
+                    const raw = await (deps.runHarness ?? runHarness)({
                       harness,
                       prompt,
                       cwd: worktree,
                       env: { ...checkEnv, ...keys.get(worker) },
+                      timeoutMs,
+                      maxTurns,
                     });
-                    setContent(agentSpan, "factory.output", output);
-                    span.setAttribute("factory.output_chars", output.length);
-                    return output;
+                    const done: HarnessResult =
+                      typeof raw === "string" ? { message: raw, usage: null } : raw;
+                    setContent(agentSpan, "factory.output", done.message);
+                    span.setAttribute("factory.output_chars", done.message.length);
+                    return done;
                   },
                 ),
             );
+            record.output = result.message;
+            usage = addUsage(usage, result.usage);
+            record.usage = usage ?? null;
             log.emit("harness.finished", {
               stage: name,
               attempt,
               outputChars: record.output.length,
+              // "unknown" when the agent program does not report tokens; never a guess.
+              inputTokens: result.usage?.input ?? "unknown",
+              outputTokens: result.usage?.output ?? "unknown",
+              totalTokens: result.usage ? result.usage.input + result.usage.output : "unknown",
             });
 
             if ((await inGit(worktree, ["rev-parse", "HEAD"])) !== base) {
@@ -318,7 +350,15 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
             }
             record.checks = await runChecks(
               checks,
-              { cwd: worktree, issueNumber, lockCommit, runCommand },
+              {
+                cwd: worktree,
+                issueNumber,
+                lockCommit,
+                runCommand,
+                stage: name,
+                tokenUsage: usage,
+                tokenBudget,
+              },
               log,
             );
             const failed = record.checks.find((check) => !check.ok);
@@ -326,14 +366,23 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
               passed = true;
               break;
             }
-            feedback = `Check "${failed.name}" failed:\n${failed.output}`;
             await resetTo(worktree, base);
+            // Another try would spend more tokens, so a blown budget ends the stage.
+            if (failed.name === "token-budget") break;
+            feedback = `Check "${failed.name}" failed:\n${failed.output}`;
           }
         } catch (error) {
+          record.durationMs = Date.now() - stageStart;
           const message = error instanceof Error ? error.message : String(error);
+          if (error instanceof RateLimitError) {
+            // The program's own output (it can hold a stack trace) goes to the event log only.
+            log.emit("stage.failed", { stage: name, error: message, detail: error.detail });
+            return finish("stage-failed", message, { ...where, rateLimited: true });
+          }
           log.emit("stage.failed", { stage: name, error: message });
           return finish("stage-failed", `Stage "${name}" failed: ${message}`, where);
         }
+        record.durationMs = Date.now() - stageStart;
 
         if (!passed) {
           status = "checks-failed";

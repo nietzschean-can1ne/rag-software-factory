@@ -26,7 +26,13 @@ const SUPPORTED = {
   harness: ["type", "model", "auth"],
   blueprint: ["worker", "start", "stages"],
   stage: ["displayName", "description", "worker", "inputs", "outputs", "prompt", "to"],
-  stageExtensions: ["x-checks", "x-on-check-failure"],
+  stageExtensions: [
+    "x-checks",
+    "x-on-check-failure",
+    "x-max-turns",
+    "x-token-budget",
+    "x-timeout-minutes",
+  ],
   runner: ["description", "platform", "setupCommands"],
   automation: ["displayName", "enabled", "triggers"],
 } as const;
@@ -105,6 +111,21 @@ function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
           }
         }
       }
+    }
+    for (const key of ["x-max-turns", "x-token-budget", "x-timeout-minutes"]) {
+      const value = stage[key];
+      if (
+        value !== undefined &&
+        !(typeof value === "number" && Number.isInteger(value) && value > 0)
+      ) {
+        out.push(`${where}: "${key}" must be a whole number above 0`);
+      }
+    }
+    if (
+      stage["x-token-budget"] !== undefined &&
+      !(Array.isArray(checks) && checks.includes("token-budget"))
+    ) {
+      out.push(`${where}: "x-token-budget" needs "token-budget" in "x-checks"`);
     }
     const onFailure = stage["x-on-check-failure"];
     if (onFailure !== undefined) {

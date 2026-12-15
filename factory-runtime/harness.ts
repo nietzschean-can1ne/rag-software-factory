@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trimOutput } from "../factory/gates.ts";
+import { runProcess } from "./process.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import type { HARNESS_TYPES } from "./support.ts";
+import { type HarnessResult, parseHarnessOutput } from "./usage.ts";
 
 export type HarnessType = (typeof HARNESS_TYPES)[number];
 
@@ -76,7 +77,8 @@ export function credentialEnv(harness: Harness, env: NodeJS.ProcessEnv): Record<
 }
 
 /**
- * The command line for one headless run. The prompt always goes on standard input, never on the
+ * The command line for one headless run. Every program prints JSON, so the token usage can be read
+ * (see usage.ts). The prompt always goes on standard input, never on the
  * command line, so its text can never become command syntax. Flags checked against each program's
  * `--help`: Claude Code 2.1, Codex CLI 0.177, Gemini CLI 0.73.
  */
@@ -87,7 +89,7 @@ export function harnessCommand(harness: Harness, outputFile: string): [string, s
       // acceptEdits: may edit files, may not run shell commands. The runtime runs the checks.
       return [
         "claude",
-        ["--print", "--permission-mode", "acceptEdits", "--output-format", "text", ...model],
+        ["--print", "--permission-mode", "acceptEdits", "--output-format", "json", ...model],
       ];
     case "codex":
       // "-" reads the prompt from standard input.
@@ -97,6 +99,7 @@ export function harnessCommand(harness: Harness, outputFile: string): [string, s
           "exec",
           "--sandbox",
           "workspace-write",
+          "--json",
           "--output-last-message",
           outputFile,
           ...model,
@@ -111,7 +114,7 @@ export function harnessCommand(harness: Harness, outputFile: string): [string, s
           "--approval-mode",
           "auto_edit",
           "--output-format",
-          "text",
+          "json",
           ...model,
           "--prompt",
           "Follow the instructions given on standard input.",
@@ -130,6 +133,21 @@ export function harnessEnv(harness: Harness, env: NodeJS.ProcessEnv): NodeJS.Pro
   return harness.type === "gemini" ? { ...env, GEMINI_CLI_TRUST_WORKSPACE: "true" } : env;
 }
 
+/**
+ * Gemini CLI settings written for one call and handed over through GEMINI_CLI_SYSTEM_SETTINGS_PATH,
+ * which beats every other settings file. `general.maxAttempts` stops Gemini CLI retrying a
+ * rate-limited request for half an hour (the default is 10 attempts); `model.maxSessionTurns` is
+ * the stage's turn limit. See https://geminicli.com/docs/cli/settings/
+ */
+export function geminiSettings(maxTurns: number | undefined): string {
+  return JSON.stringify({
+    general: { maxAttempts: GEMINI_MAX_ATTEMPTS },
+    ...(maxTurns === undefined ? {} : { model: { maxSessionTurns: maxTurns } }),
+  });
+}
+
+const GEMINI_MAX_ATTEMPTS = 3;
+
 export interface HarnessCall {
   harness: Harness;
   prompt: string;
@@ -137,12 +155,65 @@ export interface HarnessCall {
   cwd: string;
   /** The whole environment the program sees: scrubbed, plus its key. */
   env: NodeJS.ProcessEnv;
+  /** The program is stopped, with its whole process tree, after this long. */
+  timeoutMs: number;
+  /** The most turns the program may take, for programs that have such a setting. */
+  maxTurns?: number;
 }
 
-/** Runs one harness call and returns the agent's final message. Tests replace this. */
-export type RunHarness = (call: HarnessCall) => Promise<string>;
+/**
+ * Runs one harness call and returns the agent's final message, alone or with its token usage.
+ * Tests replace this.
+ */
+export type RunHarness = (call: HarnessCall) => Promise<string | HarnessResult>;
 
-const HARNESS_TIMEOUT_MS = 20 * 60_000;
+/** Used when a stage names no time limit. */
+export const DEFAULT_TIMEOUT_MINUTES = 15;
+
+/** A model call failed because a free-tier or paid quota is used up. Not the same as a bug. */
+export class RateLimitError extends Error {
+  /** The program's own output, for the run log. It can hold a stack trace; the issue never shows it. */
+  readonly detail: string;
+  /** A per-minute limit, which clears by itself in under a minute, so a short wait and retry can work. */
+  readonly clearsSoon: boolean;
+  constructor(message: string, detail: string, clearsSoon: boolean) {
+    super(message);
+    this.name = "RateLimitError";
+    this.detail = detail;
+    this.clearsSoon = clearsSoon;
+  }
+}
+
+const QUOTA_ERROR =
+  /\b429\b|rate.?limit|too many requests|resource_exhausted|quota exceeded|exceeded your current quota/i;
+
+/** True when the program's failure output says a quota or rate limit stopped it. */
+export function isQuotaError(output: string): boolean {
+  return QUOTA_ERROR.test(output);
+}
+
+/**
+ * A short plain sentence for a quota failure: which limit, which model, what to do. Reads what the
+ * provider usually names ("generate_content_free_tier_input_token_count, limit: 250000 (input
+ * tokens per minute)"); anything it cannot find is left out.
+ */
+export function quotaMessage(harness: Harness, output: string): string {
+  const metric = /\b(generate_content\w+|\w+_token_count)\b/.exec(output)?.[1];
+  const limit = /\blimit:\s*([\d,]+)/i.exec(output)?.[1];
+  const unit = /\(([^()]*\bper (?:minute|day|second)[^()]*)\)/i.exec(output)?.[1];
+  const which = [
+    unit,
+    limit ? `limit ${Number(limit.replaceAll(",", "")).toLocaleString("en-US")}` : "",
+    metric,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const key =
+    harness.type === "gemini"
+      ? "use a key from another Google Cloud project"
+      : "use another API key";
+  return `Quota reached on ${harness.model || `the default ${harness.type} model`}${which ? ` (${which})` : ""}. Try again later or ${key}.`;
+}
 
 /**
  * True for errors that usually go away by themselves: the model service says "too many requests"
@@ -172,59 +243,77 @@ export async function retryTemporary<T>(
       return await call();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (retry >= waits.length || !isTemporaryError(message)) throw error;
+      // A quota error is retried only when it is a per-minute limit; a daily limit will not clear.
+      const retryable =
+        error instanceof RateLimitError ? error.clearsSoon : isTemporaryError(message);
+      if (retry >= waits.length || !retryable) throw error;
       await sleep(waits[retry] as number);
     }
   }
 }
 
-const runHarnessOnce: RunHarness = (call) => {
+const runHarnessOnce: RunHarness = async (call) => {
   const outDir = mkdtempSync(join(tmpdir(), "factory-harness-"));
   const outputFile = join(outDir, "last-message.txt");
   const [command, args] = harnessCommand(call.harness, outputFile);
+  const env = harnessEnv(call.harness, call.env);
+  if (call.harness.type === "gemini") {
+    const settings = join(outDir, "settings.json");
+    writeFileSync(settings, geminiSettings(call.maxTurns));
+    env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = settings;
+  }
   // On Windows the programs are .cmd files, which only start through a shell. Every argument is a
   // fixed string or a checked model name or path, and is quoted.
   const windows = process.platform === "win32";
-  return new Promise<string>((resolve, reject) => {
-    const child = spawn(command, windows ? args.map((arg) => `"${arg}"`) : args, {
+  try {
+    const result = await runProcess(command, windows ? args.map((arg) => `"${arg}"`) : args, {
       cwd: call.cwd,
-      env: harnessEnv(call.harness, call.env),
+      env,
+      input: call.prompt,
+      timeoutMs: call.timeoutMs,
       shell: windows,
-      stdio: ["pipe", "pipe", "pipe"],
-      timeout: HARNESS_TIMEOUT_MS,
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (part) => {
-      stdout += part;
-    });
-    child.stderr.on("data", (part) => {
-      stderr += part;
-    });
-    child.on("error", (error) => {
-      rmSync(outDir, { recursive: true, force: true });
-      reject(
-        new Error(
-          `Could not start "${command}" (${error.message}). Is the ${call.harness.type} program installed?`,
-        ),
+    }).catch((error: Error) => {
+      throw new Error(
+        `Could not start "${command}" (${error.message}). Is the ${call.harness.type} program installed?`,
       );
     });
-    child.on("close", (code) => {
-      let message = stdout;
+    if (result.timedOut) {
+      const minutes = Number((call.timeoutMs / 60_000).toFixed(2));
+      throw new Error(
+        `The ${call.harness.type} program timed out after ${minutes} minutes and was stopped.`,
+      );
+    }
+    const parsed = parseHarnessOutput(call.harness.type, result.stdout);
+    if (result.code === 0) {
       if (call.harness.type === "codex") {
         try {
-          message = readFileSync(outputFile, "utf8");
+          parsed.message = readFileSync(outputFile, "utf8");
         } catch {
-          // Codex did not write a final message; fall back to its standard output.
+          // Codex did not write a final message; its events are all there is.
+          parsed.message = result.stdout;
         }
       }
-      rmSync(outDir, { recursive: true, force: true });
-      if (code === 0) resolve(message.trim());
-      else
-        reject(new Error(`${call.harness.type} exited with code ${code}:\n${trimOutput(stderr)}`));
-    });
-    child.stdin.end(call.prompt);
-  });
+      return { message: parsed.message.trim(), usage: parsed.usage };
+    }
+    const output = `${result.stderr}\n${result.stdout}`;
+    if (isQuotaError(output)) {
+      throw new RateLimitError(
+        quotaMessage(call.harness, output),
+        trimOutput(output),
+        /per minute|\bRPM\b|\bTPM\b/i.test(output) && !/per day|\bRPD\b/i.test(output),
+      );
+    }
+    if (call.harness.type === "gemini" && result.code === 53) {
+      throw new Error(
+        `The gemini program stopped after reaching its limit of ${call.maxTurns ?? "?"} turns.`,
+      );
+    }
+    throw new Error(
+      `${call.harness.type} exited with code ${result.code}:\n${trimOutput(result.stderr || result.stdout)}`,
+    );
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 };
 
 export const runHarness: RunHarness = (call) => retryTemporary(() => runHarnessOnce(call));

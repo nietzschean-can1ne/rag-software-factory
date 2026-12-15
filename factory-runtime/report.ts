@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RunResult } from "./run.ts";
+import { formatTokens } from "./usage.ts";
 
 /**
  * What the GitHub Actions workflow posts. The runtime writes plain Markdown files and the workflow
@@ -26,6 +27,8 @@ const HEADLINES: Record<RunResult["status"], string> = {
   "stage-failed": "The factory stopped because a stage failed.",
 };
 
+const RATE_LIMITED_HEADLINE = "The factory stopped because the model's usage limit was reached.";
+
 /** The three status labels. Exactly one is on an issue after a run. */
 export const STATUS_LABELS = ["factory: done", "factory: needs info", "factory: failed"] as const;
 export type StatusLabel = (typeof STATUS_LABELS)[number];
@@ -49,6 +52,29 @@ export function statusLabel(status: RunResult["status"]): StatusLabel {
   }
 }
 
+/** "3 min 12 s", or "42 s". */
+function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/**
+ * A table of what each stage cost: minutes and tokens. Tokens are "unknown" when the agent program
+ * does not report them. Empty when no stage ran.
+ */
+export function usageTable(result: RunResult): string {
+  if (result.stages.length === 0) return "";
+  const rows = result.stages.map(
+    (r) =>
+      `| ${r.stage} | ${formatDuration(r.durationMs ?? 0)} | ${formatTokens(r.usage?.input)} | ${formatTokens(r.usage?.output)} |`,
+  );
+  return [
+    "| Stage | Time | Input tokens | Output tokens |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
 /** The handoff stage's report for the author, when that stage ran. */
 function handoffReport(result: RunResult): string {
   return result.stages.find((record) => record.stage === "handoff")?.output.trim() ?? "";
@@ -57,7 +83,8 @@ function handoffReport(result: RunResult): string {
 /** The comment for the issue: a one-line result, then the handoff report or the plain reason. */
 export function issueComment(result: RunResult): string {
   const detail = handoffReport(result) || result.message;
-  return `**Factory run for #${result.issue}:** ${HEADLINES[result.status]}\n\n${detail}\n`;
+  const table = usageTable(result);
+  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}`;
 }
 
 /** The draft pull request description. It starts with "Closes #N" so merging closes the issue. */
@@ -92,7 +119,7 @@ export function writeReports(result: RunResult): void {
   const { issue, status } = result;
   writeFileSync(
     join(dir, "result.json"),
-    `${JSON.stringify({ issue, status, label: statusLabel(status) }, null, 2)}\n`,
+    `${JSON.stringify({ issue, status, label: statusLabel(status), rateLimited: result.rateLimited || undefined }, null, 2)}\n`,
   );
   if (result.status === "finished") {
     writeFileSync(join(dir, "pull-request.md"), pullRequestBody(result));
