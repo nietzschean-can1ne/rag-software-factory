@@ -221,6 +221,8 @@ export interface AgentOptions {
   timeoutMs: number;
   /** One line per event: each turn, tool call and result size. Written to the stage's agent log. */
   log: (line: string) => void;
+  /** If the final answer fails `accepts`, send `ask` once in the same conversation and use the new answer. */
+  repair?: { accepts: (answer: string) => boolean; ask: string };
   /** The command `run_tests` runs. */
   testCommand?: string;
 }
@@ -282,6 +284,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
     { role: "user", content: options.prompt },
   ];
   const usage: TokenUsage = { input: 0, output: 0 };
+  let repaired = false;
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -330,7 +333,16 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
           : `${calls.length} tool call(s)${fromText.length > 0 ? " (written as text)" : ""}`),
     );
 
-    if (calls.length === 0) return { message: content.trim(), usage };
+    options.log(`  assistant: ${shorten(content.trim().replace(/\s+/g, " "), 500) || "(empty)"}`);
+
+    if (calls.length === 0) {
+      const { repair } = options;
+      if (!repair || repaired || repair.accepts(content)) return { message: content.trim(), usage };
+      repaired = true;
+      options.log(`  answer not accepted; asking once more: ${repair.ask}`);
+      messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
+      continue;
+    }
 
     messages.push({
       role: "assistant",

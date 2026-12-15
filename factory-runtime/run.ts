@@ -139,19 +139,35 @@ function edgesOf(scope: Mapping): Edges {
   return scope.to as Edges;
 }
 
-/** How the agent must name the next stage when a stage has conditional edges. */
+/** How the agent must name the next stage when a stage has conditional edges. The last thing in the prompt. */
 function choiceInstructions(edges: Edges): string {
   if (typeof edges === "string") return "";
   const options = edges.map((edge) => `- \`${edge.stage}\`: ${edge.when}`).join("\n");
-  return `\n\n## Choose the next stage\nEnd your answer with one line \`NEXT: <stage>\`, choosing one of:\n${options}`;
+  const names = edges.map((edge) => edge.stage).join(" or ");
+  return `\n\n## Choose the next stage\nChoose one:\n${options}\n\nEnd your answer with exactly one line: NEXT: <stage>, where <stage> is ${names}.`;
 }
 
-/** The next stage from a stage's edges and its agent's answer, or null if the answer chose none. */
+/** The short follow-up sent once when an answer names no valid next stage. */
+export function nextStageReminder(edges: Edges): string {
+  if (typeof edges === "string") return "";
+  const names = edges.map((edge) => edge.stage).join(", ");
+  return `End with exactly one line: NEXT: <one of the allowed stages: ${names}>`;
+}
+
+/**
+ * The next stage from a stage's edges and its agent's answer, or null if the answer chose none.
+ * Small models vary the line, so case, spaces, markdown bold or backticks and "Next stage: x" all count.
+ */
 export function nextStage(edges: Edges, output: string): string | null {
   if (typeof edges === "string") return edges;
-  const allowed = edges.map((edge) => edge.stage);
-  const chosen = [...output.matchAll(/^\s*NEXT:\s*`?([A-Za-z0-9_-]+)`?\s*$/gm)].at(-1)?.[1];
-  return chosen && allowed.includes(chosen) ? chosen : null;
+  let chosen: string | undefined;
+  for (const line of output.split(/\r?\n/)) {
+    const match = line
+      .replace(/[*_`]/g, "")
+      .match(/^\s*next(?:\s+stage)?\s*:\s*([A-Za-z0-9_-]+)\s*$/i);
+    if (match) chosen = match[1]?.toLowerCase();
+  }
+  return edges.find((edge) => edge.stage.toLowerCase() === chosen)?.stage ?? null;
 }
 
 function stagePrompt(root: string, stage: Mapping): string {
@@ -366,6 +382,15 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         timeoutMs,
                         maxTurns,
                         logFile,
+                        ...(typeof edgesOf(stage) === "string"
+                          ? {}
+                          : {
+                              repair: {
+                                accepts: (answer: string) =>
+                                  nextStage(edgesOf(stage), answer) !== null,
+                                ask: nextStageReminder(edgesOf(stage)),
+                              },
+                            }),
                       });
                     let raw: string | HarnessResult;
                     try {
@@ -534,7 +559,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         if (!next) {
           return finish(
             "stage-failed",
-            `Stage "${name}" did not choose its next stage (expected a final line "NEXT: <stage>").`,
+            `Stage "${name}" did not choose its next stage (expected a final line "NEXT: <stage>"). The model answered: ${JSON.stringify(record.output.slice(0, 500))}`,
             where,
           );
         }

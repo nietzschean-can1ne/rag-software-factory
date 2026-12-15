@@ -167,6 +167,11 @@ export interface HarnessCall {
   maxTurns?: number;
   /** Where the program's full standard output and standard error are appended (redacted). */
   logFile?: string;
+  /**
+   * For the ollama loop: when the final answer fails `accepts`, send `ask` once as a follow-up in the
+   * same conversation and use the new answer. Other programs ignore it.
+   */
+  repair?: { accepts: (answer: string) => boolean; ask: string };
 }
 
 /**
@@ -419,6 +424,7 @@ const runOllama: RunHarness = async (call) => {
       maxTurns: call.maxTurns,
       timeoutMs: call.timeoutMs,
       log,
+      repair: call.repair,
     });
   } catch (error) {
     log(`agent failed: ${error instanceof Error ? error.message : String(error)}`);

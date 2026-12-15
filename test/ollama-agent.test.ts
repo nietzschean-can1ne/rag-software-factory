@@ -208,3 +208,44 @@ describe("checkOllama", () => {
     expect(ollamaUrl("box:11434/")).toBe("http://box:11434");
   });
 });
+
+describe("choosing the next stage", () => {
+  const repair = {
+    accepts: (answer: string) => /^NEXT: (a|b)$/m.test(answer),
+    ask: "End with exactly one line: NEXT: <one of the allowed stages: a, b>",
+  };
+
+  it("asks once more in the same conversation when the answer has no NEXT line", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [{ content: "ready" }, { content: "NEXT: a" }],
+    );
+    const { options: opts, lines } = options(host, { repair });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("NEXT: a");
+    expect(chats).toHaveLength(2);
+    const second = chats[1]?.messages ?? [];
+    expect(second.at(-2)).toMatchObject({ role: "assistant", content: "ready" });
+    expect(second.at(-1)).toMatchObject({ role: "user", content: repair.ask });
+    // The log shows what the model said.
+    expect(lines.join("\n")).toContain("assistant: ready");
+  });
+
+  it("asks at most once, then returns the latest answer", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [{ content: "ready" }, { content: "still no line" }],
+    );
+    const { options: opts } = options(host, { repair });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("still no line");
+    expect(chats).toHaveLength(2);
+  });
+
+  it("does not ask when the answer is already fine", async () => {
+    const { host, chats } = await fakeOllama(["qwen2.5-coder:7b"], [{ content: "ok\nNEXT: b" }]);
+    const { options: opts } = options(host, { repair });
+    expect((await runAgent(opts)).message).toBe("ok\nNEXT: b");
+    expect(chats).toHaveLength(1);
+  });
+});

@@ -296,6 +296,18 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(result.message).toContain("NEXT: <stage>");
   });
 
+  it("shows what the model said when it still names no next stage", async () => {
+    const { deps, calls } = setup(19, () => "Looks fine to me, go ahead");
+    const result = await runBlueprint(19, deps);
+    expect(result.status).toBe("stage-failed");
+    expect(result.message).toContain("Looks fine to me, go ahead");
+    // The harness is asked to repair a missing choice, listing the allowed stages.
+    const repair = calls[0]?.repair;
+    expect(repair?.ask).toContain("NEXT: <one of the allowed stages: write-tests, handoff>");
+    expect(repair?.accepts("x\nNEXT: handoff")).toBe(true);
+    expect(repair?.accepts("ready")).toBe(false);
+  });
+
   it("refuses before any work when a key is missing", async () => {
     const { repoRoot, deps, calls } = setup(18, goodAgent);
     let fetched = false;
@@ -447,6 +459,25 @@ describe("harnesses", () => {
     expect(nextStage(edges, "thinking\nNEXT: b")).toBe("b");
     expect(nextStage(edges, "NEXT: a\nNEXT: b")).toBe("b");
     expect(nextStage(edges, "NEXT: c")).toBeNull();
+  });
+
+  it("accepts small variations of the NEXT line", () => {
+    const edges = [
+      { stage: "write-tests", when: "x" },
+      { stage: "handoff", when: "y" },
+    ];
+    for (const line of [
+      "next: write-tests",
+      "  NEXT:   write-tests  ",
+      "**NEXT: write-tests**",
+      "NEXT: `write-tests`",
+      "Next stage: Write-Tests",
+      "ready\r\nNEXT: write-tests\r\n",
+    ]) {
+      expect(nextStage(edges, line), line).toBe("write-tests");
+    }
+    expect(nextStage(edges, "ready")).toBeNull();
+    expect(nextStage(edges, "I will go to NEXT: write-tests now")).toBeNull();
   });
 });
 
