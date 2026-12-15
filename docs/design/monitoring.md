@@ -33,12 +33,12 @@ ingest
 └── lancedb.write
 ```
 
-`<embedding model>` and `<chat model>` are the model names of the chosen provider: `gemini-embedding-001` and `gemini-3.5-flash-lite` with Gemini (the default), `nomic-embed-text` and `llama3.2` with Ollama.
+`<embedding model>` is the model of the embed provider (`EMBED_PROVIDER`) and `<chat model>` of the answer provider (`LLM_PROVIDER`); the two spans record their own `gen_ai.provider.name` (`anthropic` can only appear on `text_completion`). Names with Gemini: `gemini-embedding-001` and `gemini-3.5-flash-lite` with Gemini (the default), `nomic-embed-text` and `llama3.2` with Ollama.
 
 | Span | Attributes |
 | --- | --- |
 | root | `http.request.method`, `http.route`, `http.response.status_code`, `rag.answer.refused`, `rag.sources.count` |
-| `embeddings` | `gen_ai.operation.name`, `gen_ai.provider.name` (`gemini` or `ollama`), `gen_ai.request.model`, `rag.embed.inputs` |
+| `embeddings` | `gen_ai.operation.name`, `gen_ai.provider.name` (`gemini`, `openai` or `ollama`: the embed provider), `gen_ai.request.model`, `rag.embed.inputs` |
 | `retrieval` | `gen_ai.operation.name=retrieval`, `rag.retrieval.top_k`, `rag.retrieval.results` (ids and scores as a JSON string), `rag.retrieval.top_score` |
 | `text_completion` | `gen_ai.request.model`, `gen_ai.request.temperature`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.finish_reasons`, `rag.ollama.load_ms` (**Ollama only**: model load time, absent with Gemini) |
 | `ingest` | `rag.files`, `rag.chunks`; `lancedb.write` has `rag.chunks` |

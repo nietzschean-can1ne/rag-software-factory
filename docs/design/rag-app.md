@@ -22,8 +22,8 @@ A customer help chat on a web page. It answers only from the bakery's own docume
 | Tests | Vitest. |
 | Lint and format | Biome. |
 | Vector store | LanceDB (`@lancedb/lancedb`), embedded, exact (flat) search by cosine similarity. |
-| Models | **Decision (2026-12-14): Gemini is the default provider, Ollama is the optional offline choice**, picked with `LLM_PROVIDER=gemini\|ollama` (`src/llm.ts` delegates to `src/providers/gemini.ts` or `ollama.ts`; adding a provider means one new file and one line in `src/providers/index.ts`). Gemini: `gemini-embedding-001` (768 dimensions, task types `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`) and `gemini-3.5-flash-lite` for answers, called with plain `fetch` against `https://generativelanguage.googleapis.com/v1beta` (`:batchEmbedContents`, `:generateContent`, key in the `x-goog-api-key` header); no software development kit (SDK). Ollama: `nomic-embed-text` (with `search_document: ` and `search_query: ` prefixes) and `llama3.2`. Temperature 0 for both. Why Gemini first: one free Google AI Studio key and no model download. Cost: text goes to Google, internet is needed, free-tier rate limits apply, and Google may use free-tier data. |
-| Vector database and provider | The database folder holds `embedder.json` (provider, model, dimensions). `npm run ingest` rebuilds everything and rewrites it; asking with a different provider or model is refused with "Re-run: npm run ingest" (HTTP 503), because vectors from different models cannot be compared. |
+| Models | **Decision (2026-12-14): Gemini is the default provider, Ollama is the optional offline choice**, picked with `LLM_PROVIDER=gemini\|openai\|anthropic\|ollama` (`src/llm.ts` delegates to the matching file in `src/providers/`; adding a provider means one new file and one line in `src/providers/index.ts`). **Decision (2026-12-15): OpenAI and Claude were added**, each with its company's standard key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), both needing prepaid API credits. `EMBED_PROVIDER` (default: `LLM_PROVIDER`) picks the provider that makes vectors separately, because Claude has no embedding model; `LLM_MODEL` and `LLM_EMBED_MODEL` override the default models. OpenAI: `text-embedding-3-small` asked for 768 dimensions with the `dimensions` parameter (so the database stays the same) and `gpt-6-luna` through `/v1/chat/completions`. Claude: `claude-haiku-5-5` through `/v1/messages` (headers `x-api-key` and `anthropic-version`); both omit temperature because current models reject or ignore it. Gemini: `gemini-embedding-001` (768 dimensions, task types `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`) and `gemini-3.5-flash-lite` for answers, called with plain `fetch` against `https://generativelanguage.googleapis.com/v1beta` (`:batchEmbedContents`, `:generateContent`, key in the `x-goog-api-key` header); no software development kit (SDK). Ollama: `nomic-embed-text` (with `search_document: ` and `search_query: ` prefixes) and `llama3.2`. Temperature 0 for both. Why Gemini first: one free Google AI Studio key and no model download. Cost: text goes to Google, internet is needed, free-tier rate limits apply, and Google may use free-tier data. |
+| Vector database and provider | The database folder holds `embedder.json` (the **embed** provider, its model, dimensions); the answer provider is not recorded, because changing it never changes the vectors. `npm run ingest` rebuilds everything and rewrites it; asking with a different provider or model is refused with "Re-run: npm run ingest" (HTTP 503), because vectors from different models cannot be compared. |
 | Web | Node's built-in `http` server, one plain HTML and JavaScript page. No framework. |
 | Settings | Environment variables; a gitignored `.env` loaded with `node --env-file-if-exists=.env`; a committed `.env.example`. |
 
@@ -36,7 +36,7 @@ src/                config, types, chunk, similarity, prompt, llm, store, answer
                     ingest, ask, server, start, open-browser, telemetry
 browser/            Playwright browser test, screenshot paths and gallery runner
 test/               unit tests, store test, telemetry test, end-to-end tests
-test/helpers/       fakeGemini.ts, fakeOllama.ts, fakeModel.ts, tempRepo.ts, ticketBody.ts, run.ts
+test/helpers/       fakeGemini.ts, fakeOpenAi.ts, fakeAnthropic.ts, fakeOllama.ts, fakeModel.ts, tempRepo.ts, ticketBody.ts, run.ts
 docs/design/        these documents
 .github/            workflows/ci.yml, ISSUE_TEMPLATE/factory-feature.yml
 ```
@@ -74,13 +74,13 @@ Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` an
 
 ## Settings
 
-`LLM_PROVIDER` (`gemini` or `ollama`; default `gemini`), `GEMINI_API_KEY` (required for Gemini), `GEMINI_BASE_URL` (tests only), `OLLAMA_HOST` (default `http://localhost:11434`), `DOCS_DIR` (`bakery-docs`), `DB_PATH` (`data/lancedb`), `PORT` (`2253`), `NO_OPEN`, `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`. Chunk sizes are constants in `src/config.ts` and model names are constants in each provider file, not settings. `.env.example` also documents the future `LANGFUSE_*` keys; Langfuse is not used in version zero. Owner rule: always use the United States region (`LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`).
+`LLM_PROVIDER` (`gemini`, `openai`, `anthropic` or `ollama`; default `gemini`), `EMBED_PROVIDER` (default `LLM_PROVIDER`; required with `anthropic`), `LLM_MODEL`, `LLM_EMBED_MODEL`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (each required when that provider is used), `GEMINI_BASE_URL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` (tests only), `OLLAMA_HOST` (default `http://localhost:11434`), `DOCS_DIR` (`bakery-docs`), `DB_PATH` (`data/lancedb`), `PORT` (`2253`), `NO_OPEN`, `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`. Chunk sizes are constants in `src/config.ts` and model names are constants in each provider file, not settings. `.env.example` also documents the future `LANGFUSE_*` keys; Langfuse is not used in version zero. Owner rule: always use the United States region (`LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`).
 
 Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks binary scans every pull request; factory agents never receive real keys.
 
 ## Tests
 
-The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model (Ollama) or a rejected key and a rate limit (Gemini).
+The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider), `fakeOpenAi.ts`, `fakeAnthropic.ts` and `fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model (Ollama) or a rejected key and a rate limit (Gemini).
 
 - Browser (Playwright, `npm test` runs it after the Vitest suite and builds a gallery page; `verify` and CI's `check` job run only `npm run test:unit`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
@@ -94,7 +94,7 @@ A fictional Moonbeam Bakery: the Comet Croissant ($4.50, cardamom), free Wi-Fi p
 
 ## Non-goals for version zero
 
-No framework, streaming, chat history, PDF or HTML ingestion, model providers other than Gemini and Ollama, re-ranking, incremental ingest, command-line flags, Docker, evaluation harness, or hosting beyond the local computer.
+No framework, streaming, chat history, PDF or HTML ingestion, model providers other than Gemini, OpenAI, Claude and Ollama, re-ranking, incremental ingest, command-line flags, Docker, evaluation harness, or hosting beyond the local computer.
 
 ## Future tickets for the factory
 

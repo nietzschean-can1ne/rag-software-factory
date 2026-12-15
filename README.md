@@ -144,7 +144,7 @@ When the model gives that refusal, the app returns an empty source list (a list 
 
 ## 4. Install and run
 
-You need **Node.js 26**, **Git**, and a **free Gemini key** (about two minutes, no credit card, no model download). The app asks Google's Gemini model to write answers and to turn text into numbers. Prefer to keep everything on your own computer? Use the [optional Ollama setup](#optional-run-everything-offline-with-ollama) below.
+You need **Node.js 26**, **Git**, and a **free Gemini key** (about two minutes, no credit card, no model download). The app asks Google's Gemini model to write answers and to turn text into numbers. Prefer another provider (OpenAI or Claude) or to keep everything on your own computer? See [Choosing a provider](#choosing-a-provider) and the [optional Ollama setup](#optional-run-everything-offline-with-ollama) below.
 
 > LanceDB (the vector database) ships ready-made binaries for Windows (x64 and ARM), Linux (x64 and ARM) and **Apple Silicon** Macs. It does **not** currently ship one for Intel Macs, so use an Apple Silicon Mac, Windows or Linux.
 
@@ -198,6 +198,30 @@ npm start
 
 If the key is missing, the app stops with a message that says where to get one.
 
+### Choosing a provider
+
+You pick one LLM (large language model) provider with `LLM_PROVIDER` in `.env` and fill in that provider's standard key. Every provider has its own cost:
+
+| `LLM_PROVIDER` | Key to fill in | Cost | Notes |
+| --- | --- | --- | --- |
+| `gemini` (default) | `GEMINI_API_KEY` ([free key](https://aistudio.google.com/apikey)) | **Free tier** (rate limits apply; no credit card) | The easiest start |
+| `openai` | `OPENAI_API_KEY` ([create a key](https://platform.openai.com/api-keys)) | **Prepaid API (application programming interface) credits** are needed; a few cents cover a class exercise, but with a zero balance every request fails | Embeddings come from the same account |
+| `anthropic` (Claude) | `ANTHROPIC_API_KEY` ([create a key](https://platform.claude.com/settings/keys)) | **Prepaid API credits** are needed | Claude has no embedding model, so also set `EMBED_PROVIDER` (see below) |
+| `ollama` | none | Free; needs about 3 GB of disk | Offline, see the next section |
+
+A claude.ai or ChatGPT chat subscription is **not** an API account: the API is billed separately, in prepaid credits.
+
+**Using Claude.** Search needs vectors (embeddings), and Claude does not make them, so another provider must. In `.env`:
+
+```
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-claude-key
+EMBED_PROVIDER=gemini        # or openai or ollama
+GEMINI_API_KEY=your-gemini-key   # the key for the EMBED_PROVIDER you chose
+```
+
+Claude answers; the embed provider only turns documents and questions into numbers. If you forget `EMBED_PROVIDER`, the app stops at start-up and tells you so. `EMBED_PROVIDER` normally defaults to `LLM_PROVIDER`, so leave it unset for every other provider.
+
 ### Optional: run everything offline with Ollama
 
 **Ollama** runs the models on your own computer. Nothing is sent to the cloud, no key is needed, and it works without internet, but it needs about **3 GB** of disk space (llama3.2 is about 2 GB, nomic-embed-text about 270 MB) and roughly 4 GB of free memory (RAM, random access memory).
@@ -206,7 +230,7 @@ If the key is missing, the app stops with a message that says where to get one.
 2. Download the models: `ollama pull nomic-embed-text` and `ollama pull llama3.2`.
 3. Put `LLM_PROVIDER=ollama` in your `.env` file (or set it in the terminal), then run `npm run ingest` and `npm start`.
 
-**Switching providers needs a fresh ingest.** Gemini and Ollama turn text into different numbers, so a database built by one cannot be searched with the other. The app records which provider and model built the database. If the setting no longer matches, `npm run ask` and the web page say so and tell you to run `npm run ingest` again, which rebuilds the database (a few seconds).
+**Switching the embed provider or its model needs a fresh ingest.** Gemini, OpenAI and Ollama turn text into different numbers, so a database built by one cannot be searched with another. (Changing only the answer provider, for example from Gemini to Claude while `EMBED_PROVIDER=gemini` stays, needs no re-ingest.) The app records which provider and model built the database. If the setting no longer matches, `npm run ask` and the web page say so and tell you to run `npm run ingest` again, which rebuilds the database (a few seconds).
 
 If your computer is short of memory, you can use the smaller model `llama3.2:1b` by changing `CHAT_MODEL` in [`src/providers/ollama.ts`](src/providers/ollama.ts) (and pulling that model).
 
@@ -237,7 +261,7 @@ Each answer is followed by its sources, such as `[1] menu.md#0 (score 0.71)`: th
 | `npm run ingest` | Rebuild the database from `bakery-docs/` (do this after editing the documents) |
 | `npm run ask "question"` | Ask from the terminal; prints the answer and a Sources list |
 | `npm test` | Run the fast tests, then the browser test, then open a gallery page of the screenshots (see "Playwright" in section 9). Needs the one-time `npx playwright install chromium` |
-| `npm run test:unit` | Only the fast tests (offline, with pretend Gemini and Ollama servers; no key, browser or Ollama needed). This is what `npm run verify` and the factory use |
+| `npm run test:unit` | Only the fast tests (offline, with pretend Gemini, OpenAI, Claude and Ollama servers; no key, browser or Ollama needed). This is what `npm run verify` and the factory use |
 | `npm run test:browser` | Only the browser test: save screenshots (real Gemini if `GEMINI_API_KEY` is set, otherwise a pretend Gemini) |
 | `npm run typecheck` | Check types with the TypeScript compiler, without writing files |
 | `npm run lint` | Check style and common mistakes with Biome |
@@ -268,10 +292,15 @@ cp .env.example .env          # Windows: copy .env.example .env
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `gemini` | Which AI service answers: `gemini` (default) or `ollama` (optional, offline). After changing it, run `npm run ingest` again |
-| `GEMINI_API_KEY` | unset | Your free Gemini key. **The one secret the app needs** unless `LLM_PROVIDER=ollama`. Never commit it |
-| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Where Gemini is reached. Only the tests change this (they point it at a pretend server) |
-| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening (used only with `LLM_PROVIDER=ollama`) |
+| `LLM_PROVIDER` | `gemini` | Which AI service answers: `gemini` (free key), `openai`, `anthropic` (Claude) or `ollama` (offline, no key). After changing it, run `npm run ingest` again |
+| `GEMINI_API_KEY` | unset | Your Gemini key (free). A secret; needed when Gemini is the provider (or the embed provider). Never commit it |
+| `OPENAI_API_KEY` | unset | Your OpenAI key (prepaid credits). A secret; needed when OpenAI is the provider (or the embed provider) |
+| `ANTHROPIC_API_KEY` | unset | Your Claude key (prepaid credits). A secret; needed when `LLM_PROVIDER=anthropic` |
+| `LLM_MODEL` | the provider's default | Optional: the answer model for your provider (for example `gemini-3.5-flash-lite`) |
+| `LLM_EMBED_MODEL` | the provider's default | Optional: the embedding model of the embed provider. Changing it needs `npm run ingest` again |
+| `EMBED_PROVIDER` | same as `LLM_PROVIDER` | Which provider turns text into vectors: `gemini`, `openai` or `ollama`. **Required when `LLM_PROVIDER=anthropic`** |
+| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening (used only with Ollama) |
+| `GEMINI_BASE_URL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | each company's address | Only the tests change these (they point them at pretend servers) |
 | `PORT` | `2253` | Web server port |
 | `NO_OPEN` | unset | Set to any value to stop `npm start` opening a browser |
 | `DOCS_DIR` | `bakery-docs` | Folder of documents to ingest |
@@ -280,19 +309,16 @@ cp .env.example .env          # Windows: copy .env.example .env
 | `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` | Name shown on traces |
 | `TRACE_CONTENT` | `false` (the example file sets `true`) | Also record question, prompt and answer text on traces |
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | example file lists the base address `https://us.cloud.langfuse.com` and empty keys | Not read by any code yet; reserved for the future Langfuse ticket (section 12). The two keys are secrets |
-| `FACTORY_MODEL_KEY` | unset | Your Gemini key for the software factory's coding agent (section 11). A secret; the factory refuses to run without it |
-| `FACTORY_MODEL_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | The OpenAI-compatible web address the factory calls (Gemini's) |
-| `FACTORY_MODEL` | `gemini-3.5-flash-lite` | The model the factory uses; change it if Google stops offering this one for free |
 
 `.env` is listed in `.gitignore` so it is never committed. **Never put a real secret in `.env.example`**, which is committed and public. If `.env` is missing, Node prints `.env not found. Continuing without it.`; that is harmless.
 
-The factory settings are read only by `npm run factory`, not by the app. The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) (chunk sizes) and in each provider file in [`src/providers/`](src/providers) (models) because changing them requires re-ingesting.
+The software factory (`npm run factory`) has no settings of its own: it reads the same `LLM_PROVIDER`, `LLM_MODEL` and key as the app. The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) (chunk sizes) and in each provider file in [`src/providers/`](src/providers) (models) because changing them requires re-ingesting; `LLM_MODEL` and `LLM_EMBED_MODEL` override them when you want to try another.
 
 ## 7. Seeing inside: tracing
 
 How do you know *why* the app gave an answer? A **trace** is a record of one request: each step it took, how long each took, and key facts about each. Each step is a **span**; spans nest like a tree.
 
-With `OTEL_TRACES_EXPORTER=console` (set in `.env.example`), every finished span is printed to the terminal. A question produces (the model names shown are for the Gemini default; with Ollama they read `nomic-embed-text` and `llama3.2`):
+With `OTEL_TRACES_EXPORTER=console` (set in `.env.example`), every finished span is printed to the terminal. A question produces (the model names shown are for the Gemini default; with another provider they read `nomic-embed-text` and `llama3.2`):
 
 ```text
 POST /api/ask                          <- the whole request (or "ask" for the command line)
@@ -318,7 +344,7 @@ src/
   similarity.ts      cosine similarity (reference) and distance -> score
   llm.ts             the ONLY file the app calls for embeddings and answers (embed, generate); names no provider
   errors.ts          AppError: a message that is safe to show the user
-  providers/         one small file per LLM provider: gemini.ts, ollama.ts, types.ts (the shared interface), index.ts (where providers are chosen)
+  providers/         one small file per LLM provider: gemini.ts, openai.ts, anthropic.ts, ollama.ts, types.ts (the shared interface), index.ts (where providers are chosen)
   store.ts           the ONLY file that talks to LanceDB (write, search)
   prompt.ts          prompt text, sources list
   answer.ts          answerQuestion: the whole question flow
@@ -330,7 +356,7 @@ src/
   telemetry.ts       tracing
 factory/             the software factory (section 11). Milestone 1 (TypeScript, `npm run factory`): run, ticket, context, llm, agent, gates, guard, events, prompts/. Open Factory definition files (read by factory-runtime): factory.yaml, stages/, workers/, automations/, runners/
 factory-runtime/     the Open Factory runtime (`npm run open-factory`): checks the definition files against the spec's schemas (spec-schemas/, copied unchanged, never edited) and runs the blueprint. Never run for real yet
-test/                tests; test/helpers/fakeGemini.ts (the default provider) and fakeOllama.ts are pretend Gemini and Ollama servers, fakeModel.ts a pretend model for the factory
+test/                tests; test/helpers/fakeGemini.ts (the default provider), fakeOpenAi.ts, fakeAnthropic.ts and fakeOllama.ts are pretend provider servers, fakeModel.ts a pretend model for the factory
 browser/             the Playwright browser test (app.spec.ts), the runner behind `npm test` (run.ts, which builds the gallery page) and shared paths; config in playwright.config.ts
 docs/design/         the approved designs: README.md (overview), rag-app.md, factory.md, open-factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
@@ -364,24 +390,28 @@ For each choice: what it is, why we picked it, and what we passed over.
 - **gemini-embedding-001** (embeddings): turns text into numbers. We ask for 768 numbers per text and say whether the text is a document or a query.
 - **gemini-3.5-flash-lite** (answers): a fast, small chat model on the free tier. Google changes which models are free, so check the [rate limits page](https://ai.google.dev/gemini-api/docs/rate-limits) if answers stop working.
 
+**OpenAI** (`LLM_PROVIDER=openai`) is reached with a key from the [OpenAI platform](https://platform.openai.com/api-keys) and prepaid credits. The app uses `text-embedding-3-small` for embeddings (asked to return 768 numbers with the `dimensions` setting, so the database layout does not change) and `gpt-6-luna`, OpenAI's most efficient model, for answers. See [embeddings](https://developers.openai.com/api/docs/guides/embeddings), [chat completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and [models](https://developers.openai.com/api/docs/models).
+
+**Anthropic** (`LLM_PROVIDER=anthropic`) makes Claude. It is reached with a key from the [Claude console](https://platform.claude.com/settings/keys) and prepaid credits, and the app uses `claude-haiku-5-5`, its fastest model, for answers, through the [Messages API](https://platform.claude.com/docs/en/api/messages). Claude has no embedding model, which is why `EMBED_PROVIDER` exists. Current OpenAI and Claude models choose their own randomness, so the app does not send a temperature to them (Gemini and Ollama still get temperature 0).
+
 **Ollama** is a free program that runs AI models on your own computer and offers them over a local web address (`http://localhost:11434`). It is the **optional** choice (`LLM_PROVIDER=ollama`) when you want **no account, no key, no cost, no internet and no data leaving your machine**. It uses two models:
 
 - **nomic-embed-text:** a small, accurate, free embedding model made for retrieval. Needs the `search_document:` / `search_query:` prefixes described above.
 - **llama3.2:** a small chat model from Meta that fits an ordinary laptop. Small models sometimes ignore instructions; that is a real limit (section 14), and why the app shows its sources.
 
-Both providers are called through their web interfaces with Node's built-in `fetch`, so there is no AI library to learn, and only [`src/llm.ts`](src/llm.ts) talks to them: it picks the provider file in [`src/providers/`](src/providers) that `LLM_PROVIDER` names and passes the work on. **Passed over:** other cloud AI services (more accounts and money, and they send your data away just as Gemini does).
+All providers are called through their web interfaces with Node's built-in `fetch`, so there is no AI library to learn, and only [`src/llm.ts`](src/llm.ts) talks to them: it picks the provider file in [`src/providers/`](src/providers) that `LLM_PROVIDER` names and passes the work on. Every cloud provider sends your questions and the matching passages to that company.
 
-The software factory also uses Gemini (section 11): the same service, a different job and a different key setting.
+The software factory also uses the provider you chose (section 11): the same service and the same key, for a different job.
 
 ### Adding another LLM provider
 
-The app talks to the LLM (large language model) in one place, [`src/llm.ts`](src/llm.ts). It never names a provider; it asks the provider file chosen by `LLM_PROVIDER`. To add one (say OpenAI or Claude):
+The app talks to the LLM (large language model) in one place, [`src/llm.ts`](src/llm.ts). It never names a provider; it asks the provider file chosen by `LLM_PROVIDER` (for answers) and `EMBED_PROVIDER` (for vectors; normally the same). [`openai.ts`](src/providers/openai.ts) and [`anthropic.ts`](src/providers/anthropic.ts) were added this way. To add another (say Mistral):
 
-1. **Write one file**, `src/providers/<name>.ts`, modelled on [`gemini.ts`](src/providers/gemini.ts) or [`ollama.ts`](src/providers/ollama.ts). It exports a function that returns an object matching the `LlmProvider` interface in [`src/providers/types.ts`](src/providers/types.ts): a `name`, an `embedModel` and a `chatModel`, plus `assertReady()` (throw a friendly `AppError` when, for example, the key is missing), `embed(kind, texts)` (one vector per text) and `generate(prompt)` (the answer text). Keep advice that only applies to this provider (where to get a key, which command downloads a model) inside this file.
-2. **Add one line** to the map in [`src/providers/index.ts`](src/providers/index.ts), for example `openai: (s) => createOpenai(s.openaiApiKey)`. This is the only place providers are chosen, and `LLM_PROVIDER` accepts the new name automatically.
-3. **Add its settings** (such as `OPENAI_API_KEY`) to `Settings` and `loadSettings()` in [`src/config.ts`](src/config.ts) and list them in [`.env.example`](.env.example). Provider settings keep the provider name in them because they belong to that provider.
-4. **Add a fake server** like [`test/helpers/fakeGemini.ts`](test/helpers/fakeGemini.ts) and a test file, so the fast tests stay offline and free.
-5. **Re-ingest** (`npm run ingest`) when you switch. The database remembers which provider and embedding model made its vectors, and the app refuses to mix them.
+1. **Write one file**, `src/providers/<name>.ts`, modelled on [`openai.ts`](src/providers/openai.ts) (answers and embeddings) or [`anthropic.ts`](src/providers/anthropic.ts) (answers only). It exports a function that takes the `Settings` and returns an object matching the `LlmProvider` interface in [`src/providers/types.ts`](src/providers/types.ts): a `name` and a `chatModel`, plus `assertReady()` (throw a friendly `AppError` when, for example, the key is missing) and `generate(prompt)` (the answer text). A provider that can also make vectors adds an `embedModel` and `embed(kind, texts)` (one vector per text, **768 numbers each** to match the database). Keep advice that only applies to this provider (where to get a key, what a 429 means) inside this file, and use status 503 for problems the user can fix and 502 for the provider's own errors, like the other files.
+2. **Add one line** to the map in [`src/providers/index.ts`](src/providers/index.ts), for example `mistral: createMistral`. This is the only place providers are chosen, and `LLM_PROVIDER` accepts the new name automatically. If it can make vectors, add its name to `EMBED_PROVIDER_NAMES` in the same file.
+3. **Add its settings** (such as `MISTRAL_API_KEY`) to `Settings` and `loadSettings()` in [`src/config.ts`](src/config.ts) and list them in [`.env.example`](.env.example). Use the company's own name for its key so a student can reuse the key they already have. Add the key's name to the allow-list check in `test/factory-gates.test.ts` so it is proven hidden from the factory's generated code.
+4. **Add a fake server** like [`test/helpers/fakeOpenAi.ts`](test/helpers/fakeOpenAi.ts) and tests like [`test/providers.test.ts`](test/providers.test.ts), so the fast tests stay offline and free.
+5. **Re-ingest** (`npm run ingest`) when you switch the embed provider or its model. The database remembers which provider and embedding model made its vectors, and the app refuses to mix them.
 
 ### LanceDB (versus a JSON file or other vector databases)
 
@@ -438,7 +468,7 @@ A scanner that searches code and git history for accidentally committed secrets 
 
 **GitHub Actions** runs our checks automatically on GitHub for every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): on Linux, Windows and macOS with Node 26 the `check` job runs typecheck, lint, the fast tests and build. A separate `browser screenshots` job runs the Playwright test on each of the three systems (section 9, "Playwright"), a `screenshots on the pull request` job then posts one comment with those pictures on pull requests from this repository, and a `gitleaks` job scans for secrets. Because some bugs appear on only one operating system (for example, Windows line endings), three systems matter.
 
-**Settings** follow the "Twelve-Factor App" rule: *configuration lives in environment variables, never in code*. The same code then runs anywhere with different settings. Locally, a gitignored `.env` file holds them and `node --env-file-if-exists=.env` loads it. On GitHub, real secrets would live in **Actions secrets**, which are injected only when a job runs. The app needs **one secret, `GEMINI_API_KEY`** (not even that with Ollama), and the software factory needs its own, `FACTORY_MODEL_KEY`. The fast tests need none; CI passes `GEMINI_API_KEY` only to the browser test step, when the repository owner has added it.
+**Settings** follow the "Twelve-Factor App" rule: *configuration lives in environment variables, never in code*. The same code then runs anywhere with different settings. Locally, a gitignored `.env` file holds them and `node --env-file-if-exists=.env` loads it. On GitHub, real secrets would live in **Actions secrets**, which are injected only when a job runs. The app needs **one secret: the key of the provider you chose** (`GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`; none with Ollama), and the software factory reuses it. The fast tests need none; CI passes `GEMINI_API_KEY` only to the browser test step, when the repository owner has added it.
 
 ### Port 2253
 
@@ -516,12 +546,12 @@ The bakery app uses **Gemini** by default: one free key, no model download, and 
 | Limits | Free-tier rate limits (a limited number of requests per minute and per day); a busy class can hit them | None, but speed depends on your computer |
 | Privacy of free-tier data | Google may use free-tier data to improve its products (see [Google's terms](https://ai.google.dev/gemini-api/terms)) | Not applicable |
 
-Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service and the same model as the app (`CHAT_MODEL` in `src/providers/gemini.ts`) for a different job, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `LLM_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-3.5-flash-lite`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same provider, key and model as the app for a different job: it reads `LLM_PROVIDER`, `LLM_MODEL` and the provider's standard key (`GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`), and calls the provider code in `src/providers/`. The default model is the provider's (for Gemini, `gemini-3.5-flash-lite`). **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `LLM_MODEL` if the default is no longer free. (A coding run on a paid provider costs real credits; the factory makes one call.)
 
 ### Settings and the Gemini key
 
 1. Open **Google AI Studio** at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, and choose **Create API key**. The free tier needs no credit card.
-2. Copy `.env.example` to `.env` and set `FACTORY_MODEL_KEY=` to your key (you may paste the same key as `GEMINI_API_KEY`).
+2. Copy `.env.example` to `.env` and set `GEMINI_API_KEY=` to your key (the same key the app uses; with another provider, set `LLM_PROVIDER` and its key instead).
 3. **Never commit `.env`.** It is in `.gitignore`, and gitleaks (a secret scanner) checks every pull request.
 
 ### The anti-cheating rules
@@ -535,7 +565,7 @@ A coding agent that is told "make the tests pass" can cheat by changing the test
 
 ### The scrubbed environment
 
-Your `.env` holds a secret key, and the gates run code the agent wrote. So every gate starts with a **scrubbed environment**: only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. `FACTORY_MODEL_KEY` and every other variable are removed. A test proves that a secret-looking variable is invisible to a gate process. The key is only sent to the model, in a request header. It is never written to events, spans or prompts.
+Your `.env` holds a secret key, and the gates run code the agent wrote. So every gate starts with a **scrubbed environment**: only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. Every API key (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) and every other variable are removed. A test proves that a secret-looking variable is invisible to a gate process. The key is only sent to the model, in a request header. It is never written to events, spans or prompts.
 
 ### Milestones
 
@@ -566,11 +596,14 @@ Every student runs **their own** factory on their own machine, with their own Gi
 
 | Symptom | Likely cause and fix |
 | --- | --- |
+| `OPENAI_API_KEY is not set` or `ANTHROPIC_API_KEY is not set` | You chose that provider without its key. Create one (OpenAI and Claude need prepaid credits), put it in `.env`, or switch `LLM_PROVIDER`. Status 503. |
+| `Your OpenAI account has no credits left` or `Your Anthropic account has no credits left` | The key works but the prepaid balance is empty. Add credits in the provider's billing page, or use Gemini (free key) or Ollama. |
+| `Claude has no embedding model, so another provider must turn documents into numbers for search` | You set `LLM_PROVIDER=anthropic` without `EMBED_PROVIDER`. Add `EMBED_PROVIDER=gemini` (or `openai` or `ollama`) and that provider's key. |
 | `GEMINI_API_KEY is not set` | You are on the default Gemini provider without a key. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), put it after `GEMINI_API_KEY=` in `.env` (copy `.env.example` first), or set `LLM_PROVIDER=ollama`. Status 503. |
 | `Gemini did not accept the API key` | The key is wrong, expired or revoked (Gemini answered 401 or 403). Check `GEMINI_API_KEY` in `.env` for stray spaces or quotes, or create a new key. The app shows this as 503. |
 | `Gemini says too many requests were sent` | You hit the free-tier limit (Gemini answered 429). Wait a minute and ask again; a busy class sharing one key can hit it. See [Google's rate limits](https://ai.google.dev/gemini-api/docs/rate-limits). |
 | `Cannot reach Gemini` | No internet connection or Google is unreachable. Check your network, or set `LLM_PROVIDER=ollama` to work offline. |
-| `The bakery database was built with ..., but the app is now set to ... Re-run: npm run ingest` | You changed `LLM_PROVIDER` (or the database came from an older version). The two providers make incompatible numbers, so run `npm run ingest` to rebuild the database. |
+| `The bakery database was built with ..., but the app is now set to ... Re-run: npm run ingest` | You changed `LLM_PROVIDER` (or the database came from an older version). The providers make incompatible numbers, so run `npm run ingest` to rebuild the database. |
 | `Cannot reach Ollama at http://localhost:11434` | (Only with `LLM_PROVIDER=ollama`.) Ollama is not running. Open the Ollama app (Windows, macOS) or run `ollama serve` (Linux). |
 | `Ollama does not have the model "llama3.2". Run: ollama pull llama3.2` | Run exactly that command (also `ollama pull nomic-embed-text`). |
 | `Port 2253 is already in use` | Another copy is running, or another program has the port. Stop it, or choose another: `PORT=2300 npm start` (PowerShell: `$env:PORT=2300; npm start`). |
@@ -600,7 +633,7 @@ Every student runs **their own** factory on their own machine, with their own Gi
 | Re-ingest everything every time | No update bugs | Slow for large collections (incremental ingest is a ticket) |
 | Tracing off by default | Clean output, no cost | You must switch it on to see inside |
 | Tracing content on in `.env.example` | Maximum learning detail | Prompts and answers appear in logs; turn off for real customer data |
-| Same Gemini service for the app and the factory | One signup, one kind of key | Two settings to fill in (`GEMINI_API_KEY`, `FACTORY_MODEL_KEY`), though they may hold the same key; and a provider switch needs a re-ingest |
+| Same provider and key for the app and the factory | One signup, one key to fill in | The factory sends system and user text as one prompt, and a switch of embed provider needs a re-ingest |
 
 ## 15. Future tickets
 

@@ -81,7 +81,7 @@ The loops use the same checks on purpose (see D12): the inner loop catches mista
 
 Command: `npm run factory -- 12` (12 is the issue number).
 
-1. **Load settings.** `FACTORY_MODEL_KEY` is required; `FACTORY_MODEL_URL` and `FACTORY_MODEL` have defaults. They come from environment variables, usually the gitignored `.env` file.
+1. **Load settings.** The factory reads the same settings as the app: `LLM_PROVIDER`, optional `LLM_MODEL`, and the chosen provider's standard key (`GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`), which is required. They come from environment variables, usually the gitignored `.env` file.
 2. **Read the issue** with `gh issue view <number> --json number,title,body,authorAssociation`. The command is started with an argument list, so the issue text can never be interpreted as shell syntax.
 3. **Check the ticket** with Zod (a library that checks data has the expected shape). The author must be the owner, a member or a collaborator. All seven form sections must exist; summary, usage example, acceptance criteria and acceptance test must be non-empty; the criteria need lines starting with Given, When and Then; the test needs an `it(...)` or `test(...)` block. Problems are listed together so the writer can fix them in one go.
 4. **Create a git worktree** at `.factory/worktrees/issue-12` on a new branch `factory/issue-12`. A worktree is a second working folder of the same repository, so the student's own files are never touched. The existing `node_modules` folder is linked into it instead of reinstalled.
@@ -102,7 +102,7 @@ Everything in steps 2 to 10 is recorded in `.factory/runs/issue-12/events.jsonl`
 | `run.ts` | The whole flow in section 4 (`runFactory`), the result summary, and the command-line entry point. Starts tracing. |
 | `ticket.ts` | Reading an issue through `gh`, splitting the Issue Form into sections, the Zod ticket schema, the trusted-author rule. |
 | `context.ts` | Choosing which repository files the model sees, within the token budget. |
-| `llm.ts` | The only code that talks to the model: settings (`FACTORY_MODEL_URL`, `FACTORY_MODEL`, `FACTORY_MODEL_KEY`) and one call to an OpenAI-compatible chat endpoint, with friendly errors. |
+| `llm.ts` | The only code that talks to the model: the shared settings (`LLM_PROVIDER`, `LLM_MODEL`, the standard keys) and one call through the provider code in `src/providers/`, with that code's friendly errors. |
 | `agent.ts` | The built-in agent: building the request, parsing SEARCH/REPLACE blocks, applying them all-or-nothing. |
 | `guard.ts` | The path allowlist (`refusePath`) and the final-diff check (`checkDiff`, `guardWorktree`). |
 | `gates.ts` | The gate runner, the scrubbed environment, and the repository's own gates. `npm run verify` runs this file. |
@@ -142,7 +142,7 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 > **Note:** the heading used to read "Ollama powers the app". That became false on 2026-12-14, when Gemini became the app's default provider (Ollama is optional). The decision text below is current; the "Why two models" and "Alternatives" lines are the original rationale and are kept as history. `open-factory.md` (OF5) sets `gemini-3.5-flash-lite` as the factory's model too, kept equal to `GEMINI_CHAT_MODEL` in `src/providers/gemini.ts`.
 
-- **Decision:** the factory calls Gemini (Google's hosted model) through its OpenAI-compatible web address, with a free API key from Google AI Studio. The bakery app also uses Gemini by default (Ollama, a program that runs models on your own computer, is optional) and the factory uses the same model name as the app. The default factory model is `gemini-3.5-flash-lite` **(verify)**. The settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`, so any OpenAI-compatible service can replace it.
+- **Decision (updated 2026-12-15):** the factory has no model settings of its own. It reads the app's `LLM_PROVIDER`, `LLM_MODEL` and the provider's standard key, and calls the same provider code in `src/providers/` (Gemini by default, with a free key; OpenAI and Claude need prepaid credits; Ollama is usually too weak for editing code). The system and user messages are joined into one prompt. The earlier decision was Gemini's OpenAI-compatible address with `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; those names were removed so a student fills in one key once.
 - **Why two models (original rationale, superseded):** writing correct code across several files needs a large model that a laptop cannot run. Answering a bakery question from three short passages works with a small local model, which is offline, private and needs no sign-up.
 - **What we gave up (tradeoff):** the factory needs the internet and a key, and free-tier limits apply and change **(verify)**. On the free tier, Google may use prompts to improve its products, so never put private data in a ticket.
 - **Alternatives considered:** Gemini for both (the app would need a key and internet, share the quota, and send customer questions to Google; **this was later chosen** for the app); Ollama for both (the factory would be unreliable); a paid model (cost and card sign-up for students).
@@ -186,7 +186,7 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D10. Gates run with a scrubbed environment
 
-- **Decision:** every gate starts with only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. `FACTORY_MODEL_KEY`, `GITHUB_TOKEN` and everything else are removed.
+- **Decision:** every gate starts with only a short allowed list of variables (such as `PATH` and the temporary folder) plus `CI=true`. every API key (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), `GITHUB_TOKEN` and everything else are removed.
 - **Why:** the gates run code the model wrote. That code must not be able to read the model key from its environment. A test proves a secret-looking variable is invisible to a gate process, and includes a control run showing the same probe sees it without scrubbing. `CI=true` also stops snapshot tests from rewriting themselves.
 - **What we gave up (tradeoff):** a gate that truly needs another variable fails until it is added to the allowlist. A scrubbed environment hides the key but is not a sandbox: code can still read files or use the network (see D1).
 - **Alternatives considered:** passing the full environment (leaks the key); running in Docker (stronger, but heavy for students; planned).

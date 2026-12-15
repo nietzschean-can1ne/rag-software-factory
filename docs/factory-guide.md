@@ -67,27 +67,19 @@ You do this once. Tick each box as you go. Nothing in this section runs the fact
   | Windows PowerShell | `Copy-Item .env.example .env` |
   | Windows Command Prompt | `copy .env.example .env` |
 
-- [ ] **Put your key in `.env`.** Open `.env` in any text editor and find the factory section at the bottom:
+- [ ] **Put your key in `.env`.** The factory uses the same settings as the app (it has none of its own). Open `.env` in any text editor, leave `LLM_PROVIDER=gemini`, and paste your free Gemini key after `GEMINI_API_KEY=` with no spaces and no quotation marks. `.env` is listed in `.gitignore`, so it is never committed.
 
-  ```text
-  FACTORY_MODEL_KEY=
-  FACTORY_MODEL_URL=https://generativelanguage.googleapis.com/v1beta/openai
-  FACTORY_MODEL=gemini-3.5-flash-lite
-  ```
-
-  Paste your key after `FACTORY_MODEL_KEY=` with no spaces and no quotation marks. `.env` is listed in `.gitignore`, so it is never committed.
-
-  | Setting | Required | Default in the code | Meaning |
+  | Setting | Required | Default | Meaning |
   | --- | --- | --- | --- |
-  | `FACTORY_MODEL_KEY` | **yes** | none | Your Gemini key. If it is empty, the factory stops with a message before doing anything. |
-  | `FACTORY_MODEL_URL` | no | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini's OpenAI-compatible address. A trailing `/` is removed. |
-  | `FACTORY_MODEL` | no | `gemini-3.5-flash-lite` | The model name. Google changes which models are free, so if you get an HTTP 404 (not found) pick a current free model in Google AI Studio and set it here. |
+  | `LLM_PROVIDER` | no | `gemini` | Which company's model edits the code: `gemini` (free key), `openai` or `anthropic` (Claude), both of which need prepaid API (application programming interface) credits, or `ollama` (offline, but small models rarely edit code well). |
+  | `GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | **yes**, the one for your provider | none | If it is empty, the factory stops with a message before doing anything. |
+  | `LLM_MODEL` | no | the provider's default (`gemini-3.5-flash-lite` for Gemini) | The model name. Google changes which models are free, so if you get a "not found" error pick a current free model in Google AI Studio and set it here. |
 
-  Leave the last two lines as they are unless something tells you to change them.
+  The factory never needs `EMBED_PROVIDER`: it makes no embeddings. (With `LLM_PROVIDER=anthropic` the settings loader still insists on it, because the app needs it; set it as in the README.)
 
 ### Confirm the setup without running the factory
 
-These commands are safe: they use no key and make no Gemini calls.
+These commands are safe: they use no key and make no model calls.
 
 ```bash
 npm run verify
@@ -99,7 +91,7 @@ gh issue list
 - `gh auth status` should say you are logged in.
 - `gh issue list` should print the repository's open issues (an empty list is fine). If it prints an error, the factory could not read tickets either. Run it from inside the repository folder: `gh` finds the repository from the folder's git settings.
 
-Do **not** run `npm run factory` just to test your setup. It reads a real issue, creates a branch and calls Gemini, which spends part of your free quota.
+Do **not** run `npm run factory` just to test your setup. It reads a real issue, creates a branch and calls your provider, which spends part of your free quota (or prepaid credits).
 
 ## 2. Writing a ticket
 
@@ -233,13 +225,13 @@ Replace `12` with your issue number. The two dashes `--` are required: they tell
 
 ### What happens, in order
 
-1. Reads your key. (Stops at once if `FACTORY_MODEL_KEY` is empty.)
+1. Reads your key. (Stops at once if the key for your `LLM_PROVIDER` is empty.)
 2. Reads the issue with `gh issue view`.
 3. Checks the ticket. A bad ticket stops here, before any branch is made.
 4. Makes the worktree `.factory/worktrees/issue-12` on a new branch `factory/issue-12`.
 5. Saves your acceptance test as `test/acceptance/issue-12.test.ts` there, formats it and commits it ("Lock acceptance test for issue #12").
 6. Picks repository files for the model: `AGENTS.md`, your files hint, then source and test files that share words with your ticket (about 24,000 tokens of text at most; a token is a small piece of a word).
-7. Makes **one** call to Gemini and reads its answer as edits.
+7. Makes **one** call to your provider (Gemini by default) and reads its answer as edits.
 8. Applies the edits, all or nothing.
 9. Runs the gates in order and stops at the first failure: `guard` (did the model only change allowed files?), then `typecheck`, `lint`, `test`, `build`.
 10. Prints a summary.
@@ -334,7 +326,7 @@ That is `.factory/runs/issue-<issue number>/events.jsonl`, inside the repository
 | `worktree.created` | `branch` | The branch `factory/issue-N` and its worktree exist. |
 | `context.picked` | `files` | Which repository files were shown to the model (comma-separated). |
 | `context.skipped` | `path`, `reason` | A file was not shown to the model, for example a path in the **Files hint** that git does not track. |
-| `model.called` | `promptTokens`, `completionTokens`, `latencyMs`, `messages` | One Gemini call finished. |
+| `model.called` | `promptTokens`, `completionTokens`, `latencyMs`, `messages` | One model call finished. |
 | `edit.refused` | `path`, `reason` | One edit was refused. |
 | `edits.applied` | `files` | The edits were written. |
 | `gate.passed` | `gate`, `exitCode`, `durationMs` | A gate passed. |
@@ -366,7 +358,7 @@ Spans print when they finish, so children appear before their parent. The names 
 | `factory.run` | The whole run. Attributes: `session.id` (`issue-12`) and `factory.issue`. |
 | `factory.ticket.parse` | Reading and checking the ticket. |
 | `factory.attempt` | The single attempt (`factory.attempt` = 1). |
-| `chat <model>` | The Gemini call, with `gen_ai.request.model` and the token counts. |
+| `chat <model>` | The model call, with `gen_ai.request.model` and the token counts. |
 | `factory.edits.apply` | Reading and applying the edits; refused edits appear as `edit.refused` events on it. |
 | `factory.gate` | One per gate, with `gate.name`, `gate.exit_code` and, on failure, `gate.first_error`. |
 
@@ -512,20 +504,21 @@ Steps: open the worktree (section 4), run the failing command yourself (for exam
 
 ### Missing or invalid key
 
-- **Empty key:** `FACTORY_MODEL_KEY is not set. Get a free key at https://aistudio.google.com/apikey and put it in your .env file (see .env.example).` Create `.env`, put the key after `FACTORY_MODEL_KEY=` and save. The check happens first, so nothing was created.
-- **Wrong key:** `The model returned HTTP 401. Check FACTORY_MODEL_KEY.` (also for 403). Make a new key in Google AI Studio and paste it again, with no spaces or quotation marks.
-- **Unknown model:** `The model returned HTTP 404. Check FACTORY_MODEL (gemini-3.5-flash-lite).` The model name is wrong or no longer offered. Look up a current model in Google AI Studio and set `FACTORY_MODEL`.
-- **No connection:** `Could not reach the model at https://generativelanguage.googleapis.com/v1beta/openai: ...` Check your internet connection and `FACTORY_MODEL_URL`. A call that takes longer than 3 minutes is stopped.
+- **Empty key:** `GEMINI_API_KEY is not set. Get a free key at https://aistudio.google.com/apikey ...` (or `OPENAI_API_KEY is not set` / `ANTHROPIC_API_KEY is not set` with those providers). Create `.env`, put the key after the name and save. The check happens first, so nothing was created.
+- **Wrong key:** `Gemini did not accept the API key. Check GEMINI_API_KEY in .env ...` (the same wording for OpenAI and Claude). Make a new key and paste it again, with no spaces or quotation marks.
+- **No credits (OpenAI and Claude):** `Your OpenAI account has no credits left` or `Your Anthropic account has no credits left`. Add prepaid credits in the provider's billing page, or switch to Gemini.
+- **Unknown model:** the provider's own error, for example `Gemini returned an error: models/... is not found`. The model name is wrong or no longer offered. Pick a current one and set `LLM_MODEL`.
+- **No connection:** `Cannot reach Gemini. Check your internet connection ...`. A cloud call that takes longer than 3 minutes is stopped with the same message.
 
 ### Gemini free-tier limits (HTTP 429)
 
 The free tier allows only a few requests per minute and per day. When Gemini says "too many requests" you see:
 
 ```text
-The model returned HTTP 429. Rate limit reached: wait a minute and try again.
+Gemini says too many requests were sent. Wait a minute and try again.
 ```
 
-What the code does: **nothing more**. Milestone 1 makes one call and does not retry, so the run stops with this message and exit code `1`. What you do: wait a minute and run again (if the daily limit is used up, wait until the next day, or try another `FACTORY_MODEL`). Because the worktree was already created before the model call, **clean it up first** (next heading). Other HTTP codes print only the number, for example `The model returned HTTP 500.`
+What the code does: **nothing more**. Milestone 1 makes one call and does not retry, so the run stops with this message and exit code `1`. What you do: wait a minute and run again (if the daily limit is used up, wait until the next day, or try another `LLM_MODEL`). Because the worktree was already created before the model call, **clean it up first** (next heading). Other provider errors print the provider's own message, for example `Gemini returned an error: ...`.
 
 ### `gh` not installed or not signed in
 

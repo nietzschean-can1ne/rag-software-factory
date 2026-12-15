@@ -1,11 +1,16 @@
+import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { definedAttributes, type LlmProvider, num } from "./types.ts";
+import { definedAttributes, type LlmProvider, num, REQUEST_TIMEOUT_MS } from "./types.ts";
 
 const EMBED_MODEL = "nomic-embed-text";
 const CHAT_MODEL = "llama3.2";
 
-/** Ollama: local models, no key, works offline. `host` is `OLLAMA_HOST`. */
-export function createOllama(host: string): LlmProvider {
+/** Ollama: local models, no key, works offline. Reads `OLLAMA_HOST`, `LLM_MODEL` and `LLM_EMBED_MODEL` from the settings. */
+export function createOllama(settings: Settings): LlmProvider {
+  const host = settings.ollamaHost;
+  const chatModel = settings.model ?? CHAT_MODEL;
+  const embedModel = settings.embedModel ?? EMBED_MODEL;
+
   async function post(
     path: string,
     body: { model: string } & Record<string, unknown>,
@@ -16,6 +21,7 @@ export function createOllama(host: string): LlmProvider {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new AppError(
@@ -39,14 +45,14 @@ export function createOllama(host: string): LlmProvider {
 
   return {
     name: "ollama",
-    embedModel: EMBED_MODEL,
-    chatModel: CHAT_MODEL,
+    chatModel,
+    embedModel,
     assertReady() {}, // Nothing to check up front: a missing server or model is reported when it is used.
 
     async embed(kind, texts) {
       // nomic-embed-text wants a prefix saying which side of the search the text is.
       const input = texts.map((t) => `search_${kind}: ${t}`);
-      const payload = await post("/api/embed", { model: EMBED_MODEL, input });
+      const payload = await post("/api/embed", { model: embedModel, input });
       const embeddings = payload.embeddings;
       if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
         throw new AppError("Ollama returned an unexpected embedding response.", 502);
@@ -56,7 +62,7 @@ export function createOllama(host: string): LlmProvider {
 
     async generate(prompt) {
       const payload = await post("/api/generate", {
-        model: CHAT_MODEL,
+        model: chatModel,
         prompt,
         stream: false,
         options: { temperature: 0 },

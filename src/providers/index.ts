@@ -1,6 +1,8 @@
 import type { Settings } from "../config.ts";
+import { createAnthropic } from "./anthropic.ts";
 import { createGemini } from "./gemini.ts";
 import { createOllama } from "./ollama.ts";
+import { createOpenAi } from "./openai.ts";
 import type { LlmProvider } from "./types.ts";
 
 /**
@@ -8,10 +10,15 @@ import type { LlmProvider } from "./types.ts";
  * To add a provider: write `src/providers/<name>.ts`, then add one line here.
  */
 export const PROVIDERS = {
-  gemini: (s: Settings) => createGemini(s.geminiApiKey, s.geminiBaseUrl),
-  ollama: (s: Settings) => createOllama(s.ollamaHost),
+  gemini: createGemini,
+  openai: createOpenAi,
+  anthropic: createAnthropic,
+  ollama: createOllama,
 } satisfies Record<string, (settings: Settings) => LlmProvider>;
 
 export type ProviderName = keyof typeof PROVIDERS;
 
 export const PROVIDER_NAMES = Object.keys(PROVIDERS) as ProviderName[];
+
+/** The providers that can also turn text into vectors (Claude cannot). Keep in step with the files above. */
+export const EMBED_PROVIDER_NAMES: ProviderName[] = ["gemini", "openai", "ollama"];

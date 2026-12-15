@@ -33,9 +33,10 @@ function setup(issueNumber: number, body = GOOD_BODY) {
     "package.json": "{}\n",
   });
   const settings = loadFactorySettings({
-    FACTORY_MODEL_URL: `${model.url}/v1`,
-    FACTORY_MODEL: "fake-model",
-    FACTORY_MODEL_KEY: KEY,
+    LLM_PROVIDER: "openai",
+    OPENAI_BASE_URL: `${model.url}/v1`,
+    LLM_MODEL: "fake-model",
+    OPENAI_API_KEY: KEY,
   });
   const deps = {
     repoRoot,
@@ -47,12 +48,12 @@ function setup(issueNumber: number, body = GOOD_BODY) {
       body,
     }),
     fix: async () => {},
-    env: { ...process.env, FACTORY_MODEL_KEY: KEY },
+    env: { ...process.env, OPENAI_API_KEY: KEY },
     // Tiny stand-in gates: the acceptance test is locked in place, and no secret is visible.
     gates: (cwd: string, env: NodeJS.ProcessEnv) => [
       commandGate(
         "check",
-        `node -e "const fs=require('fs');process.exit(fs.existsSync('test/acceptance/issue-${issueNumber}.test.ts')&&process.env.FACTORY_MODEL_KEY===undefined?0:1)"`,
+        `node -e "const fs=require('fs');process.exit(fs.existsSync('test/acceptance/issue-${issueNumber}.test.ts')&&process.env.OPENAI_API_KEY===undefined?0:1)"`,
         { cwd, env },
       ),
     ],
@@ -183,11 +184,29 @@ describe("runFactory (one-shot, fake model, throwaway repo)", () => {
   });
 
   it("refuses to start without a model key", () => {
-    expect(() => loadFactorySettings({})).toThrow(/FACTORY_MODEL_KEY/);
+    expect(() => loadFactorySettings({})).toThrow(/GEMINI_API_KEY is not set/);
+  });
+
+  it("reads the shared settings: provider, model and the provider's standard key", () => {
+    const settings = loadFactorySettings({
+      LLM_PROVIDER: "anthropic",
+      ANTHROPIC_API_KEY: "k",
+      EMBED_PROVIDER: "ollama",
+      LLM_MODEL: "claude-test",
+    });
+    expect(settings.app.provider).toBe("anthropic");
+    expect(settings.model).toBe("claude-test");
+    expect(() => loadFactorySettings({ LLM_PROVIDER: "openai" })).toThrow(
+      /OPENAI_API_KEY is not set/,
+    );
+    // The old factory-only names are gone: they no longer provide a key.
+    expect(() => loadFactorySettings({ FACTORY_MODEL_KEY: "k" })).toThrow(
+      /GEMINI_API_KEY is not set/,
+    );
   });
 
   it("scrubbedEnv drops everything not on the allowlist", () => {
-    const env = scrubbedEnv({ PATH: "/bin", FACTORY_MODEL_KEY: "x", GITHUB_TOKEN: "y" });
+    const env = scrubbedEnv({ PATH: "/bin", OPENAI_API_KEY: "x", GITHUB_TOKEN: "y" });
     expect(env).toEqual({ CI: "true", PATH: "/bin" });
   });
 });

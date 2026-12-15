@@ -27,11 +27,11 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
 | File                | Job                                                                                   |
 | ------------------- | ------------------------------------------------------------------------------------- |
-| `src/config.ts`     | Constants (chunk size, top 3) and `loadSettings()` from environment variables (`LLM_PROVIDER` picks the provider) |
+| `src/config.ts`     | Constants (chunk size, top 3) and `loadSettings()` from environment variables (`LLM_PROVIDER` picks the answer provider, `EMBED_PROVIDER` the one that makes vectors; they are normally the same) |
 | `src/chunk.ts`      | `chunkText`: 500-character windows, 100 overlap, CRLF normalized                      |
 | `src/similarity.ts` | `cosineSimilarity` (reference/tests) and `distanceToScore`                            |
-| `src/llm.ts`        | The only module the app calls for embeddings and answers (`embed`, `generate`); names no provider, picks one from settings, adds the trace spans |
-| `src/providers/`    | One small file per LLM (large language model) provider: `gemini.ts`, `ollama.ts` (each holds its models, its HTTP calls and its provider-specific error advice); `types.ts` is the shared interface; `index.ts` is the one map where providers are chosen |
+| `src/llm.ts`        | The only module the app calls for embeddings and answers (`embed`, `generate`); names no provider, picks the embed provider and the answer provider separately from settings, adds the trace spans (both providers recorded) |
+| `src/providers/`    | One small file per LLM (large language model) provider: `gemini.ts`, `openai.ts`, `anthropic.ts` (answers only: Claude has no embeddings), `ollama.ts` (each holds its models, its HTTP calls and its provider-specific error advice); `types.ts` is the shared interface; `index.ts` is the one map where providers are chosen |
 | `src/errors.ts`     | `AppError`: a message safe to show the user, with an HTTP status |
 | `src/store.ts`      | The only code that talks to LanceDB: `writeChunks`, `searchChunks`                    |
 | `src/types.ts`      | Shared types: `Chunk`, `ScoredChunk`, `SourceRef`, `Answer`                             |
@@ -43,7 +43,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
 | `src/telemetry.ts`  | OpenTelemetry stage 1: `initTelemetry`, `withSpan`, `setContent`                      |
-| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts`, `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
+| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts` (shared provider settings), `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `browser/`          | Playwright browser test (`app.spec.ts`); CI posts its screenshots on each pull request |
@@ -62,6 +62,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 - The fast Vitest suite (`npm run test:unit`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, `fakeOllama.ts` or `fakeModel.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
 - The `screenshots` branch only hosts pull request pictures; never merge it into `main`.
 - Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
+- Each provider uses its company's standard key name (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`); the factory reads the same settings. Any new key must also be added to the hidden-key test in `test/factory-gates.test.ts`.
 - Settings come only from environment variables (`.env.example` lists them). Never commit `.env` or any secret.
 - Spans never contain vectors, keys, headers or environment variables. Question, prompt and answer text may be recorded only through `setContent` (gated by `TRACE_CONTENT`).
 - Keep dependencies minimal. Adding a runtime dependency needs a stated reason in the pull request.
