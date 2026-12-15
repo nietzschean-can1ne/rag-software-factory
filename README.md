@@ -318,7 +318,7 @@ src/
   start.ts           npm start: ingest if needed, serve, open browser
   telemetry.ts       tracing
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
-test/                tests; test/helpers/fakeOllama.ts and fakeGemini.ts are pretend Ollama and Gemini, fakeModel.ts a pretend Gemini
+test/                tests; test/helpers/fakeGemini.ts (the default provider) and fakeOllama.ts are pretend Gemini and Ollama servers, fakeModel.ts a pretend model for the factory
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
@@ -375,7 +375,7 @@ Version zero uses **flat search**: it compares the question with *every* chunk e
 
 The industry standard (an open specification and libraries) for traces. Learning it teaches skills that transfer to any monitoring product, and the same spans can later be sent to Langfuse, Grafana and others without changing the app. We use only three small packages (`api`, `sdk-trace`, `context-async-hooks`) and write spans by hand. **Passed over:** the all-in-one Node SDK (about 25 packages), automatic instrumentation (magic that hides what is happening), and a vendor-only library (lock-in).
 
-### Vitest and the fake Ollama server
+### Vitest and the fake model servers
 
 **Vitest** is a fast test runner for TypeScript. Tests must never depend on a real AI model, which is slow and gives slightly different answers on different machines. So [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) is a tiny web server that pretends to be Ollama: it turns words into numbers by hashing them (similar wording gives similar vectors), returns a canned answer, and **records every request** so tests can check exactly what the app sent (the prefixes, the model names, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
 
@@ -417,6 +417,8 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 > **Using it?** The step-by-step student guide is [`docs/factory-guide.md`](docs/factory-guide.md): setup checklist, a worked example ticket, how to read the result, how to open a pull request yourself, and troubleshooting. This section explains the ideas.
 
 > **What to build next?** [`docs/backlog.md`](docs/backlog.md) lists every planned feature with its size, files, whether it needs a new dependency, and whether the factory can build it, plus a suggested order.
+
+> **Which factory is current?** The factory that runs today is **milestone 1** (`npm run factory`, the TypeScript in `factory/*.ts`). It is being rebuilt on the Open Factory Spec (a shared, portable format for describing software factories as YAML and Markdown files); the design is [`docs/design/open-factory.md`](docs/design/open-factory.md). So far only the definition files (`factory/factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`) and their schema check (`factory-runtime/`) exist; nothing runs them yet. Both use the same Gemini model as the app.
 
 > **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
@@ -463,7 +465,7 @@ The bakery app uses **Gemini** by default: one free key, no model download, and 
 | Limits | Free-tier rate limits (a limited number of requests per minute and per day); a busy class can hit them | None, but speed depends on your computer |
 | Privacy of free-tier data | Google may use free-tier data to improve its products (see [Google's terms](https://ai.google.dev/gemini-api/terms)) | Not applicable |
 
-Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service for a different job: writing code needs a far stronger model, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-2.5-flash`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service and the same model as the app (`GEMINI_CHAT_MODEL` in `src/config.ts`) for a different job, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-3.5-flash-lite`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
 
 ### Settings and the Gemini key
 

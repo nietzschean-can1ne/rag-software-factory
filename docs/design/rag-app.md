@@ -79,7 +79,7 @@ Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks bina
 
 ## Tests
 
-Offline, with `test/helpers/fakeOllama.ts`: it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
+Offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
 
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
 - Store: LanceDB scores match the reference cosine similarity; overwrite replaces data.

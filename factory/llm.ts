@@ -11,7 +11,7 @@ export interface FactorySettings {
 
 /** Gemini's OpenAI-compatible endpoint. The default model is a free-tier one: verify it at run time. */
 export const DEFAULT_MODEL_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 export function loadFactorySettings(env: NodeJS.ProcessEnv = process.env): FactorySettings {
   const apiKey = env.FACTORY_MODEL_KEY?.trim();

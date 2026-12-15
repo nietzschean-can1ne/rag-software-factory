@@ -1,5 +1,8 @@
 # The software factory: a student guide (milestone 1)
 
+> **Which factory is current?** This guide covers the milestone 1 factory, the one that runs today with `npm run factory`. It is being rebuilt on the Open Factory Spec (a portable YAML-and-Markdown format for software factories); see [`design/open-factory.md`](design/open-factory.md). Until that runtime exists, follow this guide. The default model is the same Gemini model the app uses (`GEMINI_CHAT_MODEL` in `src/config.ts`).
+
+
 This guide shows you how to use the factory from start to finish: set it up, write a ticket, run it, read the result, turn the result into a pull request, and fix the most common problems.
 
 The factory is a program in the `factory/` folder. You give it a **ticket** (a GitHub issue filled in with a fixed form). It asks an AI model to write the code, then runs the repository's checks on the result. It never touches your own files: all its work happens in a separate folder (a *worktree*, explained in section 4). Why it is built this way is explained in [`design/factory.md`](design/factory.md); this guide is only about *using* it.
@@ -69,7 +72,7 @@ You do this once. Tick each box as you go. Nothing in this section runs the fact
   ```text
   FACTORY_MODEL_KEY=
   FACTORY_MODEL_URL=https://generativelanguage.googleapis.com/v1beta/openai
-  FACTORY_MODEL=gemini-2.5-flash
+  FACTORY_MODEL=gemini-3.5-flash-lite
   ```
 
   Paste your key after `FACTORY_MODEL_KEY=` with no spaces and no quotation marks. `.env` is listed in `.gitignore`, so it is never committed.
@@ -78,7 +81,7 @@ You do this once. Tick each box as you go. Nothing in this section runs the fact
   | --- | --- | --- | --- |
   | `FACTORY_MODEL_KEY` | **yes** | none | Your Gemini key. If it is empty, the factory stops with a message before doing anything. |
   | `FACTORY_MODEL_URL` | no | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini's OpenAI-compatible address. A trailing `/` is removed. |
-  | `FACTORY_MODEL` | no | `gemini-2.5-flash` | The model name. Google changes which models are free, so if you get an HTTP 404 (not found) pick a current free model in Google AI Studio and set it here. |
+  | `FACTORY_MODEL` | no | `gemini-3.5-flash-lite` | The model name. Google changes which models are free, so if you get an HTTP 404 (not found) pick a current free model in Google AI Studio and set it here. |
 
   Leave the last two lines as they are unless something tells you to change them.
 
@@ -341,7 +344,7 @@ That is `.factory/runs/issue-<issue number>/events.jsonl`, inside the repository
 Example lines (shape only):
 
 ```json
-{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-2.5-flash"}
+{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-3.5-flash-lite"}
 {"time":"2026-12-12T18:44:09.481Z","type":"model.called","promptTokens":5210,"completionTokens":344,"latencyMs":6102,"messages":2}
 {"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
 ```
@@ -511,7 +514,7 @@ Steps: open the worktree (section 4), run the failing command yourself (for exam
 
 - **Empty key:** `FACTORY_MODEL_KEY is not set. Get a free key at https://aistudio.google.com/apikey and put it in your .env file (see .env.example).` Create `.env`, put the key after `FACTORY_MODEL_KEY=` and save. The check happens first, so nothing was created.
 - **Wrong key:** `The model returned HTTP 401. Check FACTORY_MODEL_KEY.` (also for 403). Make a new key in Google AI Studio and paste it again, with no spaces or quotation marks.
-- **Unknown model:** `The model returned HTTP 404. Check FACTORY_MODEL (gemini-2.5-flash).` The model name is wrong or no longer offered. Look up a current model in Google AI Studio and set `FACTORY_MODEL`.
+- **Unknown model:** `The model returned HTTP 404. Check FACTORY_MODEL (gemini-3.5-flash-lite).` The model name is wrong or no longer offered. Look up a current model in Google AI Studio and set `FACTORY_MODEL`.
 - **No connection:** `Could not reach the model at https://generativelanguage.googleapis.com/v1beta/openai: ...` Check your internet connection and `FACTORY_MODEL_URL`. A call that takes longer than 3 minutes is stopped.
 
 ### Gemini free-tier limits (HTTP 429)
