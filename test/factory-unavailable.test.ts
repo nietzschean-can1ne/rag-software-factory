@@ -107,19 +107,19 @@ describe("model unavailable: the blueprint", () => {
 
   it("reruns the stage once on the backup model and shows the model used", async () => {
     const { deps, calls } = setup((model) => {
-      if (model === "gemini-3.5-flash-lite") down(model);
+      if (model === "gemini-3.8-flash") down(model);
       return "not ready\nNEXT: handoff";
     });
     const result = await runBlueprint(5, deps);
     expect(calls.slice(0, 2)).toEqual([
-      { stage: "triage", model: "gemini-3.5-flash-lite" },
       { stage: "triage", model: "gemini-3.8-flash" },
+      { stage: "triage", model: "gemini-3.6-flash" },
     ]);
     expect(result.modelUnavailable).toBeUndefined();
-    expect(result.stages[0]?.model).toBe("gemini-3.8-flash");
+    expect(result.stages[0]?.model).toBe("gemini-3.6-flash");
     const events = readFileSync(result.eventsFile, "utf8");
     expect(events).toContain("model.fallback");
-    expect(issueComment(result)).toMatch(/\| triage \| gemini-3\.8-flash \|/);
+    expect(issueComment(result)).toMatch(/\| triage \| gemini-3\.6-flash \|/);
   });
 
   it("fails plainly and is not counted when the backup is unavailable too", async () => {
@@ -129,7 +129,7 @@ describe("model unavailable: the blueprint", () => {
     expect(result.status).toBe("stage-failed");
     expect(result.modelUnavailable).toBe(true);
     expect(result.message).toBe(
-      "Gemini was unavailable (503) for models gemini-3.5-flash-lite and gemini-3.8-flash; try again later.",
+      "Gemini was unavailable (503) for models gemini-3.8-flash and gemini-3.6-flash; try again later.",
     );
     expect(issueComment(result)).toContain("model service was unavailable");
     writeReports(result);
