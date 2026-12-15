@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { definedAttributes, type LlmProvider, num } from "./types.ts";
+import { CLOUD_TIMEOUT_MS, definedAttributes, type LlmProvider, num } from "./types.ts";
 
 // Model names from https://ai.google.dev/gemini-api/docs/models and .../embeddings (checked 2026-12-14).
 const EMBED_MODEL = "gemini-embedding-001";
@@ -43,10 +43,11 @@ export function createGemini(settings: Settings): LlmProvider {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": apiKey as string },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS),
       });
     } catch {
       throw new AppError(
-        "Cannot reach Gemini. Check your internet connection (or set LLM_PROVIDER=ollama to work offline).",
+        "Cannot reach Gemini. Check your internet connection; a call also stops after 3 minutes (or set LLM_PROVIDER=ollama to work offline).",
         503,
       );
     }

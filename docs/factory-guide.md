@@ -508,7 +508,7 @@ Steps: open the worktree (section 4), run the failing command yourself (for exam
 - **Wrong key:** `Gemini did not accept the API key. Check GEMINI_API_KEY in .env ...` (the same wording for OpenAI and Claude). Make a new key and paste it again, with no spaces or quotation marks.
 - **No credits (OpenAI and Claude):** `Your OpenAI account has no credits left` or `Your Anthropic account has no credits left`. Add prepaid credits in the provider's billing page, or switch to Gemini.
 - **Unknown model:** the provider's own error, for example `Gemini returned an error: models/... is not found`. The model name is wrong or no longer offered. Pick a current one and set `LLM_MODEL`.
-- **No connection:** `Cannot reach Gemini. Check your internet connection ...`.
+- **No connection:** `Cannot reach Gemini. Check your internet connection ...`. A cloud call that takes longer than 3 minutes is stopped with the same message.
 
 ### Gemini free-tier limits (HTTP 429)
 

@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { definedAttributes, type LlmProvider, num } from "./types.ts";
+import { CLOUD_TIMEOUT_MS, definedAttributes, type LlmProvider, num } from "./types.ts";
 
 // Model and request shape from https://platform.claude.com/docs/en/api/messages (checked 2026-12-15).
 const CHAT_MODEL = "claude-haiku-5-5";
@@ -54,10 +54,11 @@ export function createAnthropic(settings: Settings): LlmProvider {
             max_tokens: MAX_TOKENS,
             messages: [{ role: "user", content: prompt }],
           }),
+          signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS),
         });
       } catch {
         throw new AppError(
-          "Cannot reach Anthropic. Check your internet connection (or set LLM_PROVIDER=ollama to work offline).",
+          "Cannot reach Anthropic. Check your internet connection; a call also stops after 3 minutes (or set LLM_PROVIDER=ollama to work offline).",
           503,
         );
       }

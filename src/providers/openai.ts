@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { definedAttributes, type LlmProvider, num } from "./types.ts";
+import { CLOUD_TIMEOUT_MS, definedAttributes, type LlmProvider, num } from "./types.ts";
 
 // Models from https://developers.openai.com/api/docs/models and .../guides/embeddings (checked 2026-12-15).
 const EMBED_MODEL = "text-embedding-3-small";
@@ -39,10 +39,11 @@ export function createOpenAi(settings: Settings): LlmProvider {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS),
       });
     } catch {
       throw new AppError(
-        "Cannot reach OpenAI. Check your internet connection (or set LLM_PROVIDER=ollama to work offline).",
+        "Cannot reach OpenAI. Check your internet connection; a call also stops after 3 minutes (or set LLM_PROVIDER=ollama to work offline).",
         503,
       );
     }
