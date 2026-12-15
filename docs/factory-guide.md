@@ -330,6 +330,7 @@ That is `.factory/runs/issue-<issue number>/events.jsonl`, inside the repository
 | `ticket.accepted` | `title` | The ticket is complete. |
 | `worktree.created` | `branch` | The branch `factory/issue-N` and its worktree exist. |
 | `context.picked` | `files` | Which repository files were shown to the model (comma-separated). |
+| `context.skipped` | `path`, `reason` | A file was not shown to the model, for example a path in the **Files hint** that git does not track. |
 | `model.called` | `promptTokens`, `completionTokens`, `latencyMs`, `messages` | One Gemini call finished. |
 | `edit.refused` | `path`, `reason` | One edit was refused. |
 | `edits.applied` | `files` | The edits were written. |
@@ -547,6 +548,6 @@ These are not mistakes on your side:
 - **No pull request, no label watching.** You open the pull request. Adding a `factory` label does nothing yet.
 - **The Dependencies checkbox changes nothing.** The model is told not to add dependencies and may not edit `package.json` either way, so a ticket that needs a new package must be done by a person.
 - **Every run needs a clean slate.** Remove the old worktree and branch before running the same issue again.
-- **The model sees only some files**: `AGENTS.md`, your files hint and the best-matching files within a size limit. Name the important files in **Files hint**.
+- **The model sees only some files**: `AGENTS.md`, your files hint and the best-matching files within a size limit. Name the important files in **Files hint**. Only files that git tracks can be shown, so a brand-new file that is not yet added to git is skipped (the events file records a `context.skipped` entry).
 
 For the design behind all this (why one attempt, why the guard, why Gemini) read [`design/factory.md`](design/factory.md).

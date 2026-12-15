@@ -16,7 +16,7 @@ describe("runGates", () => {
   it("passes, and stops at the first failure with a trimmed error", async () => {
     const env = scrubbedEnv();
     const noisy =
-      "node -e \"for (let i = 0; i < 200; i++) console.error('line ' + i); process.exit(3)\"";
+      "node -e \"for (let i = 0; i < 200; i++) console.error('line ' + i); process.exitCode = 3\"";
     const results = await runGates([
       commandGate("ok", 'node -e "process.exit(0)"', { cwd, env }),
       commandGate("bad", noisy, { cwd, env }),

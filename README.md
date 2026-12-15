@@ -320,6 +320,7 @@ src/
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
 test/                tests; test/helpers/fakeOllama.ts and fakeGemini.ts are pretend Ollama and Gemini, fakeModel.ts a pretend Gemini
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
+docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
 .github/             CI workflow (ci.yml) and the factory ticket form
 AGENTS.md            quick map and rules for AI coding agents
@@ -415,6 +416,8 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 > **Using it?** The step-by-step student guide is [`docs/factory-guide.md`](docs/factory-guide.md): setup checklist, a worked example ticket, how to read the result, how to open a pull request yourself, and troubleshooting. This section explains the ideas.
 
+> **What to build next?** [`docs/backlog.md`](docs/backlog.md) lists every planned feature with its size, files, whether it needs a new dependency, and whether the factory can build it, plus a suggested order.
+
 > **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
 A **software factory** turns a written request into a code change with no human typing the code. You write a ticket such as *"customers want a minimum similarity score so weak matches are ignored"*, and the factory builds it and checks its own work.
@@ -436,7 +439,7 @@ Run it with `npm run factory -- 12` (12 is the issue number).
 2. **Check the ticket** with Zod (a small library that checks data has the right shape). An incomplete ticket stops the run with a clear message.
 3. **Make a git worktree** at `.factory/worktrees/issue-12`: a second working folder on its own branch (`factory/issue-12`), so your own files are never touched. The folder `.factory/` is ignored by git.
 4. **Lock the acceptance test**: the test from the ticket is saved as `test/acceptance/issue-12.test.ts` and committed. From then on nothing is allowed to change it.
-5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters).
+5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters). Only files that git tracks are ever considered, so a stray secrets file, local notes or anything git ignores is never sent to the model; a file named in the ticket that git does not track is skipped and logged.
 6. **Ask the model once** for edits (see "The built-in agent" below).
 7. **Apply the edits**, but only if every edit is allowed and matches. If any edit is refused, nothing is written.
 8. **Run the gates once**, cheapest first, with a scrubbed environment: `biome check --write` (a fix step that tidies formatting, not a gate), then the **guard**, then `typecheck`, `lint`, `test` and `build`. The run stops at the first failing gate.

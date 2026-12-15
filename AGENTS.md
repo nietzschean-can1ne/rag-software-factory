@@ -43,6 +43,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 | `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phase 1: definitions only, nothing runs them yet; the milestone 1 TypeScript beside them still works |
 | `factory-runtime/`  | `spec.ts` reads and checks a Factory tree against the spec's schemas (`spec-schemas/0.2.0/`, copied unchanged; never edit) |
+| `docs/backlog.md` | Every planned future feature in a suggested order, with size, files, dependencies and factory fit; the owner picks tickets from it |
 | `docs/factory-guide.md` | Student guide to using the factory: setup, writing a ticket, running, reading the result, troubleshooting |
 
 ## Rules
