@@ -23,33 +23,104 @@ This is the way to use the factory. You write an ordinary GitHub issue, add one 
 3. **Watch the run.** Open the repository's **Actions** tab and click the **Factory** run for your issue. Each step is listed: install, run the factory, push, comment.
 4. **Read the result on the issue.** The factory comments on your issue with one of three outcomes:
    - **Built:** a link to a **draft pull request** (a proposed change that is not ready to merge yet) whose description starts with `Closes #N` and explains what changed and how the test proves it. Its automatic checks (the CI workflow) start on the branch `factory/issue-N`. Read the changes, then mark it ready and merge it yourself if you agree.
-   - **Needs more detail:** the factory's triage step (a first read of the ticket) lists exactly what is missing. Edit the issue, then remove and add the `factory` label again to run it again. Nothing was built and no pull request was opened.
+   - **Needs more detail:** the factory's triage step (a first read of the ticket) lists exactly what is missing. Edit the issue and the factory runs again by itself (see below). Nothing was built and no pull request was opened.
    - **Checks failed:** the comment names the check and what went wrong. No pull request is opened. The run's event log, attached to the run on the Actions page (artifact `factory-issue-N`), has the details.
 
-### Status labels and running again
+## Status labels
 
-After every run the issue has exactly one status label (the others are removed):
+A label is a coloured tag on an issue. The factory uses four. You add `factory` yourself; the workflow sets one of the three `factory: ...` labels after every run and removes the other two, so an issue never carries two of them.
 
-| Label | Meaning | What to do |
-| ----- | ------- | ---------- |
-| `factory: done` | A draft pull request was opened | Review it |
-| `factory: needs info` | Triage handed the ticket back, or the checks still failed after the second try (a ticket or model problem) | Edit the issue, or comment `/factory` |
-| `factory: failed` | The factory stopped with an error (a factory or infrastructure bug) | Wait for a fix on `main`, or comment `/factory` |
+| Label | Who sets it | What it means | What the owner does next |
+| ----- | ----------- | ------------- | ------------------------ |
+| `factory` | A person with write access (the owner, a member or a collaborator) | "Build this issue." Adding it starts a run. It stays on the issue, and the retry rules below look for it. | Add it once the ticket is written. |
+| `factory: done` | The workflow, when a draft pull request was opened | The factory built the feature and its own checks passed. | Read the draft pull request and its automatic checks, then merge it yourself if you agree. |
+| `factory: needs info` | The workflow, when the factory's first read (triage) handed the ticket back, the checks still failed after the second try (this includes a branch that changed files the factory may not touch), or the ticket was rejected (for example its author is not trusted) | A ticket or model problem: something is missing or unclear, or the model could not make the checks pass. | Read the issue comment, then **edit the issue** (the factory runs again by itself) or comment `/factory` to try again unchanged. |
+| `factory: failed` | The workflow, when the factory stopped with an error (a stage crashed, for example the agent program could not start or errored; the factory files could not be run; or the job died before it could report) | A factory or infrastructure problem, not a ticket problem. Often a bug that a later change to `main` fixes. | Nothing at first: every push to `main` retries the issue automatically (up to 3 times). After that, fix the cause and comment `/factory`. |
 
-The owner can create them once with `gh label create "factory: done" --color 0e8a16`, `gh label create "factory: needs info" --color fbca04` and `gh label create "factory: failed" --color d93f0b`; the workflow also creates any that are missing.
+The status comes from the runtime's result (`RunStatus` in `factory-runtime/run.ts`), which it writes to `.factory/runs/issue-N/result.json`; the mapping is `statusLabel()` in `factory-runtime/report.ts`. If the runtime wrote no result at all, or a built branch could not be pushed as a pull request, the label is `factory: failed`. The workflow creates the three status labels if they are missing.
 
-Ways to run again (a run for the same issue waits if one is already going):
+## When the factory runs, and how it retries
 
-- **Edit the issue** while it has `factory` and `factory: needs info`.
-- **Comment `/factory`** (nothing else in the comment) on the issue. Only the owner, members and collaborators count. The factory reacts with 👀 so you know it saw it.
-- **Run workflow:** Actions tab, *Factory*, *Run workflow*, type the issue number (leave *auto_attempt* at 0).
-- **Automatically when `main` changes:** every push to `main` starts the factory for open issues labelled `factory` and `factory: failed`, because the push may contain the fix. Each factory comment on an issue ends with a hidden marker (`factory-run auto=N main=<commit>`) that records how many automatic tries there have been and which `main` commit the last run used. An issue is skipped when its last run already used the current commit. After 3 automatic tries the factory comments once that it is waiting for the owner. Any run you start yourself (label, edit, `/factory`, button) resets the count.
+| What happens | Who may do it | What starts | Limits |
+| ------------ | ------------- | ----------- | ------ |
+| The `factory` label is added to an issue | People with write access (GitHub allows nobody else to add labels) | A run | The runtime also refuses a ticket whose author is not the owner, a member or a collaborator |
+| The issue is edited while it has both `factory` and `factory: needs info` | The issue's author if trusted (owner, member or collaborator), or someone with triage access or more. Bots never count | A run | Resets the automatic count |
+| A push to `main` (a merged pull request) while the issue is open with `factory` and `factory: failed` | Nobody has to act: `factory-retry.yml` does it | A run, started by `workflow_dispatch` on `main` so it uses the newest code | At most **3** automatic tries per issue. Skipped when the last run already used this `main` commit. After the third, the factory comments once that it is waiting for the owner and stops |
+| A comment that is exactly `/factory` (surrounding spaces and blank lines are ignored) on an issue that has the `factory` label | The owner, members and collaborators. Not on pull requests | A run. The factory reacts to the comment with 👀 so you know it was picked up | Resets the automatic count |
+| The **Run workflow** button (Actions tab, *Factory*, *Run workflow*, type the issue number) | People with write access | A run | Leave *auto_attempt* at 0. Resets the count |
+| A model call inside a run fails with a rate limit (HTTP, Hypertext Transfer Protocol, status 429) or a network error | Automatic, inside the run | The same call again, after waiting 5 seconds, then 20 seconds | At most 2 extra tries per call (`retryTemporary` in `factory-runtime/harness.ts`). Other errors, such as a wrong key, are not retried |
 
-Inside a run, a model call that fails with a rate limit (HTTP 429) or a network error is tried again up to two more times, after waiting 5 and then 20 seconds.
+How the counting works. Every comment the factory writes ends with a hidden marker (an HTML comment that GitHub does not show): `<!-- factory-run auto=N main=<commit> -->`. `N` is the number of automatic tries since a person last started the factory, and `<commit>` is the `main` commit that run used. When `main` changes, `factory-retry.yml` reads the newest marker on each failed issue: the same commit means skip, `N` of 3 means stop and ask the owner, otherwise it starts try `N+1`. Only comments written by the `github-actions[bot]` account count, so a pasted marker is ignored. A run you start yourself (label, edit, `/factory` or the button) writes `auto=0`, which is the manual retry that resets the count.
+
+Runs for the same issue never overlap: they queue (`concurrency` group `factory-issue-N`, nothing is cancelled). Issue and comment text is only ever compared by `factory-runtime/trigger.ts`, never pasted into a shell command, so a hostile issue cannot run commands in the workflow.
 
 If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
 
-### Why the checks are started by hand on the factory's branch
+## The GitHub workflows and how they connect
+
+A workflow is a file in `.github/workflows/` that tells GitHub Actions when to run which jobs. There are three. A **job** is a group of steps on one machine; **permissions** are what the job's built-in token (`GITHUB_TOKEN`) may do; a **secret** is a value stored in the repository settings and given to a job only when it needs it.
+
+```mermaid
+flowchart TD
+  issue["Issue + label 'factory'"] --> factory["factory.yml<br/>gate job, then build job"]
+  edit["Issue edited (needs info)"] --> factory
+  comment["Comment /factory"] --> factory
+  button["Run workflow button"] --> factory
+  factory -->|"push factory/issue-N"| branch["Branch"]
+  branch --> pr["Draft pull request"]
+  factory -->|"gh workflow run ci.yml (workflow_dispatch)"| ci["ci.yml checks on the branch"]
+  ci --> pr
+  factory --> note["Issue comment + hidden marker"]
+  factory --> status["Status label: done / needs info / failed"]
+  main["Push to main"] --> retry["factory-retry.yml"]
+  retry -->|"failed issues, max 3 tries, workflow_dispatch"| factory
+  main --> cimain["ci.yml on main"]
+  status -.->|"factory: failed"| retry
+  status -.->|"factory: needs info"| edit
+```
+
+### `ci.yml` (name: CI): the checks
+
+- **Starts:** every pull request, every push to `main`, and `workflow_dispatch` (started by `factory.yml` on the factory's branch, because pull requests opened with the built-in token do not start `pull_request` workflows).
+- **Jobs:** `check` (install with `npm ci`, then typecheck, lint, unit tests and build, on Ubuntu, Windows and macOS); `browser` (the Playwright browser test and screenshots on the three systems); `screenshots-comment` (same-repository pull requests only: publishes the pictures to the `screenshots` branch and keeps one comment on the pull request up to date); `gitleaks` (scans the whole history for secrets).
+- **Permissions:** read-only (`contents: read`) for the workflow; only `screenshots-comment` gets `contents: write` and `pull-requests: write`.
+- **Secrets:** `GEMINI_API_KEY`, only in the browser test step, and only when the run was *not* started by hand (`workflow_dispatch`), so the model-written factory branch never sees the key. Without it the test uses the fake Gemini.
+- **Starts no other workflow.**
+
+### `factory.yml` (name: Factory): build an issue
+
+- **Starts:** the label added (`issues: labeled`), an issue edited (`issues: edited`), a comment created (`issue_comment: created`), and `workflow_dispatch` with an `issue` number (the button, and `factory-retry.yml`).
+- **Job `gate`:** decides whether the event should start a run, using `factory-runtime/trigger.ts`. It is skipped at once unless the event is the button or the issue already has the `factory` label (and, for comments, the text contains `/factory`), so strangers cannot use up runners. For a `/factory` comment it adds the 👀 reaction. Permissions: `contents: read`, `issues: write`. Its outputs (start or not, the issue number, the automatic try count) feed the next job.
+- **Job `build`:** runs only if the gate said yes, on a fresh GitHub-hosted Ubuntu machine (the sandbox), at most 60 minutes. Steps: check out and install, install the Gemini agent program, **Run the factory** (`node factory-runtime/run.ts N`), upload the event log as an artifact, **push the branch** `factory/issue-N` and open a **draft pull request** ("Closes #N") when the runtime says every check passed, **start `ci.yml`** on that branch, **comment on the issue** (with the pull request link and the hidden marker), and **set the status label**. The last three steps run even when the factory failed, so the issue always gets an answer.
+- **Permissions (build job):** `contents: write` (push the branch), `pull-requests: write`, `issues: write` (comment and labels) and `actions: write` (start CI). Nothing else. The workflow itself grants none.
+- **Secrets:** `GEMINI_API_KEY` (needed), `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` (optional, only if `factory/factory.yaml` points a worker at them), given to the "Run the factory" step only.
+- **Starts:** `ci.yml` on the factory's branch. Runs for one issue queue one after another.
+
+### `factory-retry.yml` (name: Factory retry): try again when `main` changes
+
+- **Starts:** every push to `main`.
+- **Job `retry`:** lists open issues that have both `factory` and `factory: failed`, asks `factory-runtime/retry.ts` for each one whether to run, skip or wait (see the table above), and for "run" starts `factory.yml` on `main` with `workflow_dispatch` (`gh workflow run factory.yml -f issue=N -f auto_attempt=K`). For "wait" it posts the "waiting for the owner" comment once.
+- **Permissions:** `contents: read`, `issues: write`, `actions: write` (to start `factory.yml`).
+- **Secrets:** none (it only uses the built-in token). Two quick pushes queue behind each other (`concurrency` group `factory-retry`).
+
+## Repository settings the factory needs
+
+The owner does these once (the label commands use `gh`, the GitHub command line, signed in):
+
+1. **Secret:** *Settings → Secrets and variables → Actions → New repository secret*, name `GEMINI_API_KEY`. Optional: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+2. **Pull requests from Actions:** *Settings → Actions → General → Workflow permissions*, tick **Allow GitHub Actions to create and approve pull requests**. Without it the factory cannot open its draft pull request.
+3. **Labels:**
+
+   ```
+   gh label create factory --description "Build this issue with the software factory" --color 5319e7
+   gh label create "factory: done" --description "The factory opened a draft pull request" --color 0e8a16
+   gh label create "factory: needs info" --description "The ticket needs more detail, or the checks failed" --color fbca04
+   gh label create "factory: failed" --description "The factory stopped with an error" --color d93f0b
+   ```
+
+   Only `factory` has to exist before the first run; the workflow creates the three status labels itself if they are missing.
+
+## Why the checks are started by hand on the factory's branch
 
 GitHub does not start other workflows for a pull request opened with the built-in `GITHUB_TOKEN` (a safety rule against endless loops). So the Factory workflow starts the CI workflow on the new branch itself (`gh workflow run ci.yml --ref factory/issue-N`; CI has a `workflow_dispatch` trigger for this). The results appear on the pull request, because they belong to the same commit. Because a model wrote that branch, two safeguards apply: before any pull request is opened the runtime checks every file the whole run changed (only `src/` and new files under `test/` are allowed, never workflow files or configs), and CI runs started this way never receive the Gemini key (the browser test uses the fake model).
 
