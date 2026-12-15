@@ -41,8 +41,14 @@ jobs:
   # Cheap and safe: it only reads the event file and compares text. It never runs issue text.
   gate:
     name: should this event start the factory?
-    # Comments are the noisy event: skip everything that cannot be a /factory command on an issue.
-    if: github.event_name != 'issue_comment' || (!github.event.issue.pull_request && contains(github.event.comment.body, '/factory'))
+    # Strangers can comment on or edit any issue, so ignore everything that cannot matter before
+    # spending a runner: only the Run workflow button, or an issue that already has the `factory`
+    # label (only people with write access can add it), and for comments one that says /factory.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.issue.pull_request &&
+       contains(github.event.issue.labels.*.name, 'factory') &&
+       (github.event_name != 'issue_comment' || contains(github.event.comment.body, '/factory')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
