@@ -1,34 +1,15 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type FakeGemini, startFakeGemini } from "../test/helpers/fakeGemini.ts";
-import { appEnv, freePort, projectRoot, startApp } from "../test/helpers/run.ts";
+import { appEnv, freePort, startApp } from "../test/helpers/run.ts";
+import { osName, screenshotDir } from "./paths.ts";
 
 // Real Gemini when GEMINI_API_KEY is set (CI with the repository secret, or a student's .env-less shell);
 // otherwise the fake Gemini from the Vitest suite. The key is only ever passed to the app process.
 const realKey = process.env.GEMINI_API_KEY?.trim() || undefined;
 const mode = realKey ? "real Gemini" : "fake Gemini";
-
-const osNames: Record<string, string> = { win32: "windows", darwin: "macos", linux: "ubuntu" };
-const osName = osNames[process.platform] ?? process.platform;
-
-function git(...args: string[]): string {
-  return execFileSync("git", args, { cwd: projectRoot, encoding: "utf8" }).trim();
-}
-
-/** Where the step images go: SCREENSHOT_DIR (CI sets it), else screenshots/<branch>-<short commit>/<os>/. */
-function screenshotDir(): string {
-  if (process.env.SCREENSHOT_DIR) return process.env.SCREENSHOT_DIR;
-  const branch = git("rev-parse", "--abbrev-ref", "HEAD").replace(/[^A-Za-z0-9._-]+/g, "-");
-  return join(
-    projectRoot,
-    "screenshots",
-    `${branch}-${git("rev-parse", "--short", "HEAD")}`,
-    osName,
-  );
-}
 
 /** Shows which Gemini produced the page, so nobody mistakes a fake run for a real one. */
 async function stamp(page: Page, file: string): Promise<void> {

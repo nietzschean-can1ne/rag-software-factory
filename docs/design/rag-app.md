@@ -61,7 +61,7 @@ Chunk ids look like `menu.md#2`. The prompt numbers the chunks `[1]` to `[3]` an
 | `npm start` | Build, ingest if the LanceDB data folder is missing, start the server on `127.0.0.1`, print the URL, open the browser (`start`, `open` or `xdg-open`; skipped when `CI` or `NO_OPEN` is set). |
 | `npm run ingest` | Rebuild the vector database from `bakery-docs/`. |
 | `npm run ask "question"` | Answer in the terminal; prints a Sources list with scores. |
-| `npm test`, `npm run typecheck`, `npm run lint`, `npm run build` | Individual gates. |
+| `npm run test:unit`, `npm run typecheck`, `npm run lint`, `npm run build` | Individual gates. |
 | `npm run verify` | All gates: typecheck, lint, test, build. |
 
 ## Server
@@ -81,7 +81,7 @@ Secrets: `.env` is gitignored; CI uses GitHub Actions secrets; the gitleaks bina
 
 The fast suite is offline, with `test/helpers/fakeGemini.ts` (the default provider) and `test/helpers/fakeOllama.ts` (Ollama-specific tests): it embeds text by hashing words into 768 buckets, answers generation requests with a configurable reply, records every request, and can simulate a missing model.
 
-- Browser (Playwright, separate from `npm test`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
+- Browser (Playwright, `npm test` runs it after the Vitest suite and builds a gallery page; `verify` and CI's `check` job run only `npm run test:unit`): start the app, open the page, type a question answered in `bakery-docs/`, wait for the answer, and save three screenshots (`01-page-loaded`, `02-question-typed`, `03-answer-shown`) to `screenshots/<branch>-<short commit>/<os>/`. Loose answer checks only; screenshots are stamped "real Gemini" or "fake Gemini".
 - Unit: `chunkText` (boundaries, overlap, CRLF, empty, invalid overlap); cosine similarity (identical, perpendicular, opposite, zero vector, mismatched length); prompt snapshot; source formatting.
 - Store: LanceDB scores match the reference cosine similarity; overwrite replaces data.
 - End to end: spawn the real `ingest` and `ask` commands and the real server process; check request contents (prefixes, models, temperature 0, top 3), validation errors, friendly Ollama errors, the refusal path, and the port-in-use message.

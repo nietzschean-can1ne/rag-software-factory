@@ -9,8 +9,9 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
 | `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
 | `npm run open-factory -- <issue#> --unsandboxed`          | The Open Factory Spec runtime, phase 2 (needs the agent program and its key; humans only) |
-| `npm test`                                                | Vitest, fast and offline (fake Gemini and Ollama servers)      |
-| `npm run test:browser`                                    | Playwright browser test + screenshots; real Gemini if `GEMINI_API_KEY` is set, else fake |
+| `npm test`                                                | `test:unit`, then the browser test and a screenshot gallery (`screenshots/<branch>-<commit>/index.html`, opened locally unless `CI`/`NO_OPEN`); needs `npx playwright install chromium` |
+| `npm run test:unit`                                       | Vitest, fast and offline (fake Gemini and Ollama servers); what `verify` and CI's `check` job run |
+| `npm run test:browser`                                    | Playwright browser test only; real Gemini if `GEMINI_API_KEY` is set, else fake |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
 | `npm run build`                                           | `tsc` to `dist/`                                                |
@@ -51,7 +52,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
 ## Rules
 
-- The fast Vitest suite (`npm test`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, `fakeOllama.ts` or `fakeModel.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
+- The fast Vitest suite (`npm run test:unit`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, `fakeOllama.ts` or `fakeModel.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
 - The `screenshots` branch only hosts pull request pictures; never merge it into `main`.
 - Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
 - Settings come only from environment variables (`.env.example` lists them). Never commit `.env` or any secret.
