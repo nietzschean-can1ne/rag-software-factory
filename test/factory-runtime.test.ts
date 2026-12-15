@@ -8,6 +8,7 @@ import {
   credentialEnv,
   type HarnessCall,
   harnessCommand,
+  harnessEnv,
   resolveHarness,
 } from "../factory-runtime/harness.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
@@ -403,6 +404,17 @@ describe("harnesses", () => {
       expect(["claude", "codex", "gemini"]).toContain(command);
       expect(args).toContain("m-1");
       expect(args.join(" ")).not.toMatch(/yolo|bypassPermissions|dangerously/);
+    }
+  });
+
+  it("trusts the worktree for the gemini program only, adding nothing else", () => {
+    const env = { PATH: "/bin", GEMINI_API_KEY: "k" };
+    expect(harnessEnv({ type: "gemini", model: "m", auth: null }, env)).toEqual({
+      ...env,
+      GEMINI_CLI_TRUST_WORKSPACE: "true",
+    });
+    for (const type of ["claude-code", "codex"] as const) {
+      expect(harnessEnv({ type, model: "m", auth: null }, env)).toEqual(env);
     }
   });
 
