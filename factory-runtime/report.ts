@@ -73,6 +73,17 @@ export function pullRequestBody(result: RunResult): string {
   ].join("\n");
 }
 
+/** The result for a run that died on an unexpected error, so it can still be reported. */
+export function crashResult(issue: number, repoRoot: string, error: string): RunResult {
+  return {
+    status: "stage-failed",
+    message: `The factory crashed with an unexpected error: ${error.slice(0, 800)}`,
+    issue,
+    stages: [],
+    eventsFile: join(repoRoot, ".factory", "runs", `issue-${issue}`, "events.jsonl"),
+  };
+}
+
 /** Writes `comment.md`, `result.json` (the status label, read by the workflow), and `pull-request.md` only when there is something to open a pull request for. */
 export function writeReports(result: RunResult): void {
   const dir = dirname(result.eventsFile);

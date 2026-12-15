@@ -589,6 +589,12 @@ Check `gh --version` and `gh auth status`, run `gh auth login` if needed, and ma
 | --- | --- |
 | `Gemini CLI is not running in a trusted directory` | Update to the latest `main`: the runtime now sets `GEMINI_CLI_TRUST_WORKSPACE=true` for the Gemini program (its documented headless setting) so it trusts the throwaway worktree. |
 
+### `Command failed: git ... add -A -- . :!node_modules`: "The following paths are ignored"
+
+| Message | What to do |
+| --- | --- |
+| `The following paths are ignored by one of your .gitignore files: node_modules` | Update to the latest `main`: the runtime used to name the ignored `node_modules` folder when staging a stage's changes, which makes git fail. It now stages everything and unstages `node_modules`. Comment `/factory` on the issue to try again. |
+
 ### Worktree or branch already exists
 
 ```text

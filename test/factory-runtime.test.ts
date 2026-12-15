@@ -186,6 +186,24 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(formatSummary(result)).toContain("[FINISHED]");
   });
 
+  it("commits cleanly when the worktree has an ignored node_modules, with or without changes", async () => {
+    // Triage writes no files, so its commit step must be a clean no-op; later stages change files.
+    const withModules: Agent = (stage, call, attempt) => {
+      writeFileSync(join(call.cwd, "node_modules/pkg/index.js"), "module.exports = 1;\n");
+      return goodAgent(stage, call, attempt);
+    };
+    const { repoRoot, deps } = setup(15, withModules);
+    const result = await runBlueprint(15, deps);
+    expect(result.status, result.message).toBe("finished");
+
+    const worktree = join(repoRoot, ".factory/worktrees/issue-15");
+    expect(existsSync(join(worktree, "node_modules/pkg/index.js"))).toBe(true);
+    const tracked = git(worktree, "ls-tree", "-r", "--name-only", "HEAD");
+    expect(tracked).not.toContain("node_modules");
+    expect(tracked).toContain("src/health.ts");
+    expect(git(worktree, "log", "--format=%s", "main..HEAD").trim().split("\n")).toHaveLength(2);
+  });
+
   it("stops as not-built when triage says the ticket is not ready", async () => {
     const { deps, calls } = setup(12, (stage) =>
       stage === "triage" ? "Missing: what the page should show.\nNEXT: handoff" : "Please add it.",
