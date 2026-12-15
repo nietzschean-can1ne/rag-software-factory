@@ -6,7 +6,7 @@ Status: approved; stage 1 (terminal tracing) is built in version zero. Facts wer
 
 - Langfuse Cloud Hobby: 50,000 units a month (a unit is a trace, an observation or a score), 30 days of data, 2 users, no card. About 6 units per app question and about 30 per three-attempt factory run. Regions: EU, **US**, Japan.
 - Self-hosting Langfuse needs Docker and six services (about 15.5 GiB of RAM at minimum): too heavy for student laptops.
-- `@langfuse/otel` pins the deprecated OpenTelemetry 2.x and drops non-GenAI spans by default, so we do not use it. Langfuse accepts plain OTLP over HTTP at `<base>/api/public/otel/v1/traces` with a Bearer secret key, the `langfuse-project-id` header and `x-langfuse-ingestion-version: 4` (verify).
+- `@langfuse/otel` 6.2.0 (the current Langfuse TypeScript SDK package) needs OpenTelemetry 2.x (`@opentelemetry/core` for API below 1.10), which cannot be installed beside this app's OpenTelemetry 3.x and API 1.10 (`npm` stops with an `ERESOLVE` error), and it drops non-GenAI spans by default, so we do not use it. Langfuse accepts plain OTLP (OpenTelemetry Protocol) over HTTP at `<base>/api/public/otel/v1/traces`; we send the same `Authorization: Basic base64(public:secret)` and `x-langfuse-ingestion-version: 4` headers the SDK itself sends (read from its source), so no project id is needed. Verified against langfuse.com/integrations/native/opentelemetry, `/docs/observability/sdk/overview` and `/integrations/native/opentelemetry/migration-to-v4`.
 - OpenTelemetry JavaScript 3.x needs Node 22.15 or later. `@opentelemetry/sdk-trace` replaces `sdk-trace-base` and `sdk-trace-node`, and no longer reads `OTEL_*` variables, so our code reads them. We avoid `sdk-node` (about 25 packages) and auto-instrumentation.
 - The GenAI semantic conventions are still in Development status. Operation names: `embeddings`, `retrieval`, `text_completion`, `chat`. Providers in the convention: `ollama`, `gcp.gemini`; our code sets `gen_ai.provider.name` to the provider setting, `gemini` (default) or `ollama`. Content attributes are opt-in.
 - Grafana Cloud free: 50 GB of logs and traces, 10k metric series, 14 days of retention (verify). Sentry Developer: 1 user, about 5k errors a month; use it for errors only.
@@ -15,7 +15,7 @@ Status: approved; stage 1 (terminal tracing) is built in version zero. Facts wer
 
 - Manual OpenTelemetry 3.x spans. Stage 1 packages: `@opentelemetry/api`, `@opentelemetry/sdk-trace`, `@opentelemetry/context-async-hooks`. Stage 2 adds `@opentelemetry/exporter-trace-otlp-http`. No Langfuse package.
 - **Stage 1 (built):** `src/telemetry.ts` with `initTelemetry`, `withSpan` and `setContent`; a console exporter; tests with an in-memory exporter.
-- **Stage 2 (first observability ticket, T1):** send spans to Langfuse US. The owner installs the dependency in a small commit, then labels the issue.
+- **Stage 2 (T1, built):** `startTelemetry(settings)` in `src/telemetry.ts` adds a batching span processor with `@opentelemetry/exporter-trace-otlp-http` (0.302.0) beside the console exporter when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set. `ask`, `ingest` and `start` flush on exit (`start` on Ctrl+C or SIGTERM). Langfuse v4 has no separate trace input and output, so they sit on the root span as `langfuse.observation.input` and `.output` (question only; answer text and source ids as JSON), with `langfuse.trace.name` `bakery-question` or `bakery-ingest`. Retrieval is typed `retriever`, the model call `generation` (model, provider, token usage), embeddings `embedding`. Tests: `test/langfuse.test.ts` with a fake Langfuse server.
 - `OTEL_TRACES_EXPORTER` is `none` (the code default, which keeps stdout and the tests clean) or `console` (set in `.env.example`).
 - Region: United States. `LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`.
 
@@ -55,7 +55,7 @@ An injected in-memory exporter checks: the span tree and a single trace id; retr
 
 ## Later tickets
 
-- T1 Langfuse export (test with a fake OTLP receiver)
+- ~~T1 Langfuse export~~ (done, see Stage 2)
 - T2 pretty terminal tree for the console output
 - T3 `x-trace-id` response header
 - T4 thumbs up and down scores sent to Langfuse

@@ -2,7 +2,7 @@ import { answerQuestion } from "./answer.ts";
 import { loadSettings } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { formatSources } from "./prompt.ts";
-import { initTelemetry, withSpan } from "./telemetry.ts";
+import { startTelemetry, withSpan } from "./telemetry.ts";
 
 async function main(): Promise<void> {
   const question = process.argv.slice(2).join(" ").trim();
@@ -12,11 +12,7 @@ async function main(): Promise<void> {
     return;
   }
   const settings = loadSettings();
-  const shutdown = initTelemetry({
-    serviceName: settings.serviceName,
-    exporter: settings.traceExporter,
-    traceContent: settings.traceContent,
-  });
+  const shutdown = startTelemetry(settings);
   try {
     const result = await withSpan("ask", {}, () => answerQuestion(settings, question));
     console.log(result.answer);

@@ -42,7 +42,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/server.ts`     | Node `http` server: `GET /`, `POST /api/ask` with input validation                    |
 | `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
-| `src/telemetry.ts`  | OpenTelemetry stage 1: `initTelemetry`, `withSpan`, `setContent`                      |
+| `src/telemetry.ts`  | OpenTelemetry: `startTelemetry` (from settings), `initTelemetry`, `withSpan`, `setContent`; also sends spans to Langfuse US when both `LANGFUSE_*` keys are set (plain OTLP, no Langfuse package: `docs/design/monitoring.md`) |
 | `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts` (shared provider settings), `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |

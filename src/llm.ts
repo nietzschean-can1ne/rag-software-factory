@@ -45,6 +45,7 @@ export async function embed(
     `embeddings ${provider.embedModel}`,
     {
       "gen_ai.operation.name": "embeddings",
+      "langfuse.observation.type": "embedding",
       "gen_ai.provider.name": provider.name,
       "gen_ai.request.model": provider.embedModel,
       "rag.embed.inputs": texts.length,
@@ -60,6 +61,8 @@ export async function generate(settings: Settings, prompt: string): Promise<stri
     `text_completion ${provider.chatModel}`,
     {
       "gen_ai.operation.name": "text_completion",
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.metadata.provider": provider.name,
       "gen_ai.provider.name": provider.name,
       "gen_ai.request.model": provider.chatModel,
       "gen_ai.request.temperature": 0,

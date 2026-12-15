@@ -4,22 +4,22 @@ import { ingest } from "./ingest.ts";
 import { assertLlmReady } from "./llm.ts";
 import { openBrowser } from "./open-browser.ts";
 import { createAppServer, listen } from "./server.ts";
-import { initTelemetry } from "./telemetry.ts";
+import { startTelemetry } from "./telemetry.ts";
 
 async function main(): Promise<void> {
   const settings = loadSettings();
   assertLlmReady(settings);
-  initTelemetry({
-    serviceName: settings.serviceName,
-    exporter: settings.traceExporter,
-    traceContent: settings.traceContent,
-  });
+  const shutdownTelemetry = startTelemetry(settings);
   if (!existsSync(settings.dbPath)) {
     console.log(
       "No bakery database found yet; reading the documents first (this takes a moment)...",
     );
     const result = await ingest(settings);
     console.log(`Ingested ${result.files} files into ${result.chunks} chunks.`);
+  }
+  // Send any traces still waiting in Langfuse's batch before the process stops.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => void shutdownTelemetry().finally(() => process.exit(0)));
   }
   const port = await listen(createAppServer(settings), settings.port);
   const url = `http://${HOST}:${port}`;

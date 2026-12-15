@@ -12,20 +12,29 @@ import type { Answer } from "./types.ts";
  */
 export async function answerQuestion(settings: Settings, question: string): Promise<Answer> {
   const root = trace.getActiveSpan();
-  if (root) setContent(root, "langfuse.observation.input", question);
+  if (root) {
+    root.setAttribute("langfuse.trace.name", "bakery-question");
+    setContent(root, "langfuse.observation.input", question); // the question only
+  }
 
   assertLlmReady(settings); // a missing key is reported before any search or request
   await assertIndexMatches(settings);
   const [queryVector] = await embed(settings, "query", [question]);
   const chunks = await withSpan(
     "retrieval",
-    { "gen_ai.operation.name": "retrieval", "rag.retrieval.top_k": TOP_K },
+    {
+      "gen_ai.operation.name": "retrieval",
+      "langfuse.observation.type": "retriever",
+      "rag.retrieval.top_k": TOP_K,
+    },
     async (span) => {
+      setContent(span, "langfuse.observation.input", question);
       const found = await searchChunks(settings.dbPath, queryVector as number[], TOP_K);
-      span.setAttribute(
-        "rag.retrieval.results",
-        JSON.stringify(found.map((c) => ({ id: c.id, score: Math.round(c.score * 1000) / 1000 }))),
+      const results = JSON.stringify(
+        found.map((c) => ({ id: c.id, score: Math.round(c.score * 1000) / 1000 })),
       );
+      span.setAttribute("rag.retrieval.results", results);
+      span.setAttribute("langfuse.observation.output", results); // ids and scores, never chunk text
       if (found[0])
         span.setAttribute("rag.retrieval.top_score", Math.round(found[0].score * 1000) / 1000);
       return found;
@@ -39,7 +48,11 @@ export async function answerQuestion(settings: Settings, question: string): Prom
   const sources = refused ? [] : toSourceRefs(chunks);
   if (root) {
     root.setAttributes({ "rag.answer.refused": refused, "rag.sources.count": sources.length });
-    setContent(root, "langfuse.observation.output", text);
+    setContent(
+      root,
+      "langfuse.observation.output",
+      JSON.stringify({ answer: text, sources: sources.map((s) => s.id) }),
+    );
   }
   return { answer: text, sources };
 }
