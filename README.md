@@ -352,6 +352,24 @@ What you will see: one trace per question (named `bakery-question`) whose input 
 
 Spans are sent in batches, so `npm run ask` and `npm run ingest` send what is left just before they exit, and `npm start` does the same when you press Ctrl+C. Because question, prompt and answer text only leave your computer when `TRACE_CONTENT=true`, set it to `false` if you do not want that text in Langfuse (you still get names, timings, models, token counts and source ids). API keys, vectors and environment variables are never recorded. If nothing shows up, check that the keys belong to the **US** project.
 
+### Sending traces to Grafana Cloud (optional)
+
+**Grafana Cloud** is a hosted monitoring service with a free tier. It accepts traces over **OTLP** (the OpenTelemetry protocol, the standard way to ship spans), so the app needs no special library. It can run at the same time as Langfuse.
+
+1. Sign up at <https://grafana.com> and create a stack (your own hosted Grafana). Pick a **United States region**.
+2. In your stack open **Connections -> OpenTelemetry (OTLP) -> Create token**. Grafana shows two values: an endpoint address and a header that starts with `Authorization=Basic`.
+3. Put both into `.env` (the example file has them commented out; never commit `.env`, and treat the header like a password):
+
+   ```
+   OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-prod-us-east-0.grafana.net/otlp
+   OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic xxx
+   ```
+
+   Without `OTEL_EXPORTER_OTLP_ENDPOINT` this is off. The app adds `/v1/traces` itself, prints one line naming the host it sends to, and never prints the header.
+4. Run `npm run ask "When are you open on Sunday?"`, then in Grafana open **Explore** and choose the data source whose name ends in `-traces` (that is **Tempo**, Grafana's trace store). Search by service name `moonbeam-bakery-assistant`.
+
+**Why not OpenLIT?** OpenLIT is a library that patches popular AI client libraries to create spans automatically. This app calls the providers with plain `fetch` and writes its spans by hand, so there is nothing for OpenLIT to hook into, and it would add dependencies for no gain.
+
 ### How many tokens am I using?
 
 A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Every call the app makes to a model (turning text into numbers, or writing an answer) adds one line to `data/usage.jsonl` (JSON Lines: one JSON record per line; the file is next to the database and is not committed). Each line holds the time, provider, model, kind (`embed` or `generate`), input and output tokens, and which command made the call (`server`, `ask` or `ingest`). A token count is `null` when the provider gives none; the app never guesses. Today no provider reports tokens for embedding calls, so those lines show calls but no tokens. If the file cannot be written, the app prints a warning and still answers.
