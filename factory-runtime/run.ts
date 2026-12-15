@@ -14,6 +14,7 @@ import { createEventLog, type EventLog } from "../factory/events.ts";
 import { scrubbedEnv } from "../factory/gates.ts";
 import { fetchIssue, type RawIssue } from "../factory/ticket.ts";
 import { initTelemetry, setContent, withSpan } from "../src/telemetry.ts";
+import { checkOllama, ollamaUrl } from "./agent.ts";
 import {
   COMMENT_TAIL_LINES,
   describePartial,
@@ -238,6 +239,20 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         }
       } catch (error) {
         return finish("refused", error instanceof Error ? error.message : String(error));
+      }
+
+      // Ollama must be running with the model pulled, before any stage starts. Tests that replace
+      // runHarness do not need it.
+      if (!deps.runHarness) {
+        try {
+          for (const harness of new Set(
+            [...harnesses.values()].filter((h) => h.type === "ollama"),
+          )) {
+            await checkOllama(ollamaUrl(env.OLLAMA_HOST), harness.model);
+          }
+        } catch (error) {
+          return finish("refused", error instanceof Error ? error.message : String(error));
+        }
       }
 
       // 3. The ticket: plain language, from a trusted author.

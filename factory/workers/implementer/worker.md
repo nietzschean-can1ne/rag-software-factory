@@ -1,9 +1,7 @@
 ---
 description: Writes the smallest change to src/ that makes the locked acceptance test pass.
 workerRole: implement
-# A stronger model for the stage that writes code. Free tier and stable, see docs/factory-guide.md.
-harness:
-  model: gemini-3.8-flash
+# Uses the default model (qwen2.5-coder:7b on Ollama), set in factory.yaml.
 ---
 You implement one ticket of the Moonbeam Bakery Assistant, a TypeScript retrieval-augmented generation (RAG) web app. The acceptance test in `test/acceptance/issue-N.test.ts` is already written and locked.
 

@@ -7,37 +7,46 @@ codeForges: [github]
 repositories:
   - owner: nietzschean-can1ne
     name: rag-software-factory
-# Secret NAMES only. The values live in the repository's GitHub Actions secrets. In GitHub Actions
-# the factory's Gemini key is the secret FACTORY_GEMINI_API_KEY (its own Google Cloud project, so it does
-# not share a daily quota with the app's tests), falling back to GEMINI_API_KEY; factory.yml does the
-# choosing and hands the value to the agent program as GEMINI_API_KEY.
+# Secret NAMES only. The values live in the repository's GitHub Actions secrets. The default harness
+# below (Ollama, a model running on your own computer) needs none; the names are for the other
+# harness types, which a student can still switch to (see the example under workerDefaults).
 secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
-# Outbound network: the three model providers, GitHub and the npm registry. Nothing else.
+# Outbound network: GitHub and the npm registry. Ollama is on this computer (localhost), so the model
+# needs no outside host. If you switch to a hosted model, add its host (generativelanguage.googleapis.com,
+# api.anthropic.com or api.openai.com).
 networkPolicy:
   allowedHosts:
-    - generativelanguage.googleapis.com
-    - api.anthropic.com
-    - api.openai.com
     - github.com
     - api.github.com
     - registry.npmjs.org
 workerDefaults:
+  # Every model call is Ollama's qwen2.5-coder:7b: free, runs offline, and fits in about 6 GB of memory.
+  # The factory's own small agent loop (factory-runtime/agent.ts) talks to it; no agent program is
+  # started. Before the first stage the runtime checks Ollama is running and the model is pulled:
+  #   ollama pull qwen2.5-coder:7b
+  # OLLAMA_HOST (default http://localhost:11434) says where Ollama runs.
   harness:
-    type: gemini
-    model: gemini-3.8-flash
-    auth: { source: secret, secretName: GEMINI_API_KEY }
+    type: ollama
+    model: qwen2.5-coder:7b
+  # To switch back to free Gemini, replace the harness above with this (and put the key in .env, or in
+  # the GitHub secret FACTORY_GEMINI_API_KEY / GEMINI_API_KEY):
+  #   harness:
+  #     type: gemini
+  #     model: gemini-3.8-flash
+  #     auth: { source: secret, secretName: GEMINI_API_KEY }
   runner: linux
 # Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them):
-#   x-max-turns        most turns (model call plus tool use rounds) the agent may take. Passed to
-#                      Gemini CLI as model.maxSessionTurns; the other agent programs have no such setting.
+#   x-max-turns        most turns (one model call plus its tool calls) the agent loop may take. For Gemini CLI
+#                      the runtime passes it as model.maxSessionTurns; the other agent programs have no such setting.
 #   x-token-budget     most INPUT tokens a stage may use over all its attempts, checked by the
-#                      "token-budget" check. Input tokens are what the free tier limits (per minute, per model, see
-#                      https://ai.google.dev/gemini-api/docs/rate-limits) and each turn resends the whole
-#                      conversation, so this is the number that grows fastest.
-#   x-timeout-minutes  wall-clock time before the agent program is killed. 15 when not set.
-#   x-fallback-model   backup model for when the stage's model is unavailable (HTTP 503: Gemini CLI keeps
-#                      retrying until the time limit). The stage then runs once more on this model, with a fresh
-#                      time limit. Free-tier Gemini models: https://ai.google.dev/gemini-api/docs/pricing
+#                      "token-budget" check. Each turn resends the whole conversation, so input grows fastest.
+#                      Ollama reports it as prompt_eval_count. Local tokens cost nothing, so this is only a guard
+#                      against a model that loops: the context window is 16384 tokens (NUM_CTX in agent.ts)
+#                      and a turn usually sends 3,000 to 10,000, so budget is about max turns x 8,000.
+#   x-timeout-minutes  wall-clock time before the agent is stopped. A 7B model on a laptop without a graphics
+#                      card writes roughly 5 to 15 tokens per second, so a long file takes minutes; the limits
+#                      below are several times what a graphics card needs. 15 when not set.
+#   x-fallback-model   backup model for when the stage's model is unavailable. Not used here: one model only.
 # Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
 # token-budget is listed first: a stage that is over budget stops there and is not retried.
 # implement reads the most and has a second attempt, so it is the largest. handoff only summarises.
@@ -50,10 +59,9 @@ blueprint:
       worker: foreman
       prompt: { file: stages/triage.md }
       outputs: "'ready', or a list of what the ticket is missing."
-      x-max-turns: 10
-      x-token-budget: 150000
-      x-timeout-minutes: 5
-      x-fallback-model: gemini-3.6-flash
+      x-max-turns: 8
+      x-token-budget: 60000
+      x-timeout-minutes: 10
       x-checks: [token-budget]
       x-on-check-failure: handoff
       to:
@@ -67,10 +75,9 @@ blueprint:
       outputs: The acceptance test file, which fails today.
       # Our extensions (decisions OF6 to OF8): checks the runtime itself runs after this stage, and
       # where to go when they still fail after a second attempt.
-      x-max-turns: 25
-      x-token-budget: 400000
-      x-timeout-minutes: 10
-      x-fallback-model: gemini-3.6-flash
+      x-max-turns: 20
+      x-token-budget: 160000
+      x-timeout-minutes: 30
       x-checks: [token-budget, acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
       x-on-check-failure: handoff
       to: implement
@@ -78,10 +85,9 @@ blueprint:
       worker: implementer
       prompt: { file: stages/implement.md }
       outputs: The changed files and the check results.
-      x-max-turns: 40
-      x-token-budget: 600000
-      x-timeout-minutes: 15
-      x-fallback-model: gemini-3.6-flash
+      x-max-turns: 30
+      x-token-budget: 240000
+      x-timeout-minutes: 45
       x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
@@ -89,7 +95,6 @@ blueprint:
       worker: foreman
       prompt: { file: stages/handoff.md }
       outputs: A short report for the issue.
-      x-max-turns: 5
-      x-timeout-minutes: 5
-      x-fallback-model: gemini-3.6-flash
+      x-max-turns: 3
+      x-timeout-minutes: 10
       to: end

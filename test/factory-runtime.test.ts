@@ -16,6 +16,7 @@ import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
 import { parsePlainTicket, ticketText } from "../factory-runtime/ticket.ts";
 import { initTelemetry } from "../src/telemetry.ts";
+import { geminiFactoryRoot } from "./helpers/geminiFactory.ts";
 import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 
 /** The real factory/ definition in this repository. */
@@ -170,9 +171,9 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(writeTests).toContain("### triage (foreman)");
     expect(calls[0]?.prompt).toContain("NEXT: <stage>");
 
-    // Only the harness's own key reaches the agent; no other secret does.
+    // The ollama harness needs no key, so no secret at all reaches the agent.
     for (const call of calls) {
-      expect(call.env.GEMINI_API_KEY).toBe(KEY);
+      expect(call.env.GEMINI_API_KEY).toBeUndefined();
       expect(call.env.SOME_OTHER_SECRET).toBeUndefined();
     }
     expect(readFileSync(result.eventsFile, "utf8")).not.toContain(KEY);
@@ -180,7 +181,7 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
 
     expect(eventTypes(result.eventsFile)).toContain("test.locked");
     const names = spans.map((s) => s.name);
-    for (const name of ["factory.run", "factory.stage", "invoke_agent gemini", "factory.check"]) {
+    for (const name of ["factory.run", "factory.stage", "invoke_agent ollama", "factory.check"]) {
       expect(names, name).toContain(name);
     }
     expect(formatSummary(result)).toContain("[FINISHED]");
@@ -300,6 +301,7 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     let fetched = false;
     const result = await runBlueprint(18, {
       ...deps,
+      factoryRoot: geminiFactoryRoot(),
       env: { PATH: process.env.PATH },
       fetchIssue: async () => {
         fetched = true;
@@ -378,9 +380,9 @@ describe("harnesses", () => {
 
   it("inherits the factory default and lets a worker override it", () => {
     expect(resolveHarness(tree, "implementer")).toEqual({
-      type: "gemini",
-      model: "gemini-3.8-flash",
-      auth: { source: "secret", secretName: "GEMINI_API_KEY" },
+      type: "ollama",
+      model: "qwen2.5-coder:7b",
+      auth: null,
     });
     const worker = tree.workers.get("implementer");
     if (!worker) throw new Error("no implementer");

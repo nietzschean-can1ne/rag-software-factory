@@ -543,6 +543,8 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 ## 11. The software factory
 
+
+
 ### Set up your factory
 
 The factory runs on **your own computer**, using the AI model (Ollama, a program that runs models locally) that you install there. The path of one run is:

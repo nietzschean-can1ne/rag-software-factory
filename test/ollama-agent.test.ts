@@ -1,0 +1,210 @@
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  checkOllama,
+  insideRoot,
+  ollamaUrl,
+  parseTextToolCalls,
+  runAgent,
+} from "../factory-runtime/agent.ts";
+
+/** A fake Ollama: /api/tags lists models, /api/chat returns the scripted replies in order. */
+interface Reply {
+  content?: string;
+  tool_calls?: { function: { name: string; arguments: unknown } }[];
+  prompt_eval_count?: number;
+  eval_count?: number;
+}
+
+let server: Server | undefined;
+afterEach(() => server?.close());
+
+async function fakeOllama(models: string[], replies: Reply[]) {
+  const chats: { messages: { role: string; content: string }[]; options: { num_ctx: number } }[] =
+    [];
+  server = createServer((req, res) => {
+    if (req.url === "/api/tags") {
+      res.end(JSON.stringify({ models: models.map((name) => ({ name })) }));
+      return;
+    }
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      const sent = JSON.parse(body);
+      chats.push(sent);
+      const next = replies[chats.length - 1] ?? { content: "done" };
+      res.end(
+        JSON.stringify({
+          message: { role: "assistant", content: next.content ?? "", tool_calls: next.tool_calls },
+          prompt_eval_count: next.prompt_eval_count ?? 0,
+          eval_count: next.eval_count ?? 0,
+        }),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port;
+  return { host: `http://127.0.0.1:${port}`, chats };
+}
+
+const call = (name: string, args: unknown) => ({ function: { name, arguments: args } });
+
+function options(host: string, extra: Partial<Parameters<typeof runAgent>[0]> = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), "factory-agent-"));
+  writeFileSync(join(cwd, "a.txt"), "hello from a");
+  const lines: string[] = [];
+  return {
+    lines,
+    cwd,
+    options: {
+      host,
+      model: "qwen2.5-coder:7b",
+      prompt: "Do the task.",
+      cwd,
+      env: { PATH: process.env.PATH },
+      timeoutMs: 20_000,
+      log: (line: string) => lines.push(line),
+      testCommand: "node -e \"console.log('3 tests passed')\"",
+      ...extra,
+    },
+  };
+}
+
+describe("the agent loop", () => {
+  it("runs tool calls, sends results back, sums tokens and logs each turn", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [
+        {
+          tool_calls: [call("read_file", { path: "a.txt" })],
+          prompt_eval_count: 100,
+          eval_count: 10,
+        },
+        {
+          tool_calls: [
+            call("write_file", { path: "src/b.txt", content: "new" }),
+            call("run_tests", {}),
+          ],
+          prompt_eval_count: 150,
+          eval_count: 20,
+        },
+        { content: "All done.", prompt_eval_count: 200, eval_count: 5 },
+      ],
+    );
+    const { options: opts, cwd, lines } = options(host);
+    const result = await runAgent(opts);
+
+    expect(result.message).toBe("All done.");
+    expect(result.usage).toEqual({ input: 450, output: 35 });
+    expect(readFileSync(join(cwd, "src/b.txt"), "utf8")).toBe("new");
+    // The model saw the file, then the test output.
+    const toolMessages = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(toolMessages?.[0]).toBe("hello from a");
+    expect(toolMessages?.[1]).toBe("Wrote 3 characters.");
+    expect(toolMessages?.[2]).toContain("Tests passed.");
+    expect(toolMessages?.[2]).toContain("3 tests passed");
+    expect(chats[0]?.options.num_ctx).toBe(16384);
+    expect(lines.join("\n")).toContain('tool read_file({"path":"a.txt"}) -> 12 characters');
+    expect(lines.join("\n")).toContain("turn 3: 200 tokens in, 5 out, final answer");
+  });
+
+  it("refuses a path outside the repository and tells the model", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [
+        {
+          tool_calls: [
+            call("read_file", { path: "../secret.txt" }),
+            call("write_file", { path: "../../evil.txt", content: "x" }),
+            call("list_files", { dir: ".git" }),
+          ],
+        },
+        { content: "ok" },
+      ],
+    );
+    const { options: opts, cwd } = options(host);
+    await runAgent(opts);
+    const results = chats[1]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(results?.[0]).toContain("outside the repository folder");
+    expect(results?.[1]).toContain("outside the repository folder");
+    expect(results?.[2]).toContain("off limits");
+    expect(existsSync(join(cwd, "..", "..", "evil.txt"))).toBe(false);
+    expect(() => insideRoot(cwd, "src/ok.ts")).not.toThrow();
+  });
+
+  it("stops at the turn limit", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      Array.from({ length: 10 }, () => ({ tool_calls: [call("list_files", { dir: "." })] })),
+    );
+    const { options: opts } = options(host, { maxTurns: 3 });
+    await expect(runAgent(opts)).rejects.toThrow("limit of 3 turns");
+    expect(chats).toHaveLength(3);
+  });
+
+  it("runs a tool call written as JSON text, and keeps plain text as the answer", async () => {
+    const { host } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [
+        {
+          content:
+            '```json\n{"name": "write_file", "arguments": {"path": "t.txt", "content": "x"}}\n```',
+        },
+        { content: "I wrote {the file}." },
+      ],
+    );
+    const { options: opts, cwd, lines } = options(host);
+    const result = await runAgent(opts);
+    expect(readFileSync(join(cwd, "t.txt"), "utf8")).toBe("x");
+    expect(result.message).toBe("I wrote {the file}.");
+    expect(lines.join("\n")).toContain("(written as text)");
+  });
+
+  it("parses text tool calls only when they are valid calls to a known tool", () => {
+    expect(parseTextToolCalls('{"name":"read_file","arguments":"{\\"path\\":\\"a\\"}"}')).toEqual([
+      { name: "read_file", args: { path: "a" } },
+    ]);
+    expect(
+      parseTextToolCalls('<tool_call>{"name":"run_tests","arguments":{}}</tool_call>'),
+    ).toHaveLength(1);
+    // Real qwen2.5-coder output: several calls and comments in one message. Only the first runs.
+    expect(
+      parseTextToolCalls(
+        '{"name": "run_tests", "arguments": {}}\n\n{"name": "read_file", "arguments": {"path": "a"}}\n\n// then fix it',
+      ),
+    ).toEqual([{ name: "run_tests", args: {} }]);
+    expect(parseTextToolCalls('{"name":"rm_rf","arguments":{}}')).toEqual([]);
+    expect(parseTextToolCalls("Here is the plan: read a.txt")).toEqual([]);
+    expect(parseTextToolCalls('{"answer": 42}')).toEqual([]);
+  });
+});
+
+describe("checkOllama", () => {
+  it("passes when the model is pulled", async () => {
+    const { host } = await fakeOllama(["qwen2.5-coder:7b", "other:latest"], []);
+    await expect(checkOllama(host, "qwen2.5-coder:7b")).resolves.toBeUndefined();
+  });
+
+  it("says to pull the model when it is missing", async () => {
+    const { host } = await fakeOllama(["other:latest"], []);
+    await expect(checkOllama(host, "qwen2.5-coder:7b")).rejects.toThrow(
+      "Run: ollama pull qwen2.5-coder:7b",
+    );
+  });
+
+  it("says to start Ollama when nothing answers", async () => {
+    await expect(checkOllama("http://127.0.0.1:1", "qwen2.5-coder:7b")).rejects.toThrow(
+      "Start Ollama",
+    );
+  });
+
+  it("reads OLLAMA_HOST the way people write it", () => {
+    expect(ollamaUrl(undefined)).toBe("http://localhost:11434");
+    expect(ollamaUrl("box:11434/")).toBe("http://box:11434");
+  });
+});
