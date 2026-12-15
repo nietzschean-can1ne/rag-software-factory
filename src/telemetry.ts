@@ -1,17 +1,30 @@
 import { type Attributes, context, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
+  BatchSpanProcessor,
   ConsoleSpanExporter,
   SimpleSpanProcessor,
   type SpanExporter,
+  type SpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
+
+import type { Settings } from "./config.ts";
 
 const TRACER_NAME = "moonbeam-bakery-assistant";
 const MAX_CONTENT_CHARS = 4000;
 
 let recordContent = false;
+
+/** Where to send traces on Langfuse (an observability service); see `loadSettings`. */
+export interface LangfuseOptions {
+  publicKey: string;
+  secretKey: string;
+  /** The Langfuse host, for example https://us.cloud.langfuse.com (United States region). */
+  baseUrl: string;
+}
 
 export interface TelemetryOptions {
   serviceName: string;
@@ -19,19 +32,46 @@ export interface TelemetryOptions {
   exporter: "none" | "console" | SpanExporter;
   /** When true, question, prompt and answer text are attached to spans (capped at 4000 characters). */
   traceContent: boolean;
+  /** When set, every finished span is also sent to Langfuse (in batches, flushed on shutdown). */
+  langfuse?: LangfuseOptions | undefined;
+}
+
+/** Langfuse's OpenTelemetry endpoint; the same address and Basic login the Langfuse SDK uses. */
+function langfuseProcessor({ publicKey, secretKey, baseUrl }: LangfuseOptions): SpanProcessor {
+  const login = Buffer.from(`${publicKey}:${secretKey}`).toString("base64");
+  const exporter = new OTLPTraceExporter({
+    url: `${baseUrl}/api/public/otel/v1/traces`,
+    headers: { Authorization: `Basic ${login}`, "x-langfuse-ingestion-version": "4" },
+  });
+  return new BatchSpanProcessor({ exporter });
+}
+
+/** Starts tracing the way the settings ask (terminal output and/or Langfuse). */
+export function startTelemetry(settings: Settings): () => Promise<void> {
+  return initTelemetry({
+    serviceName: settings.serviceName,
+    exporter: settings.traceExporter,
+    traceContent: settings.traceContent,
+    langfuse: settings.langfuse,
+  });
 }
 
 /**
- * Turns tracing on. With exporter "none" nothing is installed, so every span call
- * below is a free no-op. Returns a function that flushes and switches tracing off.
+ * Turns tracing on. With exporter "none" and no Langfuse nothing is installed, so every
+ * span call below is a free no-op. Returns a function that flushes and switches tracing off.
  */
 export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
   recordContent = options.traceContent;
-  if (options.exporter === "none") return async () => {};
-  const exporter = options.exporter === "console" ? new ConsoleSpanExporter() : options.exporter;
+  const spanProcessors: SpanProcessor[] = [];
+  if (options.exporter !== "none") {
+    const exporter = options.exporter === "console" ? new ConsoleSpanExporter() : options.exporter;
+    spanProcessors.push(new SimpleSpanProcessor({ exporter }));
+  }
+  if (options.langfuse) spanProcessors.push(langfuseProcessor(options.langfuse));
+  if (spanProcessors.length === 0) return async () => {};
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": options.serviceName }),
-    spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    spanProcessors,
   });
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   trace.setGlobalTracerProvider(provider);

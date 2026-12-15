@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-
 import { EMBED_PROVIDER_NAMES, PROVIDER_NAMES, type ProviderName } from "./providers/index.ts";
+import type { LangfuseOptions } from "./telemetry.ts";
 
 export const CHUNK_SIZE = 500;
 export const CHUNK_OVERLAP = 100;
@@ -32,6 +32,8 @@ export interface Settings {
   traceExporter: "none" | "console";
   traceContent: boolean;
   serviceName: string;
+  /** Langfuse tracing, on only when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set. */
+  langfuse: LangfuseOptions | undefined;
 }
 
 const quoted = (names: string[]) =>
@@ -66,6 +68,13 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
         : `EMBED_PROVIDER must be ${quoted(EMBED_PROVIDER_NAMES)}, got "${embedProvider}".`,
     );
   }
+  const publicKey = trimmed(env.LANGFUSE_PUBLIC_KEY);
+  const secretKey = trimmed(env.LANGFUSE_SECRET_KEY);
+  if (Boolean(publicKey) !== Boolean(secretKey)) {
+    throw new Error(
+      "Langfuse needs both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY. Set both, or remove both to switch Langfuse off.",
+    );
+  }
   const rawPort = env.PORT ?? String(DEFAULT_PORT);
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -90,5 +99,13 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     traceExporter: exporter,
     traceContent: env.TRACE_CONTENT === "true",
     serviceName: env.OTEL_SERVICE_NAME ?? "moonbeam-bakery-assistant",
+    langfuse:
+      publicKey && secretKey
+        ? {
+            publicKey,
+            secretKey,
+            baseUrl: url(trimmed(env.LANGFUSE_BASE_URL), "https://us.cloud.langfuse.com"),
+          }
+        : undefined,
   };
 }

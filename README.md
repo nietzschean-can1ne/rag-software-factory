@@ -308,7 +308,7 @@ cp .env.example .env          # Windows: copy .env.example .env
 | `OTEL_TRACES_EXPORTER` | `none` (the example file sets `console`) | `none` or `console` (section 7) |
 | `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` | Name shown on traces |
 | `TRACE_CONTENT` | `false` (the example file sets `true`) | Also record question, prompt and answer text on traces |
-| `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | example file lists the base address `https://us.cloud.langfuse.com` and empty keys | Not read by any code yet; reserved for the future Langfuse ticket (section 12). The two keys are secrets |
+| `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | example file lists the base address `https://us.cloud.langfuse.com` and empty keys | Optional: send traces to Langfuse (see "Sending traces to Langfuse" in section 7). It is on only when both keys are set; the base address defaults to the United States host. The two keys are secrets |
 
 `.env` is listed in `.gitignore` so it is never committed. **Never put a real secret in `.env.example`**, which is committed and public. If `.env` is missing, Node prints `.env not found. Continuing without it.`; that is harmless.
 
@@ -331,6 +331,26 @@ POST /api/ask                          <- the whole request (or "ask" for the co
 Spans print when they *finish*, so you will see children before their parent. Ingest produces `ingest`, one `embeddings` span per file, and `lancedb.write`. Names and attributes follow the OpenTelemetry (OTel) "GenAI" naming conventions; the full list is in [`docs/design/monitoring.md`](docs/design/monitoring.md).
 
 With `TRACE_CONTENT=true` the question, the full prompt (which includes the retrieved passages) and the answer are also recorded, capped at 4,000 characters. Vectors, headers and environment variables are never recorded. Turn content off before pointing traces at any shared service. With the default (`none`), tracing costs nothing and prints nothing.
+
+### Sending traces to Langfuse (optional)
+
+**Langfuse** is a web dashboard for AI applications. It shows each question as a tree you can click through: what was searched, which model answered, how many tokens (the small pieces of text a model counts) went in and out, and how long each step took. Its free "Hobby" plan needs no credit card. This project always uses the **United States region**.
+
+1. Sign up at <https://us.cloud.langfuse.com> (choose the US region when asked), then create an organization and a project.
+2. In the project open **Settings -> API Keys** and create a key pair: a public key (`pk-lf-...`) and a secret key (`sk-lf-...`, shown only once).
+3. Paste both into your `.env` file (never commit it, and never paste keys into chat or an issue):
+
+   ```
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   ```
+
+   `LANGFUSE_BASE_URL` already says `https://us.cloud.langfuse.com`. Without the two keys Langfuse is off and the app behaves exactly as before; setting only one of them is an error.
+4. Run `npm run ask "When are you open on Sunday?"`, then open the **Tracing** page of your project. Traces appear within a few seconds.
+
+What you will see: one trace per question (named `bakery-question`) whose input is the customer's question and whose output is the answer and the ids of its sources. Inside it: a **retriever** step (the question, plus the ids and scores of the three passages found), an **embedding** step, and a **generation** step (the prompt, the answer, the model, the provider and the input and output token counts). `npm run ingest` appears as its own trace (`bakery-ingest`). The terminal output from `OTEL_TRACES_EXPORTER=console` keeps working beside it.
+
+Spans are sent in batches, so `npm run ask` and `npm run ingest` send what is left just before they exit, and `npm start` does the same when you press Ctrl+C. Because question, prompt and answer text only leave your computer when `TRACE_CONTENT=true`, set it to `false` if you do not want that text in Langfuse (you still get names, timings, models, token counts and source ids). API keys, vectors and environment variables are never recorded. If nothing shows up, check that the keys belong to the **US** project.
 
 ## 8. Project map
 
@@ -609,7 +629,7 @@ Every student runs **their own** factory on their own machine, with their own Gi
 > **Partly built.** Stage 1 (terminal tracing, section 7) works today. The rest is planned: [`docs/design/monitoring.md`](docs/design/monitoring.md).
 
 - **Stage 1 (done):** OpenTelemetry spans printed to the terminal.
-- **Stage 2:** send the same spans to **Langfuse**, a dashboard for AI applications (free tier, no card). We always use the **United States region**: `LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`. The keys go in `.env`, which stays out of git.
+- **Stage 2 (done):** the same spans are also sent to **Langfuse**, a dashboard for AI applications (free tier, no card). We always use the **United States region**: `LANGFUSE_BASE_URL=https://us.cloud.langfuse.com`. The keys go in `.env`, which stays out of git.
 - **Later:** a prettier terminal tree, a trace id on each response, thumbs up/down feedback sent to Langfuse, **Sentry** (error reports) and **Grafana** (charts) for a publicly hosted version, and tracing of the factory itself.
 
 ## 13. Troubleshooting
@@ -668,7 +688,7 @@ Each of these will be a written ticket for the factory (customer or owner reques
 - Better retrieval: hybrid keyword search (BM25, a classic word-matching score) plus vectors, and re-ranking
 - Checking that the model's `[n]` citations are valid
 - Command-line options: `--top-k`, `--min-score`, `--model`, `--filter`, `--show-context`, `--json`, `--stream`
-- Observability: Langfuse export, pretty terminal tree, trace ids, feedback scores, Sentry, Grafana
+- Observability: pretty terminal tree, trace ids, feedback scores, Sentry, Grafana
 - Public hosting
 
 ## 16. Glossary
@@ -694,7 +714,7 @@ Each of these will be a written ticket for the factory (customer or owner reques
 | **LanceDB** | The embedded vector database we use |
 | **LLM** (large language model) | An AI model that writes text, such as Gemini or llama3.2 |
 | **LTS** (long-term support) | A release that receives fixes for a long time |
-| **Langfuse** | A dashboard for AI traces (planned) |
+| **Langfuse** | A dashboard for AI traces (optional, see section 7) |
 | **npm** (Node Package Manager) | The tool that installs libraries and runs our `npm run ...` commands |
 | **Gemini** | Google's AI models, the default provider, reached with a free API key |
 | **Ollama** | The program that runs models on your own computer (optional provider) |

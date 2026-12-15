@@ -129,7 +129,9 @@ describe("ask traces", () => {
 
     const on = await traced(true, run);
     expect(byName(on, "ask").attributes["langfuse.observation.input"]).toBe("secret question");
-    expect(byName(on, "ask").attributes["langfuse.observation.output"]).toBe("FAKE ANSWER [1]");
+    const output = JSON.parse(String(byName(on, "ask").attributes["langfuse.observation.output"]));
+    expect(output.answer).toBe("FAKE ANSWER [1]");
+    expect(output.sources).toHaveLength(3);
     expect(
       String(byName(on, "text_completion").attributes["langfuse.observation.input"]),
     ).toContain("QUESTION: secret question");
