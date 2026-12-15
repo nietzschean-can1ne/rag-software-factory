@@ -1,5 +1,7 @@
 # Design: the software factory
 
+> **Status of this file: partly superseded.** The factory is being rebuilt on the **Open Factory Spec** (a published file-based format for software factories); see [`open-factory.md`](open-factory.md), approved 2026-12-14. Its phases 1 and 2 are built: the definition files in `factory/` (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`) and a runtime core in `factory-runtime/` that runs them with `npm run open-factory -- <issue#> --unsandboxed` (for humans only; never run for real). **This file describes the milestone 1 factory** (`npm run factory`), which still works beside the new runtime until phase 4 removes it. Decisions below that the rebuild replaces carry a **Superseded** note; the original text is kept as history.
+
 Status: approved. **Milestones 0 and 1 are built** (the app, and a one-shot local run of the factory). Everything marked **(planned)** is designed but not built yet. Decisions were made by the project owner on 2026-12-12. Model names and free-tier limits change over time; items marked **(verify)** must be checked again before you rely on them.
 
 This file is written for students. Every abbreviation is spelled out the first time it appears, and every decision has its own entry with **Decision**, **Why**, **What we gave up (tradeoff)** and **Alternatives considered**.
@@ -20,7 +22,7 @@ This file is written for students. Every abbreviation is spelled out the first t
 
 A **software factory** is a program that turns a written request into a tested code change without a human writing the code.
 
-A student writes a **ticket**: a GitHub **issue** (a request on the repository's GitHub page) filled in with a fixed form. The ticket says what the feature is, shows an example of using it, lists acceptance criteria, and includes a ready-made **acceptance test**: test code that fails today and must pass when the feature is done. The factory reads the ticket, asks a language model to write the change, and then **checks the change with the same automatic checks a human's change would face**. In the finished design the result is a **pull request** (a proposed change that people review before it joins the main code). In milestone 1 the result is a change sitting in a separate working folder for you to review.
+A student writes a **ticket**: a GitHub **issue** (a request on the repository's GitHub page) filled in with a fixed form. The ticket says what the feature is, shows an example of using it, lists acceptance criteria, and includes, in milestone 1, a ready-made **acceptance test**: test code that fails today and must pass when the feature is done. (The Open Factory rebuild removes that field: tickets are plain language and the factory writes the test; see `open-factory.md`, OF2.) The factory reads the ticket, asks a language model to write the change, and then **checks the change with the same automatic checks a human's change would face**. In the milestone 1 design the finished result is a **pull request** (a proposed change that people review before it joins the main code). In milestone 1 the result is a change sitting in a separate working folder for you to review.
 
 The problem it solves: a language model alone can write code that looks right and is wrong, or "pass" a test by changing the test. The factory wraps the model in rules (what it may edit, what must pass, who defines "done") so its output can be trusted as much as any other contributor's.
 
@@ -113,6 +115,8 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D1. The factory runs on each student's own computer
 
+> **Superseded in part** by `open-factory.md` (OF3 and OF4): the rebuilt factory is meant to run in GitHub Actions sandboxes (planned, phase 3), because model-written code should not run on a student's computer. Until then `npm run open-factory` also runs locally and needs `--unsandboxed`.
+
 - **Decision:** `npm run factory` runs locally. GitHub still hosts the repository, issues, pull requests and CI.
 - **Why:** every student owns their own factory, with their own key and their own GitHub login; nothing needs to be set up in the cloud; it behaves the same on Windows, macOS and Linux.
 - **What we gave up (tradeoff):** the tests the model's code runs on the student's computer. Mitigations: the agent can only propose text edits (it cannot run commands), protected paths cannot be edited, gates run with a scrubbed environment (D10), work happens in a separate worktree, and only trusted authors' tickets are accepted (D9). Running the gates inside Docker (a tool that runs programs in an isolated container) is a later hardening ticket **(planned)**.
@@ -127,17 +131,21 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D3. Our own small coding agent
 
+> **Superseded** by `open-factory.md` (OF5): in the rebuild each worker names a harness (agent program): `gemini` (default), `claude-code` or `codex`, and the runtime starts it. The built-in agent remains only in milestone 1.
+
 - **Decision:** a small built-in agent (`factory/agent.ts`): one model call that returns edits. It cannot run commands, read arbitrary files or touch protected paths.
 - **Why:** it is free, every prompt and reply can be saved and shown (good for teaching and for the course video), it fits free-tier request limits (one call, not dozens), and it is safe by construction.
 - **What we gave up (tradeoff):** it is weaker on large changes across many files, because it cannot explore the repository itself. Claude Code and opencode are later upgrades behind one setting, `FACTORY_AGENT=builtin|opencode|claude` **(planned, milestone 7; not read by milestone 1)**.
 - **Alternatives considered:** Claude Code (paid, a black box for teaching), opencode (extra tool to install), Aider (needs Python), OpenHands (needs Docker), the GitHub Copilot coding agent (paid).
 
-### D4. Gemini powers the factory; Ollama powers the app
+### D4. Gemini powers the factory; the app also uses Gemini by default
+
+> **Note:** the heading used to read "Ollama powers the app". That became false on 2026-12-14, when Gemini became the app's default provider (Ollama is optional). The decision text below is current; the "Why two models" and "Alternatives" lines are the original rationale and are kept as history. `open-factory.md` (OF5) sets `gemini-3.5-flash-lite` as the factory's model too, kept equal to `GEMINI_CHAT_MODEL` in `src/config.ts`.
 
 - **Decision:** the factory calls Gemini (Google's hosted model) through its OpenAI-compatible web address, with a free API key from Google AI Studio. The bakery app also uses Gemini by default (Ollama, a program that runs models on your own computer, is optional) and the factory uses the same model name as the app. The default factory model is `gemini-3.5-flash-lite` **(verify)**. The settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`, so any OpenAI-compatible service can replace it.
-- **Why two models:** writing correct code across several files needs a large model that a laptop cannot run. Answering a bakery question from three short passages works with a small local model, which is offline, private and needs no sign-up.
+- **Why two models (original rationale, superseded):** writing correct code across several files needs a large model that a laptop cannot run. Answering a bakery question from three short passages works with a small local model, which is offline, private and needs no sign-up.
 - **What we gave up (tradeoff):** the factory needs the internet and a key, and free-tier limits apply and change **(verify)**. On the free tier, Google may use prompts to improve its products, so never put private data in a ticket.
-- **Alternatives considered:** Gemini for both (the app would need a key and internet, share the quota, and send customer questions to Google); Ollama for both (the factory would be unreliable); a paid model (cost and card sign-up for students).
+- **Alternatives considered:** Gemini for both (the app would need a key and internet, share the quota, and send customer questions to Google; **this was later chosen** for the app); Ollama for both (the factory would be unreliable); a paid model (cost and card sign-up for students).
 
 ### D5. Edits are SEARCH/REPLACE blocks checked with Zod
 
@@ -161,6 +169,8 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 - **Alternatives considered:** a separate AI "spec agent" (more cost, less predictable); free-form issues (hard to validate).
 
 ### D8. The owner writes the locked acceptance test
+
+> **Superseded** by `open-factory.md` (OF2 and OF6): tickets contain no code, and the factory writes the test. The locked-test commit and the guard stay; "a ticket without a test is rejected" no longer applies in the rebuild. Milestone 1 still behaves as described here.
 
 - **Decision:** the acceptance test comes from the ticket, is saved as `test/acceptance/issue-N.test.ts` and committed before the agent runs. The agent may not change it, and the guard checks it again.
 - **Why:** the strongest protection against cheating is that a human defines "done". The model cannot weaken a test it cannot touch.
@@ -194,17 +204,21 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D12. Gates, their order, and one shared definition of "passing"
 
-- **Decision:** the order, cheapest first: a **format fix** (not a gate), then **guard**, **typecheck** (`tsc --noEmit`, the TypeScript compiler checking types), **lint** (Biome), **test** (Vitest, offline, using a pretend Ollama server), **build**. In CI there is also **gitleaks** (a secret scanner). `npm run verify` runs `factory/gates.ts`, the same list the factory uses (without the fix step and the guard, which only make sense for a factory change).
+> **Note:** the rebuild keeps these checks as `x-checks` (extension fields) in `factory-runtime/checks.ts`, reusing `factory/gates.ts` and `factory/guard.ts` (`open-factory.md`, section 7).
+
+- **Decision:** the order, cheapest first: a **format fix** (not a gate), then **guard**, **typecheck** (`tsc --noEmit`, the TypeScript compiler checking types), **lint** (Biome), **test** (`npm run test:unit`: Vitest, offline, using pretend Gemini and Ollama servers), **build**. In CI there is also **gitleaks** (a secret scanner). `npm run verify` runs `factory/gates.ts`, the same list the factory uses (without the fix step and the guard, which only make sense for a factory change).
 - **Why:** cheap checks first means a failure is found in seconds and the slow ones are skipped. One shared definition of "passing" means a human, the factory and CI can never disagree about it. Biome is used instead of ESLint (the other common linter) because it is one tool with almost no configuration.
 - **What we gave up (tradeoff):** the first failure hides later ones, so a student may fix problems one at a time. CI still runs its steps separately on three operating systems.
 - **Alternatives considered:** running every gate and listing all failures (slower, noisier feedback for the model); ESLint plus Prettier (two tools, more configuration).
 
 ### D13. Answer quality is evaluated later, not in the gates
 
+> **Scope:** the "fake server only" rule below is a milestone 1 test rule for the fast suite and the gates. Real Gemini is allowed in the browser test and smoke checks (decision 2026-12-14). `open-factory.md` plans scorers and benchmarks as phase 5.
+
 - **Decision:** checking the quality of the app's answers (a golden question list, real-model retrieval checks, optionally Promptfoo, a tool that scores model answers) is deferred to milestone 6 **(planned)**.
 - **Why:** tests against a fake server prove features deterministically. A model-based judge can disagree with itself from one run to the next, which would make the inner loop unstable and break self-repair.
 - **What we gave up (tradeoff):** until then the factory cannot tell whether a change made answers worse in real use. Retrieval-related tickets need a human look.
-- **Alternatives considered:** a real-model judge in every run (flaky, slow, needs Ollama everywhere).
+- **Alternatives considered:** a real-model judge in every run (flaky, slow, and needs a real model, such as Gemini with a key or Ollama installed, everywhere).
 
 ### D14. Pull requests use the student's own `gh` login
 
@@ -282,6 +296,8 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ## 7. Milestone roadmap
 
+> **Superseded in part.** This roadmap belongs to the milestone 1 factory. The rebuild's phases (1 and 2 built; 3 cloud, 4 plain-language issue form and removal of milestone 1 code, 5 scorers and benchmarks planned) are in `open-factory.md`, section 6, and replace M2 to M5 where they overlap. M6 and M7 ideas are partly covered by OF5 and phase 5.
+
 | Milestone | What it adds | Status |
 | --- | --- | --- |
 | M0 | The app, CI, `AGENTS.md`, the ticket form | **Done** |
@@ -317,14 +333,15 @@ Also planned, without a milestone: Docker isolation for the gates (D1) and sendi
 | **Events file** (`events.jsonl`) | A log with one JSON (JavaScript Object Notation) record per line |
 | **Gate** | An automatic check that must pass: guard, typecheck, lint, test, build |
 | **gh** | GitHub's command-line program |
-| **Gemini** | Google's hosted language model, used by the factory |
+| **Gemini** | Google's hosted language model, used by the factory and, by default, by the bakery app |
 | **gitleaks** | A scanner that finds accidentally committed secrets |
 | **Guard** | The gate that re-checks the final list of changed files against the rules |
 | **Inner loop / outer loop** | Edit-check-repair on the computer / ticket-pull-request-CI-merge on GitHub |
 | **Issue** | A request on a repository's GitHub page; here, the ticket |
 | **Langfuse** | A dashboard for AI application traces (planned) |
 | **Lint** | Automatic style and likely-mistake checks |
-| **Ollama** | A program that runs language models on your own computer; powers the bakery app |
+| **Ollama** | A program that runs language models on your own computer; the optional offline choice for the bakery app (Gemini is the default) |
+| **Open Factory Spec** | A published file-based format for describing a software factory; our rebuild follows it (`open-factory.md`) |
 | **Pull request** | A proposed change that people review before it joins the main code |
 | **Red-green check** | Proof that a new test fails before the change and passes after (planned) |
 | **Scrubbed environment** | A reduced set of environment variables given to the gates, with secrets removed |

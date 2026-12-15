@@ -8,7 +8,7 @@ Status: approved; stage 1 (terminal tracing) is built in version zero. Facts wer
 - Self-hosting Langfuse needs Docker and six services (about 15.5 GiB of RAM at minimum): too heavy for student laptops.
 - `@langfuse/otel` pins the deprecated OpenTelemetry 2.x and drops non-GenAI spans by default, so we do not use it. Langfuse accepts plain OTLP over HTTP at `<base>/api/public/otel/v1/traces` with a Bearer secret key, the `langfuse-project-id` header and `x-langfuse-ingestion-version: 4` (verify).
 - OpenTelemetry JavaScript 3.x needs Node 22.15 or later. `@opentelemetry/sdk-trace` replaces `sdk-trace-base` and `sdk-trace-node`, and no longer reads `OTEL_*` variables, so our code reads them. We avoid `sdk-node` (about 25 packages) and auto-instrumentation.
-- The GenAI semantic conventions are still in Development status. Operation names: `embeddings`, `retrieval`, `text_completion`, `chat`. Providers: `ollama`, `gcp.gemini`. Content attributes are opt-in.
+- The GenAI semantic conventions are still in Development status. Operation names: `embeddings`, `retrieval`, `text_completion`, `chat`. Providers in the convention: `ollama`, `gcp.gemini`; our code sets `gen_ai.provider.name` to the provider setting, `gemini` (default) or `ollama`. Content attributes are opt-in.
 - Grafana Cloud free: 50 GB of logs and traces, 10k metric series, 14 days of retention (verify). Sentry Developer: 1 user, about 5k errors a month; use it for errors only.
 
 ## Decisions
@@ -23,22 +23,24 @@ Status: approved; stage 1 (terminal tracing) is built in version zero. Facts wer
 
 ```text
 POST /api/ask   (or "ask" for the command line)
-├── embeddings nomic-embed-text
+├── embeddings <embedding model>
 ├── retrieval
 ├── prompt.build
-└── text_completion llama3.2
+└── text_completion <chat model>
 
 ingest
-├── embeddings nomic-embed-text   (one per file)
+├── embeddings <embedding model>   (one per file)
 └── lancedb.write
 ```
+
+`<embedding model>` and `<chat model>` are the model names of the chosen provider: `gemini-embedding-001` and `gemini-3.5-flash-lite` with Gemini (the default), `nomic-embed-text` and `llama3.2` with Ollama.
 
 | Span | Attributes |
 | --- | --- |
 | root | `http.request.method`, `http.route`, `http.response.status_code`, `rag.answer.refused`, `rag.sources.count` |
-| `embeddings` | `gen_ai.operation.name`, `gen_ai.provider.name=ollama`, `gen_ai.request.model`, `rag.embed.inputs` |
+| `embeddings` | `gen_ai.operation.name`, `gen_ai.provider.name` (`gemini` or `ollama`), `gen_ai.request.model`, `rag.embed.inputs` |
 | `retrieval` | `gen_ai.operation.name=retrieval`, `rag.retrieval.top_k`, `rag.retrieval.results` (ids and scores as a JSON string), `rag.retrieval.top_score` |
-| `text_completion` | `gen_ai.request.model`, `gen_ai.request.temperature`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.finish_reasons`, `rag.ollama.load_ms` |
+| `text_completion` | `gen_ai.request.model`, `gen_ai.request.temperature`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.finish_reasons`, `rag.ollama.load_ms` (**Ollama only**: model load time, absent with Gemini) |
 | `ingest` | `rag.files`, `rag.chunks`; `lancedb.write` has `rag.chunks` |
 
 Failures set the span status to error and record the exception.
@@ -49,7 +51,7 @@ Vectors, keys, headers, IP addresses, environment variables and chunk text as se
 
 ## Tests (`test/telemetry.test.ts`)
 
-An injected in-memory exporter checks: the span tree and a single trace id; retrieval ids equal the sources returned; GenAI attributes; the content switch (off by default, on when enabled); no vectors or chunk text; error status when Ollama fails; no recording when the exporter is `none`; ingest spans.
+An injected in-memory exporter checks: the span tree and a single trace id; retrieval ids equal the sources returned; GenAI attributes; the content switch (off by default, on when enabled); no vectors or chunk text; error status when Gemini or Ollama fails; no recording when the exporter is `none`; ingest spans.
 
 ## Later tickets
 
@@ -60,6 +62,6 @@ An injected in-memory exporter checks: the span tree and a single trace id; retr
 - T5 Sentry for errors (hosted)
 - T6 Grafana metrics (hosted)
 
-## Factory tracing (owner-built later)
+## Factory tracing
 
-One trace per ticket run (`factory.run`, session id `issue-N`) with children `factory.ticket.parse`, `factory.attempt` (a `chat` span for Gemini plus `factory.edits.apply` with refused-edit events and one `factory.gate` per gate with exit code and first error), and `factory.publish`. `factory/events.ts` keeps `events.jsonl` and also adds span events. Gates run with a scrubbed environment; gitleaks gets custom rules for `sk-lf-` and `pk-lf-` keys; CI uses exporter `none`.
+The milestone 1 factory already records most of this (`factory/run.ts`, `factory/events.ts`); `factory.publish` is still planned (see `factory.md`; the rebuild in `open-factory.md` reuses the same tracing code). One trace per ticket run (`factory.run`, session id `issue-N`) with children `factory.ticket.parse`, `factory.attempt` (a `chat` span for Gemini plus `factory.edits.apply` with refused-edit events and one `factory.gate` per gate with exit code and first error), and `factory.publish`. `factory/events.ts` keeps `events.jsonl` and also adds span events. Gates run with a scrubbed environment; gitleaks gets custom rules for `sk-lf-` and `pk-lf-` keys; CI uses exporter `none`.
