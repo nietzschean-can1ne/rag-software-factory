@@ -24,6 +24,17 @@ workerDefaults:
     model: gemini-3.5-flash-lite
     auth: { source: secret, secretName: GEMINI_API_KEY }
   runner: linux
+# Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them):
+#   x-max-turns        most turns (model call plus tool use rounds) the agent may take. Passed to
+#                      Gemini CLI as model.maxSessionTurns; the other agent programs have no such setting.
+#   x-token-budget     most INPUT tokens a stage may use over all its attempts, checked by the
+#                      "token-budget" check. Input tokens are what the free tier limits (250,000 per
+#                      minute on gemini-3.5-flash-lite) and each turn resends the whole conversation, so
+#                      this is the number that grows fastest.
+#   x-timeout-minutes  wall-clock time before the agent program is killed. 15 when not set.
+# Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
+# token-budget is listed first: a stage that is over budget stops there and is not retried.
+# implement reads the most and has a second attempt, so it is the largest. handoff only summarises.
 blueprint:
   worker: foreman
   start:
@@ -33,6 +44,11 @@ blueprint:
       worker: foreman
       prompt: { file: stages/triage.md }
       outputs: "'ready', or a list of what the ticket is missing."
+      x-max-turns: 10
+      x-token-budget: 150000
+      x-timeout-minutes: 5
+      x-checks: [token-budget]
+      x-on-check-failure: handoff
       to:
         - stage: write-tests
           when: The ticket is ready.
@@ -44,18 +60,26 @@ blueprint:
       outputs: The acceptance test file, which fails today.
       # Our extensions (decisions OF6 to OF8): checks the runtime itself runs after this stage, and
       # where to go when they still fail after a second attempt.
-      x-checks: [acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
+      x-max-turns: 25
+      x-token-budget: 400000
+      x-timeout-minutes: 10
+      x-checks: [token-budget, acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
       x-on-check-failure: handoff
       to: implement
     implement:
       worker: implementer
       prompt: { file: stages/implement.md }
       outputs: The changed files and the check results.
-      x-checks: [protected-paths, locked-test-unchanged, verify]
+      x-max-turns: 40
+      x-token-budget: 600000
+      x-timeout-minutes: 15
+      x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
     handoff:
       worker: foreman
       prompt: { file: stages/handoff.md }
       outputs: A short report for the issue.
+      x-max-turns: 5
+      x-timeout-minutes: 5
       to: end

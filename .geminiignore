@@ -1,0 +1,17 @@
+# Files Gemini CLI must not read. Every token it reads is sent to the model again on each turn, and the
+# free tier allows only 250,000 input tokens per minute. Format: like .gitignore
+# (https://geminicli.com/docs/cli/gemini-ignore/). Gemini CLI also skips what .gitignore lists.
+node_modules/
+dist/
+data/
+screenshots/
+.factory/
+coverage/
+test-results/
+playwright-report/
+package-lock.json
+*.lance
+*.log
+*.png
+*.jpg
+*.map

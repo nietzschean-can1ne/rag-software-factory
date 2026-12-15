@@ -171,7 +171,12 @@ jobs:
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
           # The hidden marker the main-push retry reads to count tries (factory-runtime/retry.ts).
-          printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}")" >> comment.md
+          # A run the model's usage limit stopped says so (reason=rate-limited) and is not counted.
+          reason=""
+          if [ -f "${dir}/result.json" ] && [ "$(jq -r '.rateLimited // false' "${dir}/result.json")" = "true" ]; then
+            reason="rate-limited"
+          fi
+          printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}" "${reason}")" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md
 
       # Exactly one status label: done, needs info (ticket or model problem) or failed (the
