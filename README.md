@@ -97,7 +97,7 @@ sequenceDiagram
     participant U as Customer (public/index.html)
     participant S as server.ts
     participant A as answer.ts (answerQuestion)
-    participant L as llm.ts (Gemini or Ollama)
+    participant L as llm.ts (the chosen LLM provider)
     participant D as store.ts (LanceDB)
     U->>S: POST /api/ask {"question": "..."}
     S->>S: validate: JSON, non-empty text, at most 500 characters
@@ -204,11 +204,11 @@ If the key is missing, the app stops with a message that says where to get one.
 
 1. Install Ollama: `winget install Ollama.Ollama` (Windows), `brew install ollama` then `brew services start ollama` (macOS), or `curl -fsSL https://ollama.com/install.sh | sh` (Linux).
 2. Download the models: `ollama pull nomic-embed-text` and `ollama pull llama3.2`.
-3. Put `MODEL_PROVIDER=ollama` in your `.env` file (or set it in the terminal), then run `npm run ingest` and `npm start`.
+3. Put `LLM_PROVIDER=ollama` in your `.env` file (or set it in the terminal), then run `npm run ingest` and `npm start`.
 
 **Switching providers needs a fresh ingest.** Gemini and Ollama turn text into different numbers, so a database built by one cannot be searched with the other. The app records which provider and model built the database. If the setting no longer matches, `npm run ask` and the web page say so and tell you to run `npm run ingest` again, which rebuilds the database (a few seconds).
 
-If your computer is short of memory, you can use the smaller model `llama3.2:1b` by changing `OLLAMA_CHAT_MODEL` in [`src/config.ts`](src/config.ts) (and pulling that model).
+If your computer is short of memory, you can use the smaller model `llama3.2:1b` by changing `CHAT_MODEL` in [`src/providers/ollama.ts`](src/providers/ollama.ts) (and pulling that model).
 
 ### What `npm start` does
 
@@ -268,10 +268,10 @@ cp .env.example .env          # Windows: copy .env.example .env
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MODEL_PROVIDER` | `gemini` | Which AI service answers: `gemini` (default) or `ollama` (optional, offline). After changing it, run `npm run ingest` again |
-| `GEMINI_API_KEY` | unset | Your free Gemini key. **The one secret the app needs** unless `MODEL_PROVIDER=ollama`. Never commit it |
+| `LLM_PROVIDER` | `gemini` | Which AI service answers: `gemini` (default) or `ollama` (optional, offline). After changing it, run `npm run ingest` again |
+| `GEMINI_API_KEY` | unset | Your free Gemini key. **The one secret the app needs** unless `LLM_PROVIDER=ollama`. Never commit it |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Where Gemini is reached. Only the tests change this (they point it at a pretend server) |
-| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening (used only with `MODEL_PROVIDER=ollama`) |
+| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is listening (used only with `LLM_PROVIDER=ollama`) |
 | `PORT` | `2253` | Web server port |
 | `NO_OPEN` | unset | Set to any value to stop `npm start` opening a browser |
 | `DOCS_DIR` | `bakery-docs` | Folder of documents to ingest |
@@ -286,7 +286,7 @@ cp .env.example .env          # Windows: copy .env.example .env
 
 `.env` is listed in `.gitignore` so it is never committed. **Never put a real secret in `.env.example`**, which is committed and public. If `.env` is missing, Node prints `.env not found. Continuing without it.`; that is harmless.
 
-The factory settings are read only by `npm run factory`, not by the app. The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) because changing them requires re-ingesting.
+The factory settings are read only by `npm run factory`, not by the app. The models and chunk sizes are not settings; they are constants at the top of [`src/config.ts`](src/config.ts) (chunk sizes) and in each provider file in [`src/providers/`](src/providers) (models) because changing them requires re-ingesting.
 
 ## 7. Seeing inside: tracing
 
@@ -312,11 +312,13 @@ With `TRACE_CONTENT=true` the question, the full prompt (which includes the retr
 bakery-docs/         the bakery's documents (the only knowledge the app has)
 public/index.html    the chat page (plain HTML + JavaScript, no framework)
 src/
-  config.ts          constants (models, chunk size, top 3) and settings from environment variables
+  config.ts          constants (chunk size, top 3) and settings from environment variables
   types.ts           shared data shapes
   chunk.ts           cut text into overlapping chunks
   similarity.ts      cosine similarity (reference) and distance -> score
-  llm.ts             the ONLY file that talks to Gemini or Ollama (embed, generate, friendly errors)
+  llm.ts             the ONLY file the app calls for embeddings and answers (embed, generate); names no provider
+  errors.ts          AppError: a message that is safe to show the user
+  providers/         one small file per LLM provider: gemini.ts, ollama.ts, types.ts (the shared interface), index.ts (where providers are chosen)
   store.ts           the ONLY file that talks to LanceDB (write, search)
   prompt.ts          prompt text, sources list
   answer.ts          answerQuestion: the whole question flow
@@ -362,14 +364,24 @@ For each choice: what it is, why we picked it, and what we passed over.
 - **gemini-embedding-001** (embeddings): turns text into numbers. We ask for 768 numbers per text and say whether the text is a document or a query.
 - **gemini-3.5-flash-lite** (answers): a fast, small chat model on the free tier. Google changes which models are free, so check the [rate limits page](https://ai.google.dev/gemini-api/docs/rate-limits) if answers stop working.
 
-**Ollama** is a free program that runs AI models on your own computer and offers them over a local web address (`http://localhost:11434`). It is the **optional** choice (`MODEL_PROVIDER=ollama`) when you want **no account, no key, no cost, no internet and no data leaving your machine**. It uses two models:
+**Ollama** is a free program that runs AI models on your own computer and offers them over a local web address (`http://localhost:11434`). It is the **optional** choice (`LLM_PROVIDER=ollama`) when you want **no account, no key, no cost, no internet and no data leaving your machine**. It uses two models:
 
 - **nomic-embed-text:** a small, accurate, free embedding model made for retrieval. Needs the `search_document:` / `search_query:` prefixes described above.
 - **llama3.2:** a small chat model from Meta that fits an ordinary laptop. Small models sometimes ignore instructions; that is a real limit (section 14), and why the app shows its sources.
 
-Both providers are called through their web interfaces with Node's built-in `fetch`, so there is no AI library to learn, and only [`src/llm.ts`](src/llm.ts) talks to either of them. **Passed over:** other cloud AI services (more accounts and money, and they send your data away just as Gemini does).
+Both providers are called through their web interfaces with Node's built-in `fetch`, so there is no AI library to learn, and only [`src/llm.ts`](src/llm.ts) talks to them: it picks the provider file in [`src/providers/`](src/providers) that `LLM_PROVIDER` names and passes the work on. **Passed over:** other cloud AI services (more accounts and money, and they send your data away just as Gemini does).
 
 The software factory also uses Gemini (section 11): the same service, a different job and a different key setting.
+
+### Adding another LLM provider
+
+The app talks to the LLM (large language model) in one place, [`src/llm.ts`](src/llm.ts). It never names a provider; it asks the provider file chosen by `LLM_PROVIDER`. To add one (say OpenAI or Claude):
+
+1. **Write one file**, `src/providers/<name>.ts`, modelled on [`gemini.ts`](src/providers/gemini.ts) or [`ollama.ts`](src/providers/ollama.ts). It exports a function that returns an object matching the `LlmProvider` interface in [`src/providers/types.ts`](src/providers/types.ts): a `name`, an `embedModel` and a `chatModel`, plus `assertReady()` (throw a friendly `AppError` when, for example, the key is missing), `embed(kind, texts)` (one vector per text) and `generate(prompt)` (the answer text). Keep advice that only applies to this provider (where to get a key, which command downloads a model) inside this file.
+2. **Add one line** to the map in [`src/providers/index.ts`](src/providers/index.ts), for example `openai: (s) => createOpenai(s.openaiApiKey)`. This is the only place providers are chosen, and `LLM_PROVIDER` accepts the new name automatically.
+3. **Add its settings** (such as `OPENAI_API_KEY`) to `Settings` and `loadSettings()` in [`src/config.ts`](src/config.ts) and list them in [`.env.example`](.env.example). Provider settings keep the provider name in them because they belong to that provider.
+4. **Add a fake server** like [`test/helpers/fakeGemini.ts`](test/helpers/fakeGemini.ts) and a test file, so the fast tests stay offline and free.
+5. **Re-ingest** (`npm run ingest`) when you switch. The database remembers which provider and embedding model made its vectors, and the app refuses to mix them.
 
 ### LanceDB (versus a JSON file or other vector databases)
 
@@ -504,7 +516,7 @@ The bakery app uses **Gemini** by default: one free key, no model download, and 
 | Limits | Free-tier rate limits (a limited number of requests per minute and per day); a busy class can hit them | None, but speed depends on your computer |
 | Privacy of free-tier data | Google may use free-tier data to improve its products (see [Google's terms](https://ai.google.dev/gemini-api/terms)) | Not applicable |
 
-Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service and the same model as the app (`GEMINI_CHAT_MODEL` in `src/config.ts`) for a different job, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-3.5-flash-lite`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service and the same model as the app (`CHAT_MODEL` in `src/providers/gemini.ts`) for a different job, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `LLM_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-3.5-flash-lite`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
 
 ### Settings and the Gemini key
 
@@ -554,12 +566,12 @@ Every student runs **their own** factory on their own machine, with their own Gi
 
 | Symptom | Likely cause and fix |
 | --- | --- |
-| `GEMINI_API_KEY is not set` | You are on the default Gemini provider without a key. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), put it after `GEMINI_API_KEY=` in `.env` (copy `.env.example` first), or set `MODEL_PROVIDER=ollama`. Status 503. |
+| `GEMINI_API_KEY is not set` | You are on the default Gemini provider without a key. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), put it after `GEMINI_API_KEY=` in `.env` (copy `.env.example` first), or set `LLM_PROVIDER=ollama`. Status 503. |
 | `Gemini did not accept the API key` | The key is wrong, expired or revoked (Gemini answered 401 or 403). Check `GEMINI_API_KEY` in `.env` for stray spaces or quotes, or create a new key. The app shows this as 503. |
 | `Gemini says too many requests were sent` | You hit the free-tier limit (Gemini answered 429). Wait a minute and ask again; a busy class sharing one key can hit it. See [Google's rate limits](https://ai.google.dev/gemini-api/docs/rate-limits). |
-| `Cannot reach Gemini` | No internet connection or Google is unreachable. Check your network, or set `MODEL_PROVIDER=ollama` to work offline. |
-| `The bakery database was built with ..., but the app is now set to ... Re-run: npm run ingest` | You changed `MODEL_PROVIDER` (or the database came from an older version). The two providers make incompatible numbers, so run `npm run ingest` to rebuild the database. |
-| `Cannot reach Ollama at http://localhost:11434` | (Only with `MODEL_PROVIDER=ollama`.) Ollama is not running. Open the Ollama app (Windows, macOS) or run `ollama serve` (Linux). |
+| `Cannot reach Gemini` | No internet connection or Google is unreachable. Check your network, or set `LLM_PROVIDER=ollama` to work offline. |
+| `The bakery database was built with ..., but the app is now set to ... Re-run: npm run ingest` | You changed `LLM_PROVIDER` (or the database came from an older version). The two providers make incompatible numbers, so run `npm run ingest` to rebuild the database. |
+| `Cannot reach Ollama at http://localhost:11434` | (Only with `LLM_PROVIDER=ollama`.) Ollama is not running. Open the Ollama app (Windows, macOS) or run `ollama serve` (Linux). |
 | `Ollama does not have the model "llama3.2". Run: ollama pull llama3.2` | Run exactly that command (also `ollama pull nomic-embed-text`). |
 | `Port 2253 is already in use` | Another copy is running, or another program has the port. Stop it, or choose another: `PORT=2300 npm start` (PowerShell: `$env:PORT=2300; npm start`). |
 | The browser did not open | Open the printed address yourself. Browser opening is skipped if `CI` or `NO_OPEN` is set. |

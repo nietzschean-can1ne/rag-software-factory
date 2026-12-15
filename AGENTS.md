@@ -15,7 +15,7 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
 | `npm run build`                                           | `tsc` to `dist/`                                                |
-| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs a Gemini key, or Ollama with `MODEL_PROVIDER=ollama`)|
+| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs a Gemini key, or Ollama with `LLM_PROVIDER=ollama`)|
 
 Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
@@ -27,10 +27,12 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
 | File                | Job                                                                                   |
 | ------------------- | ------------------------------------------------------------------------------------- |
-| `src/config.ts`     | Constants (models, chunk size, top 3) and `loadSettings()` from environment variables |
+| `src/config.ts`     | Constants (chunk size, top 3) and `loadSettings()` from environment variables (`LLM_PROVIDER` picks the provider) |
 | `src/chunk.ts`      | `chunkText`: 500-character windows, 100 overlap, CRLF normalized                      |
 | `src/similarity.ts` | `cosineSimilarity` (reference/tests) and `distanceToScore`                            |
-| `src/llm.ts`        | The only code that talks to Gemini or Ollama: `embed`, `generate`, friendly `AppError`s|
+| `src/llm.ts`        | The only module the app calls for embeddings and answers (`embed`, `generate`); names no provider, picks one from settings, adds the trace spans |
+| `src/providers/`    | One small file per LLM (large language model) provider: `gemini.ts`, `ollama.ts` (each holds its models, its HTTP calls and its provider-specific error advice); `types.ts` is the shared interface; `index.ts` is the one map where providers are chosen |
+| `src/errors.ts`     | `AppError`: a message safe to show the user, with an HTTP status |
 | `src/store.ts`      | The only code that talks to LanceDB: `writeChunks`, `searchChunks`                    |
 | `src/types.ts`      | Shared types: `Chunk`, `ScoredChunk`, `SourceRef`, `Answer`                             |
 | `src/open-browser.ts` | `openBrowser`: opens a URL or file in the default browser (used by `start.ts` and `browser/run.ts`) |

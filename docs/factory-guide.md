@@ -1,6 +1,6 @@
 # The software factory: a student guide (milestone 1)
 
-> **Which factory is current?** This guide covers the milestone 1 factory, the one that runs today with `npm run factory`. It is being rebuilt on the Open Factory Spec (a portable YAML-and-Markdown format for software factories); see [`design/open-factory.md`](design/open-factory.md). The new runtime (`npm run open-factory`) has not been run for real yet, so follow this guide. The default model is the same Gemini model the app uses (`GEMINI_CHAT_MODEL` in `src/config.ts`).
+> **Which factory is current?** This guide covers the milestone 1 factory, the one that runs today with `npm run factory`. It is being rebuilt on the Open Factory Spec (a portable YAML-and-Markdown format for software factories); see [`design/open-factory.md`](design/open-factory.md). The new runtime (`npm run open-factory`) has not been run for real yet, so follow this guide. The default model is the same Gemini model the app uses (`GEMINI_CHAT_MODEL` in `src/providers/gemini.ts`).
 
 
 This guide shows you how to use the factory from start to finish: set it up, write a ticket, run it, read the result, turn the result into a pull request, and fix the most common problems.

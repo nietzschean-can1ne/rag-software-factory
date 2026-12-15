@@ -25,7 +25,7 @@ let env: NodeJS.ProcessEnv;
 beforeAll(async () => {
   fake = await startFakeOllama();
   tmp = await mkdtemp(join(tmpdir(), "bakery-e2e-"));
-  env = appEnv({ MODEL_PROVIDER: "ollama", OLLAMA_HOST: fake.url, DB_PATH: join(tmp, "db") });
+  env = appEnv({ LLM_PROVIDER: "ollama", OLLAMA_HOST: fake.url, DB_PATH: join(tmp, "db") });
 });
 
 afterAll(async () => {

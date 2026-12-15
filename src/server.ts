@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { SpanStatusCode } from "@opentelemetry/api";
 import { answerQuestion } from "./answer.ts";
 import { HOST, MAX_QUESTION_LENGTH, type Settings } from "./config.ts";
-import { AppError } from "./llm.ts";
+import { AppError } from "./errors.ts";
 import { withSpan } from "./telemetry.ts";
 
 const MAX_BODY_BYTES = 10_000;
