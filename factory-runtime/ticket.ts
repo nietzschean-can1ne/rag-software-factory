@@ -15,7 +15,7 @@ export type PlainTicketResult =
   { ok: true; ticket: PlainTicket } | { ok: false; problems: string[] };
 
 /** Tickets start work that runs code, so only trusted authors count (decision OF9). */
-const TRUSTED_AUTHORS = ["OWNER", "MEMBER", "COLLABORATOR"];
+export const TRUSTED_AUTHORS = ["OWNER", "MEMBER", "COLLABORATOR"];
 
 export function parsePlainTicket(issue: RawIssue): PlainTicketResult {
   if (!TRUSTED_AUTHORS.includes(issue.authorAssociation)) {

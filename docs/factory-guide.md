@@ -26,7 +26,28 @@ This is the way to use the factory. You write an ordinary GitHub issue, add one 
    - **Needs more detail:** the factory's triage step (a first read of the ticket) lists exactly what is missing. Edit the issue, then remove and add the `factory` label again to run it again. Nothing was built and no pull request was opened.
    - **Checks failed:** the comment names the check and what went wrong. No pull request is opened. The run's event log, attached to the run on the Actions page (artifact `factory-issue-N`), has the details.
 
-To run the factory again on the same issue, remove the label and add it again. If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
+### Status labels and running again
+
+After every run the issue has exactly one status label (the others are removed):
+
+| Label | Meaning | What to do |
+| ----- | ------- | ---------- |
+| `factory: done` | A draft pull request was opened | Review it |
+| `factory: needs info` | Triage handed the ticket back, or the checks still failed after the second try (a ticket or model problem) | Edit the issue, or comment `/factory` |
+| `factory: failed` | The factory stopped with an error (a factory or infrastructure bug) | Wait for a fix on `main`, or comment `/factory` |
+
+The owner can create them once with `gh label create "factory: done" --color 0e8a16`, `gh label create "factory: needs info" --color fbca04` and `gh label create "factory: failed" --color d93f0b`; the workflow also creates any that are missing.
+
+Ways to run again (a run for the same issue waits if one is already going):
+
+- **Edit the issue** while it has `factory` and `factory: needs info`.
+- **Comment `/factory`** (nothing else in the comment) on the issue. Only the owner, members and collaborators count. The factory reacts with 👀 so you know it saw it.
+- **Run workflow:** Actions tab, *Factory*, *Run workflow*, type the issue number (leave *auto_attempt* at 0).
+- **Automatically when `main` changes:** every push to `main` starts the factory for open issues labelled `factory` and `factory: failed`, because the push may contain the fix. Each factory comment on an issue ends with a hidden marker (`factory-run auto=N main=<commit>`) that records how many automatic tries there have been and which `main` commit the last run used. An issue is skipped when its last run already used the current commit. After 3 automatic tries the factory comments once that it is waiting for the owner. Any run you start yourself (label, edit, `/factory`, button) resets the count.
+
+Inside a run, a model call that fails with a rate limit (HTTP 429) or a network error is tried again up to two more times, after waiting 5 and then 20 seconds.
+
+If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
 
 ### Why the checks are started by hand on the factory's branch
 

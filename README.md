@@ -361,7 +361,7 @@ browser/             the Playwright browser test (app.spec.ts), the runner behin
 docs/design/         the approved designs: README.md (overview), rag-app.md, factory.md, open-factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
-.github/             Workflows: ci.yml (automatic checks) and factory.yml (builds an issue when it gets the `factory` label)
+.github/             Workflows: ci.yml (automatic checks) and factory.yml (builds an issue when it gets the `factory` label, and retries) and factory-retry.yml (starts failed issues again when `main` changes)
 AGENTS.md            quick map and rules for AI coding agents
 .env.example         every setting, documented
 ```
@@ -502,9 +502,12 @@ The factory runs on GitHub, not on your computer. You write a normal GitHub **is
 3. **Watch the run.** Open the repository's *Actions* tab and click the *Factory* run for your issue. The log shows each step.
 4. **Read the result on the issue.** The factory comments with what happened:
    - *Built:* a link to a draft pull request. Its description starts with `Closes #N`, so merging it closes the issue. Its automatic checks run on the branch `factory/issue-N`. You read the changes and decide whether to merge.
-   - *Needs more detail:* a list of what is missing. Edit the issue, remove the label and add it again.
+   - *Needs more detail:* a list of what is missing. Edit the issue: the factory runs again by itself.
    - *Checks failed:* which check failed and why. No pull request is opened.
    The run's event log (`events.jsonl`) is attached to the run as an artifact (a downloadable file).
+5. **Read the status label.** After every run the issue carries exactly one of `factory: done` (draft pull request opened), `factory: needs info` (the ticket or the model's work is the problem: edit the issue, or comment `/factory` to try again) or `factory: failed` (the factory itself stopped with an error). The owner creates them once (the workflow also creates them if missing): `gh label create "factory: done" --color 0e8a16`, `gh label create "factory: needs info" --color fbca04`, `gh label create "factory: failed" --color d93f0b`.
+
+**Running again.** Four more things start a run: editing an issue labelled `factory` and `factory: needs info`; a comment that is exactly `/factory` (from the owner, a member or a collaborator; the factory reacts with 👀); the *Run workflow* button on the Factory workflow in the Actions tab (type the issue number); and a push to `main` for issues labelled `factory: failed`, at most 3 automatic tries (`.github/workflows/factory-retry.yml`). Model calls that hit a rate limit (HTTP 429) or a network error are retried twice inside a run.
 
 One-time setup, and how it all works, is in [`docs/factory-guide.md`](docs/factory-guide.md). The rest of this section describes milestone 1, the older factory that you run on your own computer.
 

@@ -134,7 +134,41 @@ export type RunHarness = (call: HarnessCall) => Promise<string>;
 
 const HARNESS_TIMEOUT_MS = 20 * 60_000;
 
-export const runHarness: RunHarness = (call) => {
+/**
+ * True for errors that usually go away by themselves: the model service says "too many requests"
+ * (HTTP 429, status 429) or the network dropped. Anything else (a bad key, a crash) is not retried.
+ */
+export function isTemporaryError(message: string): boolean {
+  return /\b429\b|rate.?limit|too many requests|resource_exhausted|quota exceeded|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up|fetch failed|network error/i.test(
+    message,
+  );
+}
+
+/** How many extra tries a temporary error gets, and how long to wait before each one. */
+export const TEMPORARY_RETRY_WAITS_MS = [5_000, 20_000];
+
+/**
+ * Runs `call`; when it fails with a temporary error, waits and tries again, up to two more times.
+ * This is the only place model calls are retried: every worker call goes through `runHarness`.
+ */
+export async function retryTemporary<T>(
+  call: () => Promise<T>,
+  options: { waitsMs?: number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<T> {
+  const waits = options.waitsMs ?? TEMPORARY_RETRY_WAITS_MS;
+  const sleep = options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let retry = 0; ; retry++) {
+    try {
+      return await call();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (retry >= waits.length || !isTemporaryError(message)) throw error;
+      await sleep(waits[retry] as number);
+    }
+  }
+}
+
+const runHarnessOnce: RunHarness = (call) => {
   const outDir = mkdtempSync(join(tmpdir(), "factory-harness-"));
   const outputFile = join(outDir, "last-message.txt");
   const [command, args] = harnessCommand(call.harness, outputFile);
@@ -182,3 +216,5 @@ export const runHarness: RunHarness = (call) => {
     child.stdin.end(call.prompt);
   });
 };
+
+export const runHarness: RunHarness = (call) => retryTemporary(() => runHarnessOnce(call));

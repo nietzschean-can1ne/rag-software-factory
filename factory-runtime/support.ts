@@ -117,6 +117,15 @@ function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
 }
 
 /** Everything in a valid Factory tree that this runtime cannot honour. Empty means it can run. */
+/** The GitHub events .github/workflows/factory.yml (and factory-retry.yml) start the factory for. */
+const GITHUB_EVENTS = [
+  "issue_labeled",
+  "issue_edited",
+  "issue_comment_created",
+  "workflow_dispatch",
+  "push",
+];
+
 export function unsupportedFeatures(tree: FactoryTree): string[] {
   const out: string[] = [];
   const { factory } = tree;
@@ -161,8 +170,8 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
     const triggers = automation.fields.triggers;
     for (const trigger of Array.isArray(triggers) ? triggers : []) {
       if (!isMapping(trigger)) continue;
-      if (trigger.provider !== "github" || trigger.event !== "issue_labeled") {
-        out.push(`${where}: only GitHub "issue_labeled" triggers are supported`);
+      if (trigger.provider !== "github" || !GITHUB_EVENTS.includes(String(trigger.event))) {
+        out.push(`${where}: only these GitHub triggers are supported: ${GITHUB_EVENTS.join(", ")}`);
       }
     }
   }
