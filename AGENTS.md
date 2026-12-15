@@ -1,6 +1,6 @@
 # AGENTS.md - guide for coding agents
 
-Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RAG) web app. A customer asks a question; the app finds the most relevant passages in `bakery-docs/` and has a local model answer from them, showing its sources. `README.md` explains the concepts for students; this file is the quick map for agents.
+Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RAG) web app. A customer asks a question; the app finds the most relevant passages in `bakery-docs/` and has a model (Gemini by default, Ollama optional) answer from them, showing its sources. `README.md` explains the concepts for students; this file is the quick map for agents.
 
 ## Commands
 
@@ -9,8 +9,8 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
 | `npm run factory -- <issue#>`                             | Software factory, one-shot run (needs a Gemini key; humans only) |
 | `npm run open-factory -- <issue#> --unsandboxed`          | The Open Factory Spec runtime, phase 2 (needs the agent program and its key; humans only) |
-| `npm test`                                                | `test:unit`, then the browser test and a screenshot gallery (`screenshots/<branch>-<commit>/index.html`, opened locally unless `CI`/`NO_OPEN`); needs `npx playwright install chromium` |
-| `npm run test:unit`                                       | Vitest, fast and offline (fake Gemini and Ollama servers); what `verify` and CI's `check` job run |
+| `npm test`                                                | `test:unit`, then the browser test and a screenshot gallery (`screenshots/<branch>-<commit>/index.html`, opened locally unless `CI` (continuous integration, the automatic checks on GitHub) or `NO_OPEN` is set); needs `npx playwright install chromium` |
+| `npm run test:unit`                                       | Vitest, fast and offline (fake Gemini and Ollama servers); what `verify` and the CI `check` job run |
 | `npm run test:browser`                                    | Playwright browser test only; real Gemini if `GEMINI_API_KEY` is set, else fake |
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
@@ -32,6 +32,8 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/similarity.ts` | `cosineSimilarity` (reference/tests) and `distanceToScore`                            |
 | `src/llm.ts`        | The only code that talks to Gemini or Ollama: `embed`, `generate`, friendly `AppError`s|
 | `src/store.ts`      | The only code that talks to LanceDB: `writeChunks`, `searchChunks`                    |
+| `src/types.ts`      | Shared types: `Chunk`, `ScoredChunk`, `SourceRef`, `Answer`                             |
+| `src/open-browser.ts` | `openBrowser`: opens a URL or file in the default browser (used by `start.ts` and `browser/run.ts`) |
 | `src/prompt.ts`     | `buildPrompt`, `toSourceRefs`, `formatSources`, the refusal sentence                  |
 | `src/answer.ts`     | `answerQuestion`: the one function behind both the web server and `npm run ask`       |
 | `src/ingest.ts`     | Read `bakery-docs/`, chunk, embed, store                                              |
@@ -43,6 +45,9 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `browser/`          | Playwright browser test (`app.spec.ts`); CI posts its screenshots on each pull request |
+| `browser/run.ts`, `browser/paths.ts` | What `npm test` runs after the unit tests: `run.ts` runs Playwright and builds the screenshot gallery; `paths.ts` picks the screenshot folder (`SCREENSHOT_DIR` or `screenshots/<branch>-<commit>/<os>`) |
+| `playwright.config.ts` | Playwright settings: Chromium only, tests in `browser/`                           |
+| `.env.example`      | Every setting with its default; copy to `.env` (never commit `.env`)                  |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` and `fakeGemini.ts` are fake HTTP servers  |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
 | `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phases 1 and 2 are built: `factory-runtime/` runs these files. **Which is current:** `npm run open-factory` is the new runtime; the milestone 1 TypeScript (`npm run factory`) still works beside it |
