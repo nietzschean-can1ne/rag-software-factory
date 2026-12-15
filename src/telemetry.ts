@@ -26,6 +26,14 @@ export interface LangfuseOptions {
   baseUrl: string;
 }
 
+/** Any standard OTLP (OpenTelemetry protocol) endpoint, such as Grafana Cloud; see `loadSettings`. */
+export interface OtlpOptions {
+  /** The endpoint without `/v1/traces`, for example https://otlp-gateway-prod-us-east-0.grafana.net/otlp. */
+  endpoint: string;
+  /** Sent with every request (usually `Authorization`). Never logged. */
+  headers: Record<string, string>;
+}
+
 export interface TelemetryOptions {
   serviceName: string;
   /** "none" records nothing; "console" prints each finished span; or pass any exporter (tests do). */
@@ -34,6 +42,8 @@ export interface TelemetryOptions {
   traceContent: boolean;
   /** When set, every finished span is also sent to Langfuse (in batches, flushed on shutdown). */
   langfuse?: LangfuseOptions | undefined;
+  /** When set, every finished span is also sent to this OTLP endpoint (in batches, flushed on shutdown). */
+  otlp?: OtlpOptions | undefined;
 }
 
 /** Langfuse's OpenTelemetry endpoint; the same address and Basic login the Langfuse SDK uses. */
@@ -46,18 +56,27 @@ function langfuseProcessor({ publicKey, secretKey, baseUrl }: LangfuseOptions): 
   return new BatchSpanProcessor({ exporter });
 }
 
-/** Starts tracing the way the settings ask (terminal output and/or Langfuse). */
+/** A plain OTLP endpoint: `${endpoint}/v1/traces` with the caller's headers. */
+function otlpProcessor({ endpoint, headers }: OtlpOptions): SpanProcessor {
+  console.error(`Traces also go to ${new URL(endpoint).host} (OTLP).`);
+  return new BatchSpanProcessor({
+    exporter: new OTLPTraceExporter({ url: `${endpoint}/v1/traces`, headers }),
+  });
+}
+
+/** Starts tracing the way the settings ask (terminal output, Langfuse and/or an OTLP endpoint). */
 export function startTelemetry(settings: Settings): () => Promise<void> {
   return initTelemetry({
     serviceName: settings.serviceName,
     exporter: settings.traceExporter,
     traceContent: settings.traceContent,
     langfuse: settings.langfuse,
+    otlp: settings.otlp,
   });
 }
 
 /**
- * Turns tracing on. With exporter "none" and no Langfuse nothing is installed, so every
+ * Turns tracing on. With exporter "none" and no Langfuse or OTLP endpoint nothing is installed, so every
  * span call below is a free no-op. Returns a function that flushes and switches tracing off.
  */
 export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
@@ -68,6 +87,7 @@ export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
     spanProcessors.push(new SimpleSpanProcessor({ exporter }));
   }
   if (options.langfuse) spanProcessors.push(langfuseProcessor(options.langfuse));
+  if (options.otlp) spanProcessors.push(otlpProcessor(options.otlp));
   if (spanProcessors.length === 0) return async () => {};
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": options.serviceName }),

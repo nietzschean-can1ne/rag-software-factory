@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { EMBED_PROVIDER_NAMES, PROVIDER_NAMES, type ProviderName } from "./providers/index.ts";
-import type { LangfuseOptions } from "./telemetry.ts";
+import type { LangfuseOptions, OtlpOptions } from "./telemetry.ts";
 
 export const CHUNK_SIZE = 500;
 export const CHUNK_OVERLAP = 100;
@@ -36,6 +36,8 @@ export interface Settings {
   serviceName: string;
   /** Langfuse tracing, on only when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set. */
   langfuse: LangfuseOptions | undefined;
+  /** Any OTLP endpoint (Grafana Cloud), on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. */
+  otlp: OtlpOptions | undefined;
 }
 
 const quoted = (names: string[]) =>
@@ -46,6 +48,30 @@ const quoted = (names: string[]) =>
 const trimmed = (value: string | undefined) => value?.trim() || undefined;
 const url = (value: string | undefined, fallback: string) =>
   (value ?? fallback).replace(/\/+$/, "");
+
+const isLoopback = ({ hostname }: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+
+/** Parses `OTEL_EXPORTER_OTLP_HEADERS` ("Authorization=Basic xxx,other=value"). Never echoes a value. */
+function otlpHeaders(raw: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const pair of raw?.split(",") ?? []) {
+    if (!pair.trim()) continue;
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, at).trim();
+    if (at < 1 || !name) {
+      throw new Error(
+        'OTEL_EXPORTER_OTLP_HEADERS must look like "Name=value,Other=value" (the value is not shown here).',
+      );
+    }
+    const value = pair.slice(at + 1).trim();
+    try {
+      headers[name] = decodeURIComponent(value);
+    } catch {
+      headers[name] = value;
+    }
+  }
+  return headers;
+}
 
 /** Reads settings from environment variables (see .env.example). Nothing else is configurable. */
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
@@ -75,6 +101,22 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   if (Boolean(publicKey) !== Boolean(secretKey)) {
     throw new Error(
       "Langfuse needs both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY. Set both, or remove both to switch Langfuse off.",
+    );
+  }
+  const rawEndpoint = trimmed(env.OTEL_EXPORTER_OTLP_ENDPOINT);
+  if (rawEndpoint && !URL.canParse(rawEndpoint)) {
+    throw new Error(
+      `OTEL_EXPORTER_OTLP_ENDPOINT must be a full URL such as https://otlp-gateway-prod-us-east-0.grafana.net/otlp, got "${rawEndpoint}".`,
+    );
+  }
+  // The headers carry a secret, so only this computer may be reached without https.
+  if (
+    rawEndpoint &&
+    new URL(rawEndpoint).protocol !== "https:" &&
+    !isLoopback(new URL(rawEndpoint))
+  ) {
+    throw new Error(
+      "OTEL_EXPORTER_OTLP_ENDPOINT must start with https:// (http:// is allowed only for localhost).",
     );
   }
   const rawPort = env.PORT ?? String(DEFAULT_PORT);
@@ -111,5 +153,11 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
             baseUrl: url(trimmed(env.LANGFUSE_BASE_URL), "https://us.cloud.langfuse.com"),
           }
         : undefined,
+    otlp: rawEndpoint
+      ? {
+          endpoint: url(rawEndpoint, rawEndpoint),
+          headers: otlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS),
+        }
+      : undefined,
   };
 }
