@@ -26,6 +26,29 @@ const HEADLINES: Record<RunResult["status"], string> = {
   "stage-failed": "The factory stopped because a stage failed.",
 };
 
+/** The three status labels. Exactly one is on an issue after a run. */
+export const STATUS_LABELS = ["factory: done", "factory: needs info", "factory: failed"] as const;
+export type StatusLabel = (typeof STATUS_LABELS)[number];
+
+/**
+ * The label for a run's result. "needs info" means the ticket or the model's work is the problem,
+ * so a person has to act (edit the ticket, or comment /factory to try again). "failed" means the
+ * factory itself stopped with an error, so a new version of the factory (a push to main) may fix it.
+ */
+export function statusLabel(status: RunResult["status"]): StatusLabel {
+  switch (status) {
+    case "finished":
+      return "factory: done";
+    case "not-built":
+    case "checks-failed":
+    case "ticket-rejected":
+      return "factory: needs info";
+    case "refused":
+    case "stage-failed":
+      return "factory: failed";
+  }
+}
+
 /** The handoff stage's report for the author, when that stage ran. */
 function handoffReport(result: RunResult): string {
   return result.stages.find((record) => record.stage === "handoff")?.output.trim() ?? "";
@@ -50,11 +73,16 @@ export function pullRequestBody(result: RunResult): string {
   ].join("\n");
 }
 
-/** Writes `comment.md`, and `pull-request.md` only when there is something to open a pull request for. */
+/** Writes `comment.md`, `result.json` (the status label, read by the workflow), and `pull-request.md` only when there is something to open a pull request for. */
 export function writeReports(result: RunResult): void {
   const dir = dirname(result.eventsFile);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "comment.md"), issueComment(result));
+  const { issue, status } = result;
+  writeFileSync(
+    join(dir, "result.json"),
+    `${JSON.stringify({ issue, status, label: statusLabel(status) }, null, 2)}\n`,
+  );
   if (result.status === "finished") {
     writeFileSync(join(dir, "pull-request.md"), pullRequestBody(result));
   }

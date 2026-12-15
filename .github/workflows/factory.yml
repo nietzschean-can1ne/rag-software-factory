@@ -1,38 +1,96 @@
 # The software factory in GitHub Actions (design phase 3, docs/design/open-factory.md).
 #
-# Someone writes a plain GitHub issue and adds the `factory` label. This workflow runs the Open
-# Factory runtime (factory-runtime/, blueprint in factory/factory.yaml) for that issue, then:
+# Someone writes a plain GitHub issue and starts the factory. This workflow runs the Open Factory
+# runtime (factory-runtime/, blueprint in factory/factory.yaml) for that issue, then:
 #   - pushes the branch factory/issue-N and opens a draft pull request that says "Closes #N",
 #   - comments on the issue with the result (also when the issue needs more detail or checks failed),
+#   - sets one status label on the issue (factory: done, factory: needs info or factory: failed),
 #   - uploads the run's event log (events.jsonl) as an artifact.
+#
+# Five things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
+#   1. the `factory` label is added to an issue,
+#   2. an issue labelled `factory` and `factory: needs info` is edited (fixing the ticket),
+#   3. someone trusted comments exactly `/factory` on an issue labelled `factory` (manual retry),
+#   4. the "Run workflow" button in the Actions tab (workflow_dispatch, with the issue number),
+#   5. a push to main, through factory-retry.yml, which starts this workflow for `factory: failed`
+#      issues (workflow_dispatch again, with auto_attempt set).
 name: Factory
 
 on:
   issues:
-    types: [labeled]
+    types: [labeled, edited]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to build
+        required: true
+        type: string
+      auto_attempt:
+        description: Leave at 0. The automatic retry on main sets this to count its tries.
+        required: false
+        default: "0"
+        type: string
 
-# Least permissions the job needs. `actions: write` is only for starting the CI workflow (see the
-# "Start CI" step).
-permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  actions: write
-
-# One run per issue at a time. A second label click waits instead of fighting over the branch.
-concurrency:
-  group: factory-issue-${{ github.event.issue.number }}
-  cancel-in-progress: false
+# Each job asks for what it needs (below). Nothing else.
+permissions: {}
 
 jobs:
+  # Step 1: decide whether this event starts a run, before any queueing or secrets are involved.
+  # Cheap and safe: it only reads the event file and compares text. It never runs issue text.
+  gate:
+    name: should this event start the factory?
+    # Comments are the noisy event: skip everything that cannot be a /factory command on an issue.
+    if: github.event_name != 'issue_comment' || (!github.event.issue.pull_request && contains(github.event.comment.body, '/factory'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # only to react to the /factory comment
+    outputs:
+      start: ${{ steps.decide.outputs.start }}
+      issue: ${{ steps.decide.outputs.issue }}
+      auto: ${{ steps.decide.outputs.auto }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Decide
+        id: decide
+        run: node factory-runtime/trigger.ts
+
+      # The eyes reaction shows the commenter that the /factory comment was picked up.
+      - name: React to the /factory comment
+        if: steps.decide.outputs.start == 'true' && github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: gh api "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes
+
+  # Step 2: build the issue.
   build:
-    name: build issue #${{ github.event.issue.number }}
-    # Only the `factory` label starts a run. GitHub lets only people with write access add labels.
-    if: github.event.label.name == 'factory'
+    name: build issue #${{ needs.gate.outputs.issue }}
+    needs: gate
+    if: needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write # push the branch factory/issue-N
+      pull-requests: write # open the draft pull request
+      issues: write # comment and set labels
+      actions: write # start ci.yml on the new branch
+    # One run per issue at a time. Further runs for the same issue wait their turn (GitHub keeps
+    # one waiting run per issue, the newest). This is on the job, not the workflow, so events that
+    # do not start a run (every ordinary comment) never take a place in the queue.
+    concurrency:
+      group: factory-issue-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: false
     env:
-      ISSUE: ${{ github.event.issue.number }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
+      AUTO_ATTEMPT: ${{ needs.gate.outputs.auto }}
       GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -67,8 +125,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: factory-issue-${{ github.event.issue.number }}
-          path: .factory/runs/issue-${{ github.event.issue.number }}/
+          name: factory-issue-${{ env.ISSUE }}
+          path: .factory/runs/issue-${{ env.ISSUE }}/
           if-no-files-found: warn
 
       # The runtime writes pull-request.md only when every check passed.
@@ -106,7 +164,34 @@ jobs:
             printf '\nDraft pull request: %s\n' "${{ steps.pr.outputs.url }}" >> comment.md
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
+          # The hidden marker the main-push retry reads to count tries (factory-runtime/retry.ts).
+          printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}")" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md
+
+      # Exactly one status label: done, needs info (ticket or model problem) or failed (the
+      # factory or its infrastructure broke). The runtime writes the label to result.json; a run
+      # that crashed before writing it, or one that built a branch we could not push, is "failed".
+      - name: Set the status label
+        if: always()
+        run: |
+          label="factory: failed"
+          if [ -f ".factory/runs/issue-${ISSUE}/result.json" ]; then
+            label="$(jq -r .label ".factory/runs/issue-${ISSUE}/result.json")"
+          fi
+          if [ "${label}" = "factory: done" ] && [ -z "${{ steps.pr.outputs.url }}" ]; then
+            label="factory: failed"
+          fi
+          gh label create "factory: done" --color 0e8a16 --description "The factory opened a draft pull request" --force
+          gh label create "factory: needs info" --color fbca04 --description "The ticket needs more detail, or the checks failed" --force
+          gh label create "factory: failed" --color d93f0b --description "The factory stopped with an error" --force
+          current="$(gh issue view "${ISSUE}" --json labels --jq '.labels[].name')"
+          args=(--add-label "${label}")
+          for other in "factory: done" "factory: needs info" "factory: failed"; do
+            if [ "${other}" != "${label}" ] && grep -qxF "${other}" <<<"${current}"; then
+              args+=(--remove-label "${other}")
+            fi
+          done
+          gh issue edit "${ISSUE}" "${args[@]}"
 
       # A run that did not finish shows as a failed job, so it is easy to spot in the Actions tab.
       - name: Fail the job if the factory did not finish
