@@ -10,7 +10,7 @@
  * `auto` is how many automatic retries have happened since a person last started the factory
  * (a person starting it, by label, edit, /factory or the Run workflow button, means auto=0), and
  * `main` is the commit of main the run used. A run the model's usage limit stopped adds
- * `reason=rate-limited` and does not count as a try. Only comments written by the github-actions bot
+ * `reason=rate-limited` (or `reason=model-unavailable`, when the model service was down) and does not count as a try. Only comments written by the github-actions bot
  * count, so nobody can fake a marker by pasting one into a comment.
  *
  * Used by `.github/workflows/factory-retry.yml` through the two commands at the bottom.
@@ -35,6 +35,9 @@ export type RetryDecision =
 
 /** Why a run did not count as an automatic try: the model's usage limit stopped it. */
 export const RATE_LIMITED = "rate-limited";
+
+/** Why a run did not count either: the model service was down (503), which says nothing about the code. */
+export const MODEL_UNAVAILABLE = "model-unavailable";
 
 export function runMarker(auto: number, mainCommit: string, reason?: string): string {
   return `<!-- factory-run auto=${auto} main=${mainCommit}${reason ? ` reason=${reason}` : ""} -->`;
@@ -76,7 +79,10 @@ export function decideRetry(comments: IssueComment[], mainCommit: string): Retry
     return { action: "skip", reason: "the last attempt already used this main commit" };
   }
   // A run stopped by the model's usage limit did not test the code, so it does not count as a try.
-  const tried = last.reason === RATE_LIMITED ? Math.max(last.auto - 1, 0) : last.auto;
+  const tried =
+    last.reason === RATE_LIMITED || last.reason === MODEL_UNAVAILABLE
+      ? Math.max(last.auto - 1, 0)
+      : last.auto;
   if (tried >= MAX_AUTO_ATTEMPTS) return { action: "wait", comment: waitingComment() };
   return { action: "run", auto: tried + 1 };
 }

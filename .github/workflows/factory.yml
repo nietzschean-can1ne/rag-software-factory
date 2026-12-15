@@ -171,10 +171,13 @@ jobs:
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
           # The hidden marker the main-push retry reads to count tries (factory-runtime/retry.ts).
-          # A run the model's usage limit stopped says so (reason=rate-limited) and is not counted.
+          # A run the model's usage limit stopped says so (reason=rate-limited), and one the model
+          # service being down stopped says reason=model-unavailable. Neither is counted.
           reason=""
           if [ -f "${dir}/result.json" ] && [ "$(jq -r '.rateLimited // false' "${dir}/result.json")" = "true" ]; then
             reason="rate-limited"
+          elif [ -f "${dir}/result.json" ] && [ "$(jq -r '.modelUnavailable // false' "${dir}/result.json")" = "true" ]; then
+            reason="model-unavailable"
           fi
           printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}" "${reason}")" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md

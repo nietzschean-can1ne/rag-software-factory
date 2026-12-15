@@ -332,9 +332,9 @@ describe("the blueprint's limits", () => {
     expect(events[0]).toMatchObject({ inputTokens: 1_000, outputTokens: 20, totalTokens: 1_020 });
     expect(events[1]).toMatchObject({ inputTokens: "unknown", outputTokens: "unknown" });
     const table = usageTable(result);
-    expect(table).toContain("| Stage | Time | Input tokens | Output tokens |");
-    expect(table).toMatch(/\| triage \| \d+ s \| 1,000 \| 20 \|/);
-    expect(table).toMatch(/\| handoff \| \d+ s \| unknown \| unknown \|/);
+    expect(table).toContain("| Stage | Model | Time | Input tokens | Output tokens |");
+    expect(table).toMatch(/\| triage \| \S+ \| \d+ s \| 1,000 \| 20 \|/);
+    expect(table).toMatch(/\| handoff \| \S+ \| \d+ s \| unknown \| unknown \|/);
     expect(issueComment(result)).toContain(table);
   });
 });
