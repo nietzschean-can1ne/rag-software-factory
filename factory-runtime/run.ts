@@ -382,6 +382,9 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         timeoutMs,
                         maxTurns,
                         logFile,
+                        testCommand: checks.includes("acceptance-test-fails")
+                          ? `npx vitest run ${acceptancePath(issueNumber)}`
+                          : "npm run verify",
                         ...(typeof edgesOf(stage) === "string"
                           ? {}
                           : {

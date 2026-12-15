@@ -308,6 +308,16 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(repair?.accepts("ready")).toBe(false);
   });
 
+  it("points the agent's run_tests at the acceptance test while writing tests", async () => {
+    const { deps, calls } = setup(11, goodAgent);
+    await runBlueprint(11, deps);
+    const byStage = (name: string) => calls.find((c) => c.prompt.includes(`# Stage: ${name}`));
+    expect(byStage("write-tests")?.testCommand).toBe(
+      "npx vitest run test/acceptance/issue-11.test.ts",
+    );
+    expect(byStage("implement")?.testCommand).toBe("npm run verify");
+  });
+
   it("refuses before any work when a key is missing", async () => {
     const { repoRoot, deps, calls } = setup(18, goodAgent);
     let fetched = false;
