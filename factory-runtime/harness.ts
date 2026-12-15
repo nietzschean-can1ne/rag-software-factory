@@ -120,6 +120,16 @@ export function harnessCommand(harness: Harness, outputFile: string): [string, s
   }
 }
 
+/**
+ * The environment the program is started with: `env` plus, for Gemini CLI only, the setting that
+ * trusts the working folder. Without it a headless run in a folder it has not seen exits with code
+ * 55 and drops the approval mode to "default". The worktree is a throwaway copy the factory made.
+ * See https://geminicli.com/docs/cli/trusted-folders/#headless-and-automated-environments
+ */
+export function harnessEnv(harness: Harness, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return harness.type === "gemini" ? { ...env, GEMINI_CLI_TRUST_WORKSPACE: "true" } : env;
+}
+
 export interface HarnessCall {
   harness: Harness;
   prompt: string;
@@ -178,7 +188,7 @@ const runHarnessOnce: RunHarness = (call) => {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(command, windows ? args.map((arg) => `"${arg}"`) : args, {
       cwd: call.cwd,
-      env: call.env,
+      env: harnessEnv(call.harness, call.env),
       shell: windows,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: HARNESS_TIMEOUT_MS,

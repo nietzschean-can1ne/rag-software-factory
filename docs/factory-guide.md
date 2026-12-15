@@ -583,6 +583,12 @@ Could not read issue #12 with the GitHub command line (gh): ... Is gh installed 
 
 Check `gh --version` and `gh auth status`, run `gh auth login` if needed, and make sure `gh issue view 12` works from the repository folder. The same message appears if the issue number does not exist or you have no access to the repository. This stops the run before any branch is made.
 
+### `gemini exited with code 55`: "not running in a trusted directory"
+
+| Message | What to do |
+| --- | --- |
+| `Gemini CLI is not running in a trusted directory` | Update to the latest `main`: the runtime now sets `GEMINI_CLI_TRUST_WORKSPACE=true` for the Gemini program (its documented headless setting) so it trusts the throwaway worktree. |
+
 ### Worktree or branch already exists
 
 ```text
