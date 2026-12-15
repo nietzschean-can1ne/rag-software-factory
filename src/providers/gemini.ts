@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { CLOUD_TIMEOUT_MS, definedAttributes, type LlmProvider, num } from "./types.ts";
+import { definedAttributes, type LlmProvider, num, REQUEST_TIMEOUT_MS } from "./types.ts";
 
 // Model names from https://ai.google.dev/gemini-api/docs/models and .../embeddings (checked 2026-12-14).
 const EMBED_MODEL = "gemini-embedding-001";
@@ -43,7 +43,7 @@ export function createGemini(settings: Settings): LlmProvider {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": apiKey as string },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new AppError(

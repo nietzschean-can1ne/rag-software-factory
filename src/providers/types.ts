@@ -17,8 +17,8 @@ export interface LlmProvider {
 }
 
 /** Keeps only the trace attributes that have a value. */
-/** Cloud calls give up after 3 minutes, so a stalled service cannot hang a request or a factory run. */
-export const CLOUD_TIMEOUT_MS = 180_000;
+/** Model calls give up after 3 minutes, so a stalled service cannot hang a request or a factory run. */
+export const REQUEST_TIMEOUT_MS = 180_000;
 
 export function definedAttributes(
   all: Record<string, number | string[] | undefined>,

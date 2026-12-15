@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { CLOUD_TIMEOUT_MS, definedAttributes, type LlmProvider, num } from "./types.ts";
+import { definedAttributes, type LlmProvider, num, REQUEST_TIMEOUT_MS } from "./types.ts";
 
 // Model and request shape from https://platform.claude.com/docs/en/api/messages (checked 2026-12-15).
 const CHAT_MODEL = "claude-haiku-5-5";
@@ -54,7 +54,7 @@ export function createAnthropic(settings: Settings): LlmProvider {
             max_tokens: MAX_TOKENS,
             messages: [{ role: "user", content: prompt }],
           }),
-          signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch {
         throw new AppError(

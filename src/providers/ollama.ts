@@ -1,6 +1,6 @@
 import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
-import { definedAttributes, type LlmProvider, num } from "./types.ts";
+import { definedAttributes, type LlmProvider, num, REQUEST_TIMEOUT_MS } from "./types.ts";
 
 const EMBED_MODEL = "nomic-embed-text";
 const CHAT_MODEL = "llama3.2";
@@ -21,6 +21,7 @@ export function createOllama(settings: Settings): LlmProvider {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
       throw new AppError(
