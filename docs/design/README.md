@@ -231,7 +231,7 @@ Errors have status 400 (bad input), 403 (wrong host name), 503 (documents not in
 | `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Reserved for the later Langfuse ticket; unused today |
 | `FACTORY_MODEL_KEY` | none, **required** to run the factory; a secret | `factory/llm.ts` only |
 | `FACTORY_MODEL_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | `factory/llm.ts` |
-| `FACTORY_MODEL` | `gemini-2.5-flash` (verify before a run) | `factory/llm.ts` |
+| `FACTORY_MODEL` | `gemini-3.5-flash-lite` (verify before a run) | `factory/llm.ts` |
 
 ### 4.5 The factory ticket (`factory/ticket.ts`)
 
@@ -294,7 +294,7 @@ At most 20 edits per answer. If any edit is refused or does not match, none is w
 `.factory/runs/issue-12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
 
 ```json
-{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-2.5-flash"}
+{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-3.5-flash-lite"}
 {"time":"2026-12-12T18:44:09.481Z","type":"model.called","promptTokens":5210,"completionTokens":344,"latencyMs":6102,"messages":2}
 {"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
 ```
@@ -376,7 +376,7 @@ Every future app and monitoring feature, with sizes and a suggested order, is in
 
 Also planned: Langfuse tracing (United States region), Sentry and Grafana when the app is hosted, Docker isolation for the gates.
 
-**Important:** the factory has **never been run for real**. Milestone 1 is verified only by offline tests that use a fake model server and throwaway git repositories. It has not called Gemini, read a real issue with `gh`, or edited the real app. The default model name `gemini-2.5-flash` and Google's free limits must be checked before the first real run. Treat that run as a trial.
+**Important:** the factory has **never been run for real**. Milestone 1 is verified only by offline tests that use a fake model server and throwaway git repositories. It has not called Gemini, read a real issue with `gh`, or edited the real app. The default model name `gemini-3.5-flash-lite` and Google's free limits must be checked before the first real run. Treat that run as a trial.
 
 ## 7. Glossary
 
