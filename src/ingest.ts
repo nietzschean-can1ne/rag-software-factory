@@ -5,6 +5,7 @@ import { CHUNK_OVERLAP, CHUNK_SIZE, loadSettings, type Settings } from "./config
 import { embed } from "./llm.ts";
 import { type StoredChunk, writeChunks, writeIndexInfo } from "./store.ts";
 import { startTelemetry, withSpan } from "./telemetry.ts";
+import { setUsageCommand } from "./usage.ts";
 
 /** Document files that get ingested, in a stable order so results never depend on disk order. */
 export async function listDocFiles(docsDir: string): Promise<string[]> {
@@ -45,6 +46,7 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
 }
 
 async function main(): Promise<void> {
+  setUsageCommand("ingest");
   const settings = loadSettings();
   const shutdown = startTelemetry(settings);
   try {

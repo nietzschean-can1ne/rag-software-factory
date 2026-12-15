@@ -15,6 +15,7 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | `npm run typecheck`                                       | `tsc --noEmit`                                                  |
 | `npm run lint`                                            | Biome check (no writes). `npm run format` fixes formatting      |
 | `npm run build`                                           | `tsc` to `dist/`                                                |
+| `npm run usage [-- --days N]`                             | Tokens this app used today and in the last 28 days, per model   |
 | `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (needs a Gemini key, or Ollama with `LLM_PROVIDER=ollama`)|
 
 Node 26. TypeScript runs directly with Node's built-in type stripping, so:
@@ -42,6 +43,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/server.ts`     | Node `http` server: `GET /`, `POST /api/ask` with input validation                    |
 | `src/start.ts`      | What `npm start` runs: ingest if needed, listen, open browser                         |
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
+| `src/usage.ts`, `src/show-usage.ts` | `usage.ts`: `recordUsage` (called only from `llm.ts`; appends a line to `data/usage.jsonl`, never throws) and the log reader and daily sums; `show-usage.ts` is `npm run usage`. Counts only this app's calls on this computer; factory token counts are separate (`docs/factory-guide.md`) |
 | `src/telemetry.ts`  | OpenTelemetry: `startTelemetry` (from settings), `initTelemetry`, `withSpan`, `setContent`; also sends spans to Langfuse US when both `LANGFUSE_*` keys are set (plain OTLP, no Langfuse package: `docs/design/monitoring.md`) |
 | `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts` (shared provider settings), `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |

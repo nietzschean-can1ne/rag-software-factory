@@ -352,6 +352,17 @@ What you will see: one trace per question (named `bakery-question`) whose input 
 
 Spans are sent in batches, so `npm run ask` and `npm run ingest` send what is left just before they exit, and `npm start` does the same when you press Ctrl+C. Because question, prompt and answer text only leave your computer when `TRACE_CONTENT=true`, set it to `false` if you do not want that text in Langfuse (you still get names, timings, models, token counts and source ids). API keys, vectors and environment variables are never recorded. If nothing shows up, check that the keys belong to the **US** project.
 
+### How many tokens am I using?
+
+A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Every call the app makes to a model (turning text into numbers, or writing an answer) adds one line to `data/usage.jsonl` (JSON Lines: one JSON record per line; the file is next to the database and is not committed). Each line holds the time, provider, model, kind (`embed` or `generate`), input and output tokens, and which command made the call (`server`, `ask` or `ingest`). A token count is `null` when the provider gives none; the app never guesses. Today no provider reports tokens for embedding calls, so those lines show calls but no tokens. If the file cannot be written, the app prints a warning and still answers.
+
+```
+npm run usage              # today and the last 28 days
+npm run usage -- --days 7  # a different window
+```
+
+The table groups calls per provider and model, with days running midnight to midnight Pacific Time, as Google's page does. It counts **only this app's calls on this computer**. [Google AI Studio](https://aistudio.google.com/rate-limit) is the official total for your Google project and shows your current limits; they change, so they are not copied here. The software factory's own token counts are separate: see the table in its issue comment and [`docs/factory-guide.md`](docs/factory-guide.md).
+
 ## 8. Project map
 
 ```text

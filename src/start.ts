@@ -5,6 +5,7 @@ import { assertLlmReady } from "./llm.ts";
 import { openBrowser } from "./open-browser.ts";
 import { createAppServer, listen } from "./server.ts";
 import { startTelemetry } from "./telemetry.ts";
+import { setUsageCommand } from "./usage.ts";
 
 async function main(): Promise<void> {
   const settings = loadSettings();
@@ -14,9 +15,11 @@ async function main(): Promise<void> {
     console.log(
       "No bakery database found yet; reading the documents first (this takes a moment)...",
     );
+    setUsageCommand("ingest");
     const result = await ingest(settings);
     console.log(`Ingested ${result.files} files into ${result.chunks} chunks.`);
   }
+  setUsageCommand("server");
   // Send any traces still waiting in Langfuse's batch before the process stops.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => void shutdownTelemetry().finally(() => process.exit(0)));

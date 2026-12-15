@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { EMBED_PROVIDER_NAMES, PROVIDER_NAMES, type ProviderName } from "./providers/index.ts";
 import type { LangfuseOptions } from "./telemetry.ts";
 
@@ -27,6 +27,8 @@ export interface Settings {
   ollamaHost: string;
   docsDir: string;
   dbPath: string;
+  /** Where each model call is logged: `usage.jsonl` beside the database (so `data/usage.jsonl` by default). */
+  usageLogPath: string;
   port: number;
   openBrowser: boolean;
   traceExporter: "none" | "console";
@@ -80,6 +82,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`PORT must be a whole number from 1 to 65535, got "${rawPort}".`);
   }
+  const dbPath = resolve(env.DB_PATH ?? "data/lancedb");
   return {
     provider: provider as ProviderName,
     embedProvider: embedProvider as ProviderName,
@@ -93,7 +96,8 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     anthropicBaseUrl: url(env.ANTHROPIC_BASE_URL, "https://api.anthropic.com/v1"),
     ollamaHost: (env.OLLAMA_HOST ?? "http://localhost:11434").replace(/\/+$/, ""),
     docsDir: resolve(env.DOCS_DIR ?? "bakery-docs"),
-    dbPath: resolve(env.DB_PATH ?? "data/lancedb"),
+    dbPath,
+    usageLogPath: join(dirname(dbPath), "usage.jsonl"),
     port,
     openBrowser: !env.CI && !env.NO_OPEN,
     traceExporter: exporter,

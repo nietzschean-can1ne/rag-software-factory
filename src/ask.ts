@@ -3,6 +3,7 @@ import { loadSettings } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { formatSources } from "./prompt.ts";
 import { startTelemetry, withSpan } from "./telemetry.ts";
+import { setUsageCommand } from "./usage.ts";
 
 async function main(): Promise<void> {
   const question = process.argv.slice(2).join(" ").trim();
@@ -11,6 +12,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  setUsageCommand("ask");
   const settings = loadSettings();
   const shutdown = startTelemetry(settings);
   try {
