@@ -95,13 +95,16 @@ describe("token usage parsing", () => {
     expect(parseHarnessOutput("codex", "no events").usage).toBeNull();
   });
 
-  it("keeps unknown unknown when adding stage usage", () => {
+  it("keeps what is known when adding stage usage", () => {
     expect(addUsage(undefined, { input: 1, output: 2 })).toEqual({ input: 1, output: 2 });
     expect(addUsage({ input: 1, output: 2 }, { input: 3, output: 4 })).toEqual({
       input: 4,
       output: 6,
     });
-    expect(addUsage({ input: 1, output: 2 }, null)).toBeNull();
+    // One call without usage does not erase what the others used.
+    expect(addUsage({ input: 1, output: 2 }, null)).toEqual({ input: 1, output: 2 });
+    expect(addUsage(null, { input: 3, output: 4 })).toEqual({ input: 3, output: 4 });
+    expect(addUsage(null, null)).toBeNull();
   });
 });
 

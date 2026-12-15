@@ -63,7 +63,7 @@ Every factory comment ends with a table of what each stage cost:
 - **Time** is the wall-clock time of the stage, all attempts included (a stage with checks gets a second attempt when a check fails).
 - **Input tokens** is everything the model read, summed over all its requests, cached text included.
 - **Output tokens** is what the model wrote, including its hidden "thinking".
-- **unknown** means the agent program did not report usage. The factory never guesses.
+- **unknown** means the agent program did not report usage. The factory never guesses. If only some calls of a stage reported usage, the table shows the sum of those, which is a lower bound. A stage whose usage is unknown cannot be checked against its budget; the check passes and says so, so the time limit and turn limit are the guard then.
 
 The same numbers are in the event log, on the `harness.finished` event (`inputTokens`, `outputTokens`, `totalTokens`).
 

@@ -117,13 +117,17 @@ export function parseHarnessOutput(type: HarnessType, stdout: string): HarnessRe
   return parsed ?? { message: stdout, usage: null };
 }
 
-/** Adds up the usage of several calls. Unknown stays unknown: one unknown call makes the sum unknown. */
+/**
+ * Adds up the usage of several calls. A call with no usage adds nothing, so the sum is what the
+ * known calls used (a lower bound); it is unknown only when no call reported usage.
+ */
 export function addUsage(
   total: TokenUsage | null | undefined,
   next: TokenUsage | null,
 ): TokenUsage | null {
   if (total === undefined) return next;
-  if (total === null || next === null) return null;
+  if (total === null) return next;
+  if (next === null) return total;
   return { input: total.input + next.input, output: total.output + next.output };
 }
 
