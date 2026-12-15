@@ -31,6 +31,9 @@ const MAX_RESULT_CHARS = 6000;
 const DEFAULT_MAX_TURNS = 20;
 const LIST_LIMIT = 200;
 
+const REPEAT_NUDGE =
+  "You already did this exact call and nothing has changed. Do not repeat it. Finish now: answer with a short summary and no tool call.";
+
 const SYSTEM_PROMPT =
   "You are a coding agent working in one repository. Use the tools to read and change files. " +
   "Call one tool at a time. Never read the same file twice: you already have its content. " +
@@ -221,6 +224,8 @@ export interface AgentOptions {
   timeoutMs: number;
   /** One line per event: each turn, tool call and result size. Written to the stage's agent log. */
   log: (line: string) => void;
+  /** If the final answer fails `accepts`, send `ask` once in the same conversation and use the new answer. */
+  repair?: { accepts: (answer: string) => boolean; ask: string };
   /** The command `run_tests` runs. */
   testCommand?: string;
 }
@@ -260,8 +265,11 @@ async function runTests(options: AgentOptions): Promise<string> {
     options.cwd,
     options.env,
   )(options.testCommand ?? "npm run test:unit");
-  const tail = result.output.trim().split(/\r?\n/).slice(-40).join("\n");
-  return cut(`Tests ${result.ok ? "passed" : "failed"}.\n${tail}`);
+  // Drop log noise (warnings, blank lines) so the failing test names and first errors fit.
+  const lines = result.output
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !/\bWARN\b/.test(line));
+  return cut(`Tests ${result.ok ? "passed" : "failed"}.\n${lines.slice(-60).join("\n")}`);
 }
 
 interface ChatReply {
@@ -282,6 +290,8 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
     { role: "user", content: options.prompt },
   ];
   const usage: TokenUsage = { input: 0, output: 0 };
+  let repaired = false;
+  const done = new Set<string>();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -330,7 +340,16 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
           : `${calls.length} tool call(s)${fromText.length > 0 ? " (written as text)" : ""}`),
     );
 
-    if (calls.length === 0) return { message: content.trim(), usage };
+    options.log(`  assistant: ${shorten(content.trim().replace(/\s+/g, " "), 500) || "(empty)"}`);
+
+    if (calls.length === 0) {
+      const { repair } = options;
+      if (!repair || repaired || repair.accepts(content)) return { message: content.trim(), usage };
+      repaired = true;
+      options.log(`  answer not accepted; asking once more: ${repair.ask}`);
+      messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
+      continue;
+    }
 
     messages.push({
       role: "assistant",
@@ -338,14 +357,23 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
       ...(fromText.length > 0 ? {} : { tool_calls: reply.message?.tool_calls }),
     });
     for (const call of calls) {
+      const key = `${call.name} ${JSON.stringify(call.args)}`;
       let result: string;
-      try {
-        result = await runTool(call, options);
-      } catch (error) {
-        result = `Error: ${error instanceof Error ? error.message : String(error)}`;
+      if (done.has(key)) {
+        // A small model can repeat one call forever. Say so, and tell it to finish.
+        result = REPEAT_NUDGE;
+      } else {
+        try {
+          result = await runTool(call, options);
+        } catch (error) {
+          result = `Error: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        // Running the same tests again is only new after a file changed.
+        if (call.name === "write_file") done.clear();
+        done.add(key);
       }
       options.log(
-        `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters${result.startsWith("Error:") ? `: ${shorten(result)}` : ""}`,
+        `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,
       );
       messages.push({ role: "tool", tool_name: call.name, content: result });
     }

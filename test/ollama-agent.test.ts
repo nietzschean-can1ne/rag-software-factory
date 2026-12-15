@@ -208,3 +208,96 @@ describe("checkOllama", () => {
     expect(ollamaUrl("box:11434/")).toBe("http://box:11434");
   });
 });
+
+describe("choosing the next stage", () => {
+  const repair = {
+    accepts: (answer: string) => /^NEXT: (a|b)$/m.test(answer),
+    ask: "End with exactly one line: NEXT: <one of the allowed stages: a, b>",
+  };
+
+  it("asks once more in the same conversation when the answer has no NEXT line", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [{ content: "ready" }, { content: "NEXT: a" }],
+    );
+    const { options: opts, lines } = options(host, { repair });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("NEXT: a");
+    expect(chats).toHaveLength(2);
+    const second = chats[1]?.messages ?? [];
+    expect(second.at(-2)).toMatchObject({ role: "assistant", content: "ready" });
+    expect(second.at(-1)).toMatchObject({ role: "user", content: repair.ask });
+    // The log shows what the model said.
+    expect(lines.join("\n")).toContain("assistant: ready");
+  });
+
+  it("asks at most once, then returns the latest answer", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [{ content: "ready" }, { content: "still no line" }],
+    );
+    const { options: opts } = options(host, { repair });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("still no line");
+    expect(chats).toHaveLength(2);
+  });
+
+  it("does not ask when the answer is already fine", async () => {
+    const { host, chats } = await fakeOllama(["qwen2.5-coder:7b"], [{ content: "ok\nNEXT: b" }]);
+    const { options: opts } = options(host, { repair });
+    expect((await runAgent(opts)).message).toBe("ok\nNEXT: b");
+    expect(chats).toHaveLength(1);
+  });
+});
+
+describe("loop guards", () => {
+  it("answers a repeated identical call with a nudge instead of running it again", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [
+        { tool_calls: [call("run_tests", {})] },
+        { tool_calls: [call("run_tests", {})] },
+        { content: "Done." },
+      ],
+    );
+    const { options: opts, lines } = options(host);
+    expect((await runAgent(opts)).message).toBe("Done.");
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[0]).toContain("Tests passed.");
+    expect(tools?.[1]).toContain("You already did this exact call");
+    expect(lines.join("\n")).toContain("You already did this exact call");
+  });
+
+  it("lets the same tests run again after a file was written", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [
+        { tool_calls: [call("run_tests", {})] },
+        { tool_calls: [call("write_file", { path: "x.txt", content: "1" })] },
+        { tool_calls: [call("run_tests", {})] },
+        { content: "Done." },
+      ],
+    );
+    const { options: opts } = options(host);
+    await runAgent(opts);
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[2]).toContain("Tests passed.");
+  });
+
+  it("gives run_tests the failing lines without warning noise", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:7b"],
+      [{ tool_calls: [call("run_tests", {})] }, { content: "Done." }],
+    );
+    const { options: opts } = options(host, {
+      testCommand:
+        "node -e \"console.log('WARN lance noise');console.log('FAIL issue-22 shows hours');console.log('AssertionError: expected x to contain hours');process.exit(1)\"",
+    });
+    await runAgent(opts);
+    const result = chats[1]?.messages.find((m) => m.role === "tool")?.content ?? "";
+    expect(result).toContain("Tests failed.");
+    expect(result).toContain("FAIL issue-22 shows hours");
+    expect(result).toContain("AssertionError");
+    expect(result).not.toContain("WARN");
+  });
+});
