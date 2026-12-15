@@ -20,12 +20,13 @@ export type RawIssue = z.infer<typeof RawIssue>;
 export async function fetchIssue(number: number): Promise<RawIssue> {
   if (!Number.isInteger(number) || number <= 0) throw new Error(`Bad issue number: ${number}`);
   try {
+    // `gh issue view --json` has no author-role field, so read the REST (Representational State
+    // Transfer) issue and rename its `author_association` to the name used here.
     const { stdout } = await run("gh", [
-      "issue",
-      "view",
-      String(number),
-      "--json",
-      "number,title,body,authorAssociation",
+      "api",
+      `repos/{owner}/{repo}/issues/${number}`,
+      "--jq",
+      "{number, title, body, authorAssociation: .author_association}",
     ]);
     return RawIssue.parse(JSON.parse(stdout));
   } catch (error) {
