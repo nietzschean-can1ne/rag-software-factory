@@ -293,7 +293,28 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         );
       }
       mkdirSync(dirname(worktree), { recursive: true });
-      await inGit(repoRoot, ["worktree", "add", "-q", "-b", branch, worktree, "HEAD"]);
+      // Forget worktree records whose folder is gone (a self-hosted runner keeps .git between runs).
+      await inGit(repoRoot, ["worktree", "prune"]);
+      const leftover = (await inGit(repoRoot, ["branch", "--list", branch])).trim() !== "";
+      if (leftover && env.GITHUB_ACTIONS !== "true") {
+        // On a personal computer the branch may hold work that was never pushed.
+        return finish(
+          "refused",
+          `The branch ${branch} already exists from an earlier run. It may hold work you have not pushed. If you do not need it, remove it first: git branch -D ${branch}`,
+        );
+      }
+      if (leftover)
+        log.emit("worktree.branch-reset", { branch, note: "leftover branch recreated from HEAD" });
+      // In GitHub Actions the branch is only a leftover of an earlier run: -B recreates it from HEAD.
+      await inGit(repoRoot, [
+        "worktree",
+        "add",
+        "-q",
+        leftover ? "-B" : "-b",
+        branch,
+        worktree,
+        "HEAD",
+      ]);
       log.emit("worktree.created", { branch });
       const checkEnv = scrubbedEnv(env);
       const runCommand = (deps.commandRunner ?? commandRunner)(worktree, checkEnv);
