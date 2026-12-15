@@ -42,8 +42,9 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `test/`             | Vitest tests; `test/helpers/fakeOllama.ts` and `fakeGemini.ts` are fake HTTP servers  |
 | `docs/design/`      | Approved designs for the app, the factory and monitoring. Start at `docs/design/README.md` (overview, layout, data shapes, roadmap); factory spec and decisions: `docs/design/factory.md` |
-| `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phase 1: definitions only, nothing runs them yet; the milestone 1 TypeScript beside them still works |
+| `factory/` (spec files) | Being rebuilt on the Open Factory Spec 0.2.0 (`docs/design/open-factory.md`): `factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`. Phases 1 and 2 are built: `factory-runtime/` runs these files. **Which is current:** `npm run open-factory` is the new runtime; the milestone 1 TypeScript (`npm run factory`) still works beside it |
 | `factory-runtime/`  | Runs `factory/`: `spec.ts` checks the tree against the spec's schemas (`spec-schemas/0.2.0/`, copied unchanged; never edit), `support.ts` refuses unsupported features, `run.ts` runs the blueprint (`npm run open-factory -- <issue#> --unsandboxed`; humans only), `harness.ts`, `checks.ts`, `ticket.ts`. Tests use a fake harness only (`test/factory-runtime.test.ts`) |
+| `docs/backlog.md` | Every planned future feature in a suggested order, with size, files, dependencies and factory fit; the owner picks tickets from it |
 | `docs/factory-guide.md` | Student guide to using the factory: setup, writing a ticket, running, reading the result, troubleshooting |
 
 ## Rules

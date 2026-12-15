@@ -341,7 +341,7 @@ describe("harnesses", () => {
   it("inherits the factory default and lets a worker override it", () => {
     expect(resolveHarness(tree, "implementer")).toEqual({
       type: "gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       auth: { source: "secret", secretName: "GEMINI_API_KEY" },
     });
     const worker = tree.workers.get("implementer");

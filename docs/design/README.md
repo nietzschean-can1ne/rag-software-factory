@@ -71,6 +71,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── opening-hours.md           opening hours (its own file so retrieval finds it)
 │   └── staff-policies.txt         customer and staff policies: refunds, pre-orders (a .txt file, to show both formats work)
 │
+├── docs/backlog.md            every planned future feature, in a suggested order
 ├── docs/design/               the approved designs
 │   ├── README.md                  this overview
 │   ├── factory.md                 the factory specification and its decisions
@@ -79,7 +80,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │
 ├── factory/                   the software factory (milestone 1)
 │   ├── agent.ts                   the built-in agent: builds the request, parses and applies SEARCH/REPLACE edits
-│   ├── context.ts                 picks which repository files the model sees, within a token budget
+│   ├── context.ts                 picks which repository files the model sees (only files git tracks), within a token budget
 │   ├── events.ts                  writes events.jsonl and adds the events to the active span
 │   ├── gates.ts                   the gate runner and scrubbed environment; `npm run verify` runs it
 │   ├── guard.ts                   the path allowlist and the final-diff check
@@ -230,7 +231,7 @@ Errors have status 400 (bad input), 403 (wrong host name), 503 (documents not in
 | `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Reserved for the later Langfuse ticket; unused today |
 | `FACTORY_MODEL_KEY` | none, **required** to run the factory; a secret | `factory/llm.ts` only |
 | `FACTORY_MODEL_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | `factory/llm.ts` |
-| `FACTORY_MODEL` | `gemini-2.5-flash` (verify before a run) | `factory/llm.ts` |
+| `FACTORY_MODEL` | `gemini-3.5-flash-lite` (verify before a run) | `factory/llm.ts` |
 
 ### 4.5 The factory ticket (`factory/ticket.ts`)
 
@@ -293,12 +294,12 @@ At most 20 edits per answer. If any edit is refused or does not match, none is w
 `.factory/runs/issue-12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
 
 ```json
-{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-2.5-flash"}
+{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-3.5-flash-lite"}
 {"time":"2026-12-12T18:44:09.481Z","type":"model.called","promptTokens":5210,"completionTokens":344,"latencyMs":6102,"messages":2}
 {"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
 ```
 
-Event types today: `run.started`, `ticket.accepted`, `ticket.rejected`, `worktree.created`, `context.picked`, `model.called`, `edit.refused`, `edits.applied`, `gate.passed`, `gate.failed`, `run.finished`. These examples show the shape; no real run has produced them yet.
+Event types today: `run.started`, `ticket.accepted`, `ticket.rejected`, `worktree.created`, `context.picked`, `context.skipped`, `model.called`, `edit.refused`, `edits.applied`, `gate.passed`, `gate.failed`, `run.finished`. These examples show the shape; no real run has produced them yet.
 
 ## 5. Data flow diagrams
 
@@ -345,7 +346,7 @@ src/answer.ts  answerQuestion  (the one shared path)
  3. factory/ticket.ts    trusted author? all sections present? Zod check  -- no: stop, "ticket-rejected"
  4. factory/run.ts       git worktree .factory/worktrees/issue-12, branch factory/issue-12
  5. factory/run.ts       write test/acceptance/issue-12.test.ts, format it, commit it (locked)
- 6. factory/context.ts   pick AGENTS.md, hinted files, best-matching files, within the budget
+ 6. factory/context.ts   pick AGENTS.md, hinted files, best-matching files, within the budget; only files git tracks
  7. factory/agent.ts     build the request (system prompt from factory/prompts/system.md)
     factory/llm.ts       ONE call to the model
  8. factory/agent.ts     parse SEARCH/REPLACE blocks; factory/guard.ts allowlist; apply all or nothing
@@ -371,9 +372,11 @@ src/answer.ts  answerQuestion  (the one shared path)
 | M6 | Answer-quality evaluation | Planned |
 | M7 | Other agents, a planner, a red-green check | Planned |
 
+Every future app and monitoring feature, with sizes and a suggested order, is in [`docs/backlog.md`](../backlog.md).
+
 Also planned: Langfuse tracing (United States region), Sentry and Grafana when the app is hosted, Docker isolation for the gates.
 
-**Important:** the factory has **never been run for real**. Milestone 1 is verified only by offline tests that use a fake model server and throwaway git repositories. It has not called Gemini, read a real issue with `gh`, or edited the real app. The default model name `gemini-2.5-flash` and Google's free limits must be checked before the first real run. Treat that run as a trial.
+**Important:** the factory has **never been run for real**. Milestone 1 is verified only by offline tests that use a fake model server and throwaway git repositories. It has not called Gemini, read a real issue with `gh`, or edited the real app. The default model name `gemini-3.5-flash-lite` and Google's free limits must be checked before the first real run. Treat that run as a trial.
 
 ## 7. Glossary
 

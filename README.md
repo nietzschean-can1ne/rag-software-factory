@@ -318,8 +318,9 @@ src/
   start.ts           npm start: ingest if needed, serve, open browser
   telemetry.ts       tracing
 factory/             the software factory (section 11): run, ticket, agent, gates, guard, events
-test/                tests; test/helpers/fakeOllama.ts and fakeGemini.ts are pretend Ollama and Gemini, fakeModel.ts a pretend Gemini
+test/                tests; test/helpers/fakeGemini.ts (the default provider) and fakeOllama.ts are pretend Gemini and Ollama servers, fakeModel.ts a pretend model for the factory
 docs/design/         the approved designs: rag-app.md, factory.md, monitoring.md
+docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
 .github/             CI workflow (ci.yml) and the factory ticket form
 AGENTS.md            quick map and rules for AI coding agents
@@ -374,7 +375,7 @@ Version zero uses **flat search**: it compares the question with *every* chunk e
 
 The industry standard (an open specification and libraries) for traces. Learning it teaches skills that transfer to any monitoring product, and the same spans can later be sent to Langfuse, Grafana and others without changing the app. We use only three small packages (`api`, `sdk-trace`, `context-async-hooks`) and write spans by hand. **Passed over:** the all-in-one Node SDK (about 25 packages), automatic instrumentation (magic that hides what is happening), and a vendor-only library (lock-in).
 
-### Vitest and the fake Ollama server
+### Vitest and the fake model servers
 
 **Vitest** is a fast test runner for TypeScript. Tests must never depend on a real AI model, which is slow and gives slightly different answers on different machines. So [`test/helpers/fakeOllama.ts`](test/helpers/fakeOllama.ts) is a tiny web server that pretends to be Ollama: it turns words into numbers by hashing them (similar wording gives similar vectors), returns a canned answer, and **records every request** so tests can check exactly what the app sent (the prefixes, the model names, temperature 0, three passages in the prompt). Some tests start the real commands and the real server as separate programs and talk to them over the network, exactly as you would. **Passed over:** Jest (slower setup with TypeScript), Node's own test runner (fewer conveniences).
 
@@ -415,6 +416,10 @@ What the tests cover: chunk boundaries, overlap and line endings; cosine similar
 
 > **Using it?** The step-by-step student guide is [`docs/factory-guide.md`](docs/factory-guide.md): setup checklist, a worked example ticket, how to read the result, how to open a pull request yourself, and troubleshooting. This section explains the ideas.
 
+> **What to build next?** [`docs/backlog.md`](docs/backlog.md) lists every planned feature with its size, files, whether it needs a new dependency, and whether the factory can build it, plus a suggested order.
+
+> **Which factory is current?** The factory this guide and the tickets assume is **milestone 1** (`npm run factory`, the TypeScript in `factory/*.ts`). It is being rebuilt on the Open Factory Spec (a shared, portable format for describing software factories as YAML and Markdown files); the design is [`docs/design/open-factory.md`](docs/design/open-factory.md). So far the definition files (`factory/factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`), their schema check and a first runtime core (`factory-runtime/`, started with `npm run open-factory`) exist; the runtime has never been run for real. Both use the same Gemini model as the app.
+
 > **Milestone 1 of 7 is built.** The complete specification, with every decision explained (why, tradeoffs, alternatives), is in [`docs/design/factory.md`](docs/design/factory.md). Today the factory does a **one-shot run** on your own computer. Self-repair, pull requests, watch mode and auto-merge come in later milestones (see the table below).
 
 A **software factory** turns a written request into a code change with no human typing the code. You write a ticket such as *"customers want a minimum similarity score so weak matches are ignored"*, and the factory builds it and checks its own work.
@@ -436,7 +441,7 @@ Run it with `npm run factory -- 12` (12 is the issue number).
 2. **Check the ticket** with Zod (a small library that checks data has the right shape). An incomplete ticket stops the run with a clear message.
 3. **Make a git worktree** at `.factory/worktrees/issue-12`: a second working folder on its own branch (`factory/issue-12`), so your own files are never touched. The folder `.factory/` is ignored by git.
 4. **Lock the acceptance test**: the test from the ticket is saved as `test/acceptance/issue-12.test.ts` and committed. From then on nothing is allowed to change it.
-5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters).
+5. **Pick context**: `AGENTS.md`, the files named in the ticket, and the source files that share the most words with it, up to a size limit (about 24,000 tokens; a token is roughly four characters). Only files that git tracks are ever considered, so a stray secrets file, local notes or anything git ignores is never sent to the model; a file named in the ticket that git does not track is skipped and logged.
 6. **Ask the model once** for edits (see "The built-in agent" below).
 7. **Apply the edits**, but only if every edit is allowed and matches. If any edit is refused, nothing is written.
 8. **Run the gates once**, cheapest first, with a scrubbed environment: `biome check --write` (a fix step that tidies formatting, not a gate), then the **guard**, then `typecheck`, `lint`, `test` and `build`. The run stops at the first failing gate.
@@ -460,7 +465,7 @@ The bakery app uses **Gemini** by default: one free key, no model download, and 
 | Limits | Free-tier rate limits (a limited number of requests per minute and per day); a busy class can hit them | None, but speed depends on your computer |
 | Privacy of free-tier data | Google may use free-tier data to improve its products (see [Google's terms](https://ai.google.dev/gemini-api/terms)) | Not applicable |
 
-Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service for a different job: writing code needs a far stronger model, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-2.5-flash`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
+Do not put anything private in the bakery documents or in questions while using the free Gemini tier. The factory uses the same Gemini service and the same model as the app (`GEMINI_CHAT_MODEL` in `src/config.ts`) for a different job, and it calls Gemini through its OpenAI-compatible web address. The factory settings are `FACTORY_MODEL_URL`, `FACTORY_MODEL` and `FACTORY_MODEL_KEY`; the app settings are `MODEL_PROVIDER` and `GEMINI_API_KEY` (you may paste the same key into both). The factory default model is `gemini-3.5-flash-lite`. **Verify at run time:** Google changes which models are free and how many requests are allowed, so check [ai.google.dev/gemini-api/docs/rate-limits](https://ai.google.dev/gemini-api/docs/rate-limits) and set `FACTORY_MODEL` if the default is no longer free.
 
 ### Settings and the Gemini key
 

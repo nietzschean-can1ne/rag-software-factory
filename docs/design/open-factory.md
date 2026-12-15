@@ -1,6 +1,6 @@
 # Design proposal: rebuild the factory on the Open Factory Spec
 
-Status: **approved by the owner (2026-12-14). Phases 1 and 2 are built** (the definition files in `factory/`, their schema check, and the runtime core that runs them on this computer); later phases are not built yet. It replaces the milestone 1 design in [`factory.md`](factory.md) once approved; until then, `factory.md` describes the code that exists.
+Status: **approved by the owner (2026-12-14). Phases 1 and 2 are built** (the definition files in `factory/`, their schema check, and the runtime core that runs them on this computer); later phases are not built yet. **Which factory is current:** the factory is being rebuilt on this spec. The new runtime (`npm run open-factory`, in `factory-runtime/`) now runs the spec files, but it is a first core and has never been run for real; the milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) still works beside it. The Open Factory Spec design is the direction.
 
 Like the other design files, this one is written for students. Every abbreviation is spelled out the first time it appears.
 
@@ -39,7 +39,7 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. To write tickets, run and change the factory, students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Running the bakery app itself stays local (see the Ollama point below). Installing everything locally stays documented as the fallback.
 - **Why:** the fewer things a student downloads, the fewer setups break.
 - **What we gave up:** personal GitHub accounts get about 120 free Codespaces core hours a month (about 60 hours on the smallest machine); organization accounts get none. Students should set a $0 spending limit.
-- **Ollama stays local:** the bakery app needs **Ollama** (the local model server), which is too slow in a small Codespace without a graphics processor. Students run the app on their own computer; Codespaces is for the factory, which does not need Ollama (section 8).
+- **Ollama is optional:** the bakery app now uses Gemini by default; **Ollama** (the local model server) is only needed with `MODEL_PROVIDER=ollama`, and is too slow in a small Codespace without a graphics processor. Codespaces is for the factory, which does not need Ollama (section 8).
 
 ### OF4. Runners are GitHub Actions jobs using the same container image
 
@@ -49,7 +49,8 @@ Each decision lists what we gave up, as in `factory.md`.
 
 ### OF5. Three harnesses: Claude Code, Codex and Gemini
 
-- **Decision:** the runtime supports the spec harness types `claude-code` (Anthropic's Claude Code), `codex` (OpenAI's Codex command line) and `gemini` (Google's Gemini command line). Each runs headless, without a person at the keyboard. The default is `gemini`, because it has a free tier. Each worker may choose its own harness and model, as the spec allows.
+- **Decision:** the runtime supports the spec harness types `claude-code` (Anthropic's Claude Code), `codex` (OpenAI's Codex command line) and `gemini` (Google's Gemini command line). Each runs headless, without a person at the keyboard. The default is `gemini`, because it has a free tier; Claude Code and Codex are optional and are chosen per worker when someone wants them. Each worker may choose its own harness and model, as the spec allows, so plugging in another model later means editing one worker file, not the runtime.
+- **One Gemini model everywhere:** `workerDefaults.harness.model` in `factory/factory.yaml` is the same string as `GEMINI_CHAT_MODEL` in `src/config.ts` (currently `gemini-3.5-flash-lite`), so the app and the factory call the same model. A YAML file cannot import a TypeScript constant, so **the two must be changed together** (the milestone 1 default in `factory/llm.ts` and `.env.example` too).
 - **Why:** the factory should work with any model; these three cover the major providers, and all three name `claude-code`, `codex` and `gemini` as example harness types in the spec.
 - **What we gave up:** Claude Code and Codex need a paid key or subscription. A harness the runtime does not know is refused (OF1).
 
@@ -135,7 +136,7 @@ secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
 workerDefaults:
   harness:
     type: gemini
-    model: gemini-2.5-flash
+    model: gemini-3.5-flash-lite
     auth: { source: secret, secretName: GEMINI_API_KEY }
   runner: linux
 blueprint:
@@ -203,6 +204,6 @@ Reused, moved into `factory-runtime/`: ticket parsing (without the test field), 
 ## 8. Decided by the owner
 
 - **Folder layout:** `factory/` is the spec's Factory root, laid out exactly as the spec's directory tree (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`, and later `skills/`, `webhooks/`, `scorers/`, `benchmarks/`). It holds only spec files. The TypeScript that runs it lives in `factory-runtime/`.
-- **Ollama and Codespaces:** students run the bakery app (which needs Ollama) **locally**, as today. Codespaces is the recommended place to work on and run the **factory**, which never needs Ollama (its tests use a fake). The dev container therefore does not install Ollama.
+- **Ollama and Codespaces:** the bakery app uses Gemini by default; Ollama is optional and runs **locally** if a student chooses it. Codespaces is the recommended place to work on and run the **factory**, which never needs Ollama (its tests use a fake Gemini server, `test/helpers/fakeGemini.ts`). The dev container therefore does not install Ollama.
 - **Schema checking:** **Ajv**, as a development-only dependency, validates every file in `factory/` against the spec's own pinned JSON Schema files. Zod cannot read them (Zod 4.6's `z.fromJSONSchema` does not support the if/then rules the spec uses). Zod still checks our own data: tickets and model replies.
 
