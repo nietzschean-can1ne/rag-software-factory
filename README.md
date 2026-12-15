@@ -361,7 +361,7 @@ browser/             the Playwright browser test (app.spec.ts), the runner behin
 docs/design/         the approved designs: README.md (overview), rag-app.md, factory.md, open-factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
-.github/             CI workflow (ci.yml) and the factory ticket form (ISSUE_TEMPLATE/factory-feature.yml)
+.github/             Workflows: ci.yml (automatic checks) and factory.yml (builds an issue when it gets the `factory` label)
 AGENTS.md            quick map and rules for AI coding agents
 .env.example         every setting, documented
 ```
@@ -491,7 +491,24 @@ The server is about 100 lines of Node's built-in `http` module, and the page is 
 
 What the tests cover: chunk boundaries, overlap and line endings; cosine similarity edge cases; the exact prompt text; that LanceDB's scores agree with our reference similarity; the full ingest and ask commands and the server (input checks, friendly errors, refusal, port in use) against the fake Gemini and the fake Ollama, including a missing key, a rejected key, the free-limit error and a provider switch; the software factory's pieces; and every tracing rule (span tree, attributes, content switch, errors). None of them need a Gemini key, Ollama or an internet connection.
 
-## 11. The software factory (milestone 1 is built)
+## 11. The software factory
+
+### Quick start: write an issue, add the `factory` label
+
+The factory runs on GitHub, not on your computer. You write a normal GitHub **issue** (a request on the repository's page) in plain words, add the label `factory`, and GitHub Actions (GitHub's built-in automatic runner) builds the feature and opens a **draft pull request** (a proposed change that nobody has merged yet).
+
+1. **Write the issue.** *Issues → New issue*. Give it a short title and describe, in your own words: what should be different, how you would see or use it, and how you would know it works. A real example of a question and the answer you expect helps a lot. There is no form and you write no code.
+2. **Add the label `factory`** (right-hand side of the issue). Only people with write access to the repository can add labels, so strangers cannot start a run. The label must exist first; the owner creates it once with `gh label create factory --description "Build this issue with the software factory" --color 5319e7` (`gh` is the GitHub command line).
+3. **Watch the run.** Open the repository's *Actions* tab and click the *Factory* run for your issue. The log shows each step.
+4. **Read the result on the issue.** The factory comments with what happened:
+   - *Built:* a link to a draft pull request. Its description starts with `Closes #N`, so merging it closes the issue. Its automatic checks run on the branch `factory/issue-N`. You read the changes and decide whether to merge.
+   - *Needs more detail:* a list of what is missing. Edit the issue, remove the label and add it again.
+   - *Checks failed:* which check failed and why. No pull request is opened.
+   The run's event log (`events.jsonl`) is attached to the run as an artifact (a downloadable file).
+
+One-time setup, and how it all works, is in [`docs/factory-guide.md`](docs/factory-guide.md). The rest of this section describes milestone 1, the older factory that you run on your own computer.
+
+### Milestone 1 (on your own computer)
 
 > **Using it?** The step-by-step student guide is [`docs/factory-guide.md`](docs/factory-guide.md): setup checklist, a worked example ticket, how to read the result, how to open a pull request yourself, and troubleshooting. This section explains the ideas.
 
@@ -505,9 +522,9 @@ A **software factory** turns a written request into a code change with no human 
 
 ### The ticket is the specification
 
-The ticket is a GitHub **issue** filled in with the form [`.github/ISSUE_TEMPLATE/factory-feature.yml`](.github/ISSUE_TEMPLATE/factory-feature.yml). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. It also **rejects tickets written by anyone but the repository owner or a collaborator**: the acceptance test in a ticket runs as code on your computer, and this repository is public, so a stranger's issue must never reach it. The project owner writes the acceptance test for each ticket.
+Milestone 1 reads a GitHub **issue** written by hand with these headings (the issue form that used to produce them has been removed). It asks for a summary, a usage example, "Given / When / Then" acceptance criteria, an **acceptance test** (ready-made automatic test code that fails today and must pass when the feature is done), the files likely involved, what is out of scope, and whether new dependencies are allowed. The factory **rejects incomplete tickets** and says which part is missing. It also **rejects tickets written by anyone but the repository owner or a collaborator**: the acceptance test in a ticket runs as code on your computer, and this repository is public, so a stranger's issue must never reach it. The project owner writes the acceptance test for each ticket.
 
-> **This will change.** The acceptance-test field belongs to milestone 1. In phase 4 of the Open Factory rebuild ([`docs/design/open-factory.md`](docs/design/open-factory.md)) the field goes away from the form: tickets will be written in plain language only, and the factory itself will write the test from the Given / When / Then criteria. Until then, fill in the field as described here.
+> **Note.** The acceptance-test field belongs to milestone 1 only. The label flow above needs no headings and no test code: the factory writes the test itself from your plain description.
 
 ### Two loops
 

@@ -3,8 +3,8 @@
  *
  * Stage by stage: build the prompt from the worker's instructions, the stage prompt and the ticket,
  * start the worker's harness in a git worktree, run the stage's `x-checks`, commit, and follow the
- * blueprint's edges to the next stage. Phase 2 runs on this computer; phase 3 moves runs into
- * GitHub Actions sandboxes.
+ * blueprint's edges to the next stage. On a personal computer it needs --unsandboxed; in GitHub
+ * Actions (phase 3, .github/workflows/factory.yml) the job's virtual machine is the sandbox.
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -16,6 +16,7 @@ import { fetchIssue, type RawIssue } from "../factory/ticket.ts";
 import { initTelemetry, setContent, withSpan } from "../src/telemetry.ts";
 import {
   acceptancePath,
+  branchProblems,
   type CheckName,
   type CheckResult,
   type CommandResult,
@@ -29,6 +30,7 @@ import {
   resolveHarness,
   runHarness,
 } from "./harness.ts";
+import { sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
 import { unsupportedFeatures } from "./support.ts";
 import { type PlainTicket, parsePlainTicket, ticketText } from "./ticket.ts";
@@ -240,6 +242,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         const install = await runCommand("npm ci");
         if (!install.ok) throw new Error(`npm ci failed in the worktree:\n${install.output}`);
       }
+      const baseCommit = await inGit(worktree, ["rev-parse", "HEAD"]);
       let lockCommit: string | undefined;
       let status: RunStatus = "finished";
       const where = { branch, worktree };
@@ -369,6 +372,16 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
 
       const path = stages.map((record) => record.stage).join(" -> ");
       if (status === "checks-failed") return finish(status, `Checks failed: ${path}`, where);
+      // Last look at everything the run committed, including stages that have no checks.
+      const outside = await branchProblems(worktree, baseCommit, issueNumber, lockCommit);
+      if (outside.length > 0) {
+        log.emit("check.failed", { check: "branch-paths", error: outside.join("; ") });
+        return finish(
+          "checks-failed",
+          `The branch changed files the factory may not change:\n${outside.map((p) => `  - ${p}`).join("\n")}`,
+          where,
+        );
+      }
       const ran = new Set(stages.map((record) => record.stage));
       const skipped = Object.entries(stageMap)
         .filter(([name, stage]) => stage["x-checks"] !== undefined && !ran.has(name))
@@ -403,14 +416,14 @@ export function formatSummary(result: RunResult): string {
 
 if (import.meta.main) {
   const issue = Number(process.argv[2]);
-  if (!Number.isInteger(issue) || issue <= 0 || !process.argv.includes("--unsandboxed")) {
+  if (!Number.isInteger(issue) || issue <= 0 || !sandboxAllowed(process.argv, process.env)) {
     console.error(
       [
         "Usage: npm run open-factory -- <issue number> --unsandboxed",
         "",
-        "Phase 2 runs on this computer, not in a sandbox: runners/*.yaml and networkPolicy in",
-        "factory/ are not enforced until phase 3. The agents can edit files in the worktree.",
-        "--unsandboxed says you understand that.",
+        "On this computer the factory runs without a sandbox: the agents can edit files in the",
+        "worktree. --unsandboxed says you understand that. Inside GitHub Actions",
+        "(GITHUB_ACTIONS=true) the job is a throwaway virtual machine, so the flag is not needed.",
       ].join("\n"),
     );
     process.exit(2);
@@ -424,6 +437,7 @@ if (import.meta.main) {
   try {
     const result = await runBlueprint(issue, { repoRoot: process.cwd() });
     console.log(formatSummary(result));
+    writeReports(result);
     code = result.status === "finished" ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

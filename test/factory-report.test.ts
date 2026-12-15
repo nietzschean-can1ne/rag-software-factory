@@ -1,0 +1,144 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { branchProblems } from "../factory-runtime/checks.ts";
+import {
+  inGitHubActions,
+  issueComment,
+  pullRequestBody,
+  sandboxAllowed,
+  writeReports,
+} from "../factory-runtime/report.ts";
+import type { RunResult, RunStatus } from "../factory-runtime/run.ts";
+import { git, makeTempRepo } from "./helpers/tempRepo.ts";
+
+function result(
+  status: RunStatus,
+  handoff?: string,
+  eventsFile = ".factory/runs/issue-7/events.jsonl",
+): RunResult {
+  const stages = handoff
+    ? [
+        {
+          stage: "handoff",
+          worker: "foreman",
+          harness: "gemini",
+          attempts: 1,
+          output: handoff,
+          checks: [],
+        },
+      ]
+    : [];
+  return { status, message: `message for ${status}`, issue: 7, stages, eventsFile };
+}
+
+describe("GitHub Actions detection", () => {
+  it("recognises a GitHub Actions job", () => {
+    expect(inGitHubActions({ GITHUB_ACTIONS: "true" })).toBe(true);
+    expect(inGitHubActions({})).toBe(false);
+    expect(inGitHubActions({ GITHUB_ACTIONS: "false" })).toBe(false);
+  });
+
+  it("needs --unsandboxed on a personal computer but not inside GitHub Actions", () => {
+    expect(sandboxAllowed(["node", "run.ts", "7"], {})).toBe(false);
+    expect(sandboxAllowed(["node", "run.ts", "7", "--unsandboxed"], {})).toBe(true);
+    expect(sandboxAllowed(["node", "run.ts", "7"], { GITHUB_ACTIONS: "true" })).toBe(true);
+  });
+});
+
+describe("issue comment", () => {
+  it("uses the handoff report, which lists what a hand-back is missing", () => {
+    const comment = issueComment(result("not-built", "- What should the page show?"));
+    expect(comment).toContain("needs more detail");
+    expect(comment).toContain("- What should the page show?");
+  });
+
+  it("falls back to the plain reason when no handoff report exists", () => {
+    const comment = issueComment(result("checks-failed"));
+    expect(comment).toContain("checks failed");
+    expect(comment).toContain("message for checks-failed");
+    expect(issueComment(result("stage-failed"))).toContain("message for stage-failed");
+  });
+});
+
+describe("pull request body", () => {
+  it("starts with Closes #N, says it is a draft, and carries the report", () => {
+    const body = pullRequestBody(result("finished", "Added /api/health."));
+    expect(body.startsWith("Closes #7\n")).toBe(true);
+    expect(body).toContain("draft");
+    expect(body).toContain("Added /api/health.");
+  });
+});
+
+describe("writeReports", () => {
+  it("writes a pull request file only for a finished run", () => {
+    const repo = makeTempRepo({ "package.json": "{}\n" });
+    const file = join(repo, ".factory/runs/issue-7/events.jsonl");
+    writeReports(result("not-built", "- more detail please", file));
+    const dir = join(repo, ".factory/runs/issue-7");
+    expect(readFileSync(join(dir, "comment.md"), "utf8")).toContain("more detail please");
+    expect(() => readFileSync(join(dir, "pull-request.md"))).toThrow();
+
+    writeReports(result("finished", "Done.", file));
+    expect(readFileSync(join(dir, "pull-request.md"), "utf8")).toContain("Closes #7");
+  });
+});
+
+describe("branchProblems", () => {
+  const lockedTest = "test/acceptance/issue-7.test.ts";
+
+  function branch(files: Record<string, string>, remove: string[] = []) {
+    const repo = makeTempRepo({
+      "src/a.ts": "a\n",
+      "test/old.test.ts": "old\n",
+      "package.json": "{}\n",
+    });
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    for (const path of remove) rmSync(join(repo, path));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "stage");
+    return { repo, base, lock: git(repo, "rev-parse", "HEAD").trim() };
+  }
+
+  it("allows src changes, new tests and the locked acceptance test", async () => {
+    const { repo, base, lock } = branch({
+      "src/a.ts": "b\n",
+      "test/new.test.ts": "n\n",
+      [lockedTest]: "t\n",
+    });
+    expect(await branchProblems(repo, base, 7, lock)).toEqual([]);
+  });
+
+  it("names workflow, config, existing-test and deleted files", async () => {
+    const { repo, base, lock } = branch(
+      {
+        ".github/workflows/ci.yml": "x\n",
+        "package.json": '{"a":1}\n',
+        "test/old.test.ts": "new\n",
+      },
+      ["src/a.ts"],
+    );
+    const problems = (await branchProblems(repo, base, 7, lock)).join("\n");
+    for (const path of [
+      ".github/workflows/ci.yml",
+      "package.json",
+      "test/old.test.ts",
+      "src/a.ts",
+    ]) {
+      expect(problems).toContain(path);
+    }
+  });
+
+  it("refuses an acceptance test changed after it was locked", async () => {
+    const { repo, base, lock } = branch({ [lockedTest]: "t\n" });
+    writeFileSync(join(repo, lockedTest), "changed\n");
+    git(repo, "commit", "-q", "-am", "later stage");
+    expect((await branchProblems(repo, base, 7, lock)).join()).toContain(
+      "not the locked acceptance test",
+    );
+  });
+});

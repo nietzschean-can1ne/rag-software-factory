@@ -1,0 +1,114 @@
+# The software factory in GitHub Actions (design phase 3, docs/design/open-factory.md).
+#
+# Someone writes a plain GitHub issue and adds the `factory` label. This workflow runs the Open
+# Factory runtime (factory-runtime/, blueprint in factory/factory.yaml) for that issue, then:
+#   - pushes the branch factory/issue-N and opens a draft pull request that says "Closes #N",
+#   - comments on the issue with the result (also when the issue needs more detail or checks failed),
+#   - uploads the run's event log (events.jsonl) as an artifact.
+name: Factory
+
+on:
+  issues:
+    types: [labeled]
+
+# Least permissions the job needs. `actions: write` is only for starting the CI workflow (see the
+# "Start CI" step).
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+# One run per issue at a time. A second label click waits instead of fighting over the branch.
+concurrency:
+  group: factory-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build issue #${{ github.event.issue.number }}
+    # Only the `factory` label starts a run. GitHub lets only people with write access add labels.
+    if: github.event.label.name == 'factory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # persist-credentials: false keeps the token out of .git/config, where an agent working in
+      # the checkout could read it. The push step passes the token explicitly instead.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The agent program the blueprint's workers run (harness type "gemini"). Pinned version.
+      - run: npm install --global @google/gemini-cli@0.73.0
+      - name: Set the git identity for the factory's commits
+        run: |
+          git config --global user.name "moonbeam-factory[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run the factory
+        id: factory
+        continue-on-error: true
+        # An empty secret counts as "not set", so provider keys you did not add are ignored.
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node factory-runtime/run.ts "$ISSUE"
+
+      - name: Upload the event log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factory-issue-${{ github.event.issue.number }}
+          path: .factory/runs/issue-${{ github.event.issue.number }}/
+          if-no-files-found: warn
+
+      # The runtime writes pull-request.md only when every check passed.
+      - name: Push the branch and open a draft pull request
+        id: pr
+        run: |
+          dir=".factory/runs/issue-${ISSUE}"
+          if [ -f "${dir}/pull-request.md" ]; then
+            branch="factory/issue-${ISSUE}"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git push origin "${branch}"
+            title="$(gh issue view "${ISSUE}" --json title --jq .title)"
+            url="$(gh pr create --draft --base "${{ github.event.repository.default_branch }}" --head "${branch}" --title "${title}" --body-file "${dir}/pull-request.md")"
+            echo "url=${url}" >> "$GITHUB_OUTPUT"
+            echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Pull requests opened with the built-in token do not start `pull_request` workflows, so the
+      # new branch would get no checks. Starting ci.yml by hand on the branch is allowed for this
+      # token, and its checks show up on the pull request because it is the same commit.
+      - name: Start CI on the new branch
+        if: steps.pr.outputs.url != ''
+        run: gh workflow run ci.yml --ref "${{ steps.pr.outputs.branch }}"
+
+      - name: Comment on the issue
+        if: always()
+        run: |
+          dir=".factory/runs/issue-${ISSUE}"
+          if [ -f "${dir}/comment.md" ]; then
+            cp "${dir}/comment.md" comment.md
+          else
+            echo "**Factory run for #${ISSUE}:** the factory stopped with an error before it could report. Read the run log for the reason." > comment.md
+          fi
+          if [ -n "${{ steps.pr.outputs.url }}" ]; then
+            printf '\nDraft pull request: %s\n' "${{ steps.pr.outputs.url }}" >> comment.md
+          fi
+          printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
+          gh issue comment "${ISSUE}" --body-file comment.md
+
+      # A run that did not finish shows as a failed job, so it is easy to spot in the Actions tab.
+      - name: Fail the job if the factory did not finish
+        if: steps.factory.outcome != 'success'
+        run: exit 1

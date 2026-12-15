@@ -37,7 +37,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
 | Testing | **Vitest** with **fake Gemini, OpenAI, Claude and Ollama** servers and a fake model server: the fast suite stays offline. **Playwright** (Chromium only) runs one browser test with real Gemini when `GEMINI_API_KEY` is available, otherwise the fake | The fast suite is fast, free, deterministic and works for forks. The browser test proves the whole app, with the real model, on Linux, Windows and macOS; CI shows its screenshots on each pull request (decision 2026-12-14: the owner dropped the rule that nothing may call real Gemini) |
 | Code checks | One shared list of gates: typecheck, lint (Biome), test (`npm run test:unit`), build. `npm run verify` and the milestone 1 factory both use `factory/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
-| Where the factory runs | Milestone 1: on the **student's own machine**, `npm run factory -- <issue#>` (`--watch` planned). Open Factory: `npm run open-factory -- <issue#> --unsandboxed` on the same machine today; GitHub Actions sandboxes are planned (phase 3) | Each student owns their factory, key and GitHub login; no cloud setup. The rebuild adds isolation, because model-written code should not run on a student's computer |
+| Where the factory runs | Milestone 1: on the **student's own machine**, `npm run factory -- <issue#>` (`--watch` planned). Open Factory: `npm run open-factory -- <issue#> --unsandboxed` on the same machine today; the `factory` label on an issue runs it in GitHub Actions (phase 3, `.github/workflows/factory.yml`; first run pending) | Each student owns their factory, key and GitHub login; no cloud setup. The rebuild adds isolation, because model-written code should not run on a student's computer |
 | Coding agent | Milestone 1: our own small built-in agent calling **Gemini** with a free key from Google AI Studio. Open Factory: a worker chooses a harness (agent program): `gemini` (default), `claude-code` or `codex` | Milestone 1 is free, transparent, cannot run commands or touch protected files. Writing multi-file code needs a bigger model than a laptop runs. The harnesses are interchangeable per worker |
 | Who may file tickets | Only the repository owner, members and collaborators | In milestone 1 the acceptance test in a ticket runs as code on the student's computer, and the repository is public |
 | Definition of done | Milestone 1: the **owner writes the locked acceptance test** for each ticket; the factory may not edit it. Open Factory (decided 2026-12-14): tickets contain no code, the factory writes the test from the acceptance criteria, and strict rules keep it honest (`open-factory.md`, OF2 and OF6) | A human defines "done" in words; locking the test commit stops a model cheating by editing tests |
@@ -65,10 +65,9 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 ├── vitest.config.ts           test runner settings (test/**/*.test.ts, 30 s timeouts)
 │
 ├── .github/
-│   ├── ISSUE_TEMPLATE/
-│   │   └── factory-feature.yml    the ticket form the milestone 1 factory reads
 │   └── workflows/
-│       └── ci.yml                 checks on Linux, Windows and macOS, browser screenshots on each pull request, plus a gitleaks scan
+│       ├── ci.yml                 checks on Linux, Windows and macOS, browser screenshots on each pull request, plus a gitleaks scan
+│       └── factory.yml            the `factory` label on an issue runs the Open Factory runtime and opens a draft pull request
 │
 ├── bakery-docs/               the only knowledge the app has (a fictional bakery)
 │   ├── history.md                 the bakery's story
@@ -418,7 +417,7 @@ Milestones M0 to M7 are the roadmap of the milestone 1 factory. The Open Factory
 | 1 | Definition files in `factory/` and a schema check | **Built** |
 | 2 | Runtime core in `factory-runtime/` (`npm run open-factory`) | **Built, never run for real** |
 | 3 | Cloud: dev container, runner image, workflow, automations, secrets, network policy | Planned |
-| 4 | Plain-language issue form, `CONTRIBUTING.md`, rewritten guide; milestone 1 code removed | Planned |
+| 4 | `CONTRIBUTING.md`, rewritten guide; milestone 1 code removed | Planned |
 | 5 | Scorers and benchmarks | Planned |
 
 | Milestone | What it adds | Status |
