@@ -76,15 +76,13 @@ Ways to run again (a run for the same issue waits if one is already going):
 
 Inside a run, a model call that fails with a rate limit (HTTP 429) or a network error is tried again up to two more times, after waiting 5 and then 20 seconds.
 
-A run stopped because Gemini was down (HTTP 503, "unavailable") is also **not counted** as an automatic try: its comment ends with `reason=model-unavailable`, like `reason=rate-limited` for a usage limit. The next push to `main` tries again.
+A run stopped because the model service was unavailable (for example Ollama stopped mid-run) is also **not counted** as an automatic try: its comment ends with `reason=model-unavailable`, like `reason=rate-limited` for a usage limit. The next push to `main` tries again.
 
 If the branch `factory/issue-N` already exists from an earlier run, delete it on GitHub first.
 
 ### Token budgets, limits and the table in the comment
 
-> **Note:** the model names, usage limits and "quota" text in this section describe the earlier setup that used Google's Gemini model. The factory now runs on your own computer with Ollama and `qwen2.5-coder:7b`, which has no key and no quota; the token counts and budgets still apply.
-
-A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Models are priced and limited by tokens, and the free tier of the Gemini API limits **input tokens** (what the model reads) to 250,000 per minute on `gemini-3.5-flash-lite`. An agent re-reads the whole conversation on every turn, so a long run can use millions of input tokens and hit that limit.
+A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes. Hosted models are priced and limited by tokens; Ollama on your computer has no price or daily limit, but tokens still measure how much work a stage did. An agent re-reads the whole conversation on every turn, so a long run can read millions of input tokens.
 
 Every factory comment ends with a table of what each stage cost:
 
@@ -104,17 +102,17 @@ Each stage in `factory/factory.yaml` has three limits (our own `x-` extension fi
 
 | Field | Meaning | triage | write-tests | implement | handoff |
 | --- | --- | --- | --- | --- | --- |
-| `x-max-turns` | Most turns (a turn is one model reply, possibly with tool calls) the agent may take. Only Gemini CLI has such a setting; the other agent programs ignore it. | 10 | 25 | 40 | 5 |
+| `x-max-turns` | Most turns (a turn is one model reply, possibly with tool calls) the agent may take. The factory's own agent loop enforces it. | 10 | 25 | 40 | 5 |
 | `x-token-budget` | Most input tokens the stage may use, over all its attempts | 150,000 | 400,000 | 600,000 | none |
 | `x-timeout-minutes` | Time before the agent program and everything it started is killed. 15 when not written. | 5 | 10 | 15 | 5 |
 
 Implement is the largest because it reads the most code and gets a second attempt. After each stage the `token-budget` check compares the stage's input tokens with its budget. Over the budget the check fails with a message like "implement used 1,200,000 input tokens, budget 400,000.", the stage is **not** tried again (another try would spend even more), and the factory hands off with the checks-failed result. A budget is a guard rail, not a goal: raise it in `factory/factory.yaml` if good runs keep hitting it.
 
-**Reading less.** The file `.geminiignore` (same format as `.gitignore`) tells Gemini CLI not to read `node_modules`, `package-lock.json`, `dist`, `data`, `screenshots`, `.factory` and other large generated files. Claude Code and Codex CLI have no equivalent file that this runtime relies on.
+**Reading less.** The agent loop's file listing skips `node_modules` and `.git`, and it only reads the files its tools ask for.
 
-**Which model.** Triage, write-tests and handoff use `gemini-3.5-flash-lite`. Implement uses `gemini-3.8-flash`, a stronger model that Google lists as stable with a free tier ([models](https://ai.google.dev/gemini-api/docs/models), [pricing](https://ai.google.dev/gemini-api/docs/pricing), [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)). Google shows the exact free limits per model only in AI Studio ([aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit)), after you sign in. If implement keeps hitting the free limit, remove the `harness` lines from `factory/workers/implementer/worker.md` to use the default model again.
+**Which model.** Every stage (triage, write the tests, implement, hand off) uses Ollama's `qwen2.5-coder:7b`, run on your own computer by the factory's own agent loop (see "The factory's own agent loop and its model (Ollama)" below). There is no key, no price and no daily quota. The limits that remain are your computer's memory and speed and each stage's time limit.
 
-**Usage limits (quota).** When the model service says the free (or paid) quota is used up (HTTP 429, "Quota exceeded", `RESOURCE_EXHAUSTED`), the factory stops the stage and the issue gets a short message: which limit, which model, and "try again later or use a key from another Google Cloud project". A per-minute limit is tried again after 5 and 20 seconds; a daily limit is not. Gemini CLI itself is limited to 3 attempts per request, so it no longer retries for half an hour. The program's full error output stays in the run log (the event log) and is never pasted into the issue. The label is still `factory: failed`, but the hidden marker says `reason=rate-limited` and such a run does **not** count as one of the 3 automatic tries.
+**When a run stops.** If Ollama is not running or the model is not pulled, the first step of the run fails with the command to fix it. A stage that runs out of time or over its token budget stops and the issue gets a short message; the label is `factory: failed` or `factory: needs info` as described above.
 
 ### Why the checks are started by hand on the factory's branch
 
@@ -123,6 +121,39 @@ GitHub does not start other workflows for a pull request opened with the built-i
 ### The rest of this guide: milestone 1 on your own computer
 
 The sections below describe milestone 1, the older factory you run on your own computer with `npm run factory -- <issue#>`. It still works, but it is **not** the label flow above, and **the issue form it used is gone**. Milestone 1 reads an issue only if you write it by hand with the section headings described in section 2 (including a block of Vitest test code). The label flow above does not need any of that.
+
+## The factory's own agent loop and its model (Ollama)
+
+**What changed.** The factory no longer needs an outside agent program (Gemini CLI, Claude Code or Codex) or a paid or limited model. Every model call goes to **Ollama** (a program that runs AI models on your own computer) and its model **qwen2.5-coder:7b** (a small model made for writing code; "7b" means 7 billion parameters, the numbers a model learns). Why: it is free, it has no daily request limit (Gemini's free tier allows only 20 requests a day for the model the factory used), and it needs only about 6 GB of memory. The cost is speed and skill: a small local model is slower and makes more mistakes than a big hosted one, which is why each stage has a generous time limit and the checks decide whether its work is good.
+
+**One-time setup on the computer that runs the factory:**
+
+1. Install Ollama from <https://ollama.com> and start it (the app, or `ollama serve`).
+2. Download the model: `ollama pull qwen2.5-coder:7b` (about 4.7 GB).
+
+Before the first stage the runtime asks Ollama for its models (`GET /api/tags`). If Ollama is not running it stops with "Ollama is not reachable ... Start Ollama"; if the model is missing it stops with "Run: ollama pull qwen2.5-coder:7b". If Ollama runs on another computer, set `OLLAMA_HOST` (default `http://localhost:11434`).
+
+**How the loop works.** The file [`factory-runtime/agent.ts`](../factory-runtime/agent.ts) is about 300 lines and uses only the built-in `fetch`. Here is the path of one stage:
+
+```
+GitHub issue
+  -> stage prompt (the worker's rules + the stage's task + the ticket + earlier results)
+  -> Ollama   POST /api/chat   (messages + the list of tools)
+  -> the model answers with a tool call, for example read_file {"path": "src/server.ts"}
+  -> the loop runs the tool inside the repository folder
+  -> the result is added to the conversation and sent to Ollama again
+  -> ... until the model answers without a tool call (the stage is done) or x-max-turns is reached
+  -> the runtime runs the stage's checks, commits, and goes to the next stage
+  -> after handoff: draft pull request
+```
+
+The model has four tools: `list_files(dir)`, `read_file(path)`, `write_file(path, content)` and `run_tests()` (runs `npm run test:unit`, returns the last 40 lines). Every path is checked: anything outside the repository folder (`..`) or inside `.git` is refused and the model is told so. Some models write a tool call as JSON text instead of the proper field; the loop accepts that too when it is a valid call to one of the four tools.
+
+**Tokens and limits.** Ollama reports `prompt_eval_count` (input tokens) and `eval_count` (output tokens) for each turn; the loop adds them up for the token table and for `x-token-budget`. `num_ctx` (the context window: how many tokens the model can hold at once) is set to 16384, because Ollama's own default is only 2,048 to 4,096 and silently drops the start of the conversation, which is where the instructions are. Stage limits are in `factory/factory.yaml` with the reasoning for each number.
+
+**Where to look when a run fails.** Every turn is written to `<stage>.ollama.log` in the run folder (and shown as the log tail in the issue comment): the tokens, each tool call with its arguments shortened, and the size of each result.
+
+**Switching back.** To use Gemini again, replace the `harness` block in `factory/factory.yaml` with the commented Gemini example there. The other harness types (`gemini`, `claude-code`, `codex`) still work.
 
 ---
 
@@ -588,18 +619,6 @@ The agent program ran longer than the stage's `x-timeout-minutes` (15 when not w
 
 The stage read more text than its `x-token-budget` allows (see [Token budgets](#token-budgets-limits-and-the-table-in-the-comment)). The check is called `token-budget`, the stage is not tried again, and no pull request is opened. A smaller ticket or a narrower "Files hint" usually fixes it. Raise the budget only if the token table shows a normal run needing more.
 
-### "Quota reached on gemini-... Try again later or use a key from another Google Cloud project."
-
-The free tier's limit (for example "input tokens per minute, limit 250,000") was reached. Wait a few minutes (per-minute limits) or until midnight Pacific time (daily limits) and comment `/factory`, or put a key from another Google Cloud project into the `FACTORY_GEMINI_API_KEY` secret. The automatic retry on `main` will try again without counting this run.
-
-### Model unavailable: "Gemini was unavailable (503) for models ..."
-
-```text
-Gemini was unavailable (503) for models gemini-3.5-flash-lite and gemini-3.8-flash; try again later.
-```
-
-Google's side is overloaded (HTTP 503, "service unavailable"), not the factory. Gemini CLI keeps retrying on its own, so the factory stops it after 3 failed calls instead of waiting for the stage's time limit. Each stage in `factory/factory.yaml` has an `x-fallback-model`: the factory then runs that stage once more on the backup model, with a fresh time limit. The token table in the issue comment has a **Model** column showing which model each stage used, and the event log has a `model.fallback` line. If the backup is down too (or none is set), the stage fails with the message above, the run is **not counted** as an automatic try, and the next push to `main` or a `/factory` comment tries again. The backup models are on Google's free tier ([pricing](https://ai.google.dev/gemini-api/docs/pricing)); check that page if a backup stops working.
-
 ### `TICKET-REJECTED`: "Issue author is ..."
 
 ```text
@@ -663,16 +682,6 @@ Steps: open the worktree (section 4), run the failing command yourself (for exam
 - **Unknown model:** the provider's own error, for example `Gemini returned an error: models/... is not found`. The model name is wrong or no longer offered. Pick a current one and set `LLM_MODEL`.
 - **No connection:** `Cannot reach Gemini. Check your internet connection ...`. A cloud call that takes longer than 3 minutes is stopped with the same message.
 
-### Gemini free-tier limits (HTTP 429)
-
-The free tier allows only a few requests per minute and per day. When Gemini says "too many requests" you see:
-
-```text
-Gemini says too many requests were sent. Wait a minute and try again.
-```
-
-What the code does: **nothing more**. Milestone 1 makes one call and does not retry, so the run stops with this message and exit code `1`. What you do: wait a minute and run again (if the daily limit is used up, wait until the next day, or try another `LLM_MODEL`). Because the worktree was already created before the model call, **clean it up first** (next heading). Other provider errors print the provider's own message, for example `Gemini returned an error: ...`.
-
 ### `gh` not installed or not signed in
 
 ```text
@@ -680,12 +689,6 @@ Could not read issue #12 with the GitHub command line (gh): ... Is gh installed 
 ```
 
 Check `gh --version` and `gh auth status`, run `gh auth login` if needed, and make sure `gh issue view 12` works from the repository folder. The same message appears if the issue number does not exist or you have no access to the repository. This stops the run before any branch is made.
-
-### `gemini exited with code 55`: "not running in a trusted directory"
-
-| Message | What to do |
-| --- | --- |
-| `Gemini CLI is not running in a trusted directory` | Update to the latest `main`: the runtime now sets `GEMINI_CLI_TRUST_WORKSPACE=true` for the Gemini program (its documented headless setting) so it trusts the throwaway worktree. |
 
 ### `Command failed: git ... add -A -- . :!node_modules`: "The following paths are ignored"
 

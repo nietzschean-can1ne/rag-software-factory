@@ -39,7 +39,7 @@ const SUPPORTED = {
 } as const;
 
 /** Harness types this runtime can start (decision OF5). */
-export const HARNESS_TYPES = ["claude-code", "codex", "gemini"] as const;
+export const HARNESS_TYPES = ["claude-code", "codex", "gemini", "ollama"] as const;
 
 /** Model names go on a command line, so only plain characters are accepted. */
 const SAFE_MODEL = /^[A-Za-z0-9._:/-]*$/;

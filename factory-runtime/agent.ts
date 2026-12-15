@@ -1,0 +1,365 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { commandRunner } from "./checks.ts";
+import type { HarnessResult, TokenUsage } from "./usage.ts";
+
+/**
+ * The factory's own small agent loop, for a local model served by Ollama (https://ollama.com).
+ *
+ *   stage prompt -> Ollama -> tool call -> result -> Ollama -> ... -> final answer
+ *
+ * No agent program (Gemini CLI, Claude Code, Codex) is started. This file sends the conversation to
+ * Ollama's chat endpoint with plain `fetch`, runs the tools the model asks for inside the repository
+ * folder, appends the results and asks again, until the model answers without a tool call or the
+ * turn limit is reached.
+ */
+
+export const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
+
+/**
+ * Context window in tokens, sent as `options.num_ctx`. Ollama's own default is only 2048 to 4096
+ * and silently cuts the start of the conversation, which here is the instructions. qwen2.5-coder:7b
+ * supports 32768. 16384 holds the prompt plus a few files and uses about 1 GB of extra memory for
+ * the key/value cache on top of the model's ~5 GB; 32768 would double that cache for a stage that
+ * reads only a few small files.
+ */
+export const NUM_CTX = 16384;
+
+/** A tool result longer than this is cut, so one big file cannot fill the context window. */
+const MAX_RESULT_CHARS = 6000;
+/** Used when the stage sets no `x-max-turns`. */
+const DEFAULT_MAX_TURNS = 20;
+const LIST_LIMIT = 200;
+
+const SYSTEM_PROMPT =
+  "You are a coding agent working in one repository. Use the tools to read and change files. " +
+  "Call one tool at a time. Never read the same file twice: you already have its content. " +
+  "To change a file, read it once, then call write_file with the whole new content. " +
+  "When the work is done, answer with a short summary and no tool call.";
+
+/** Short descriptions on purpose: a 7B model follows short prompts best. */
+const TOOLS = [
+  {
+    name: "list_files",
+    description: "List the files and folders in a folder.",
+    properties: { dir: { type: "string", description: "Folder, e.g. src or ." } },
+    required: ["dir"],
+  },
+  {
+    name: "read_file",
+    description: "Read a file.",
+    properties: { path: { type: "string", description: "File path, e.g. src/server.ts" } },
+    required: ["path"],
+  },
+  {
+    name: "write_file",
+    description: "Write a whole file (creates it or replaces it).",
+    properties: {
+      path: { type: "string", description: "File path" },
+      content: { type: "string", description: "The full new content" },
+    },
+    required: ["path", "content"],
+  },
+  {
+    name: "run_tests",
+    description: "Run the project's tests. Returns the end of the output.",
+    properties: {},
+    required: [],
+  },
+] as const;
+
+const TOOL_NAMES: string[] = TOOLS.map((tool) => tool.name);
+
+const OLLAMA_TOOLS = TOOLS.map((tool) => ({
+  type: "function",
+  function: {
+    name: tool.name,
+    description: tool.description,
+    parameters: { type: "object", properties: tool.properties, required: tool.required },
+  },
+}));
+
+export interface ToolCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  tool_calls?: unknown[];
+  tool_name?: string;
+}
+
+/** "localhost:11434" or "http://host:11434/" (how people write OLLAMA_HOST) as a base URL. */
+export function ollamaUrl(host: string | undefined): string {
+  const value = (host ?? "").trim();
+  if (!value) return DEFAULT_OLLAMA_HOST;
+  return (/^https?:\/\//i.test(value) ? value : `http://${value}`).replace(/\/+$/, "");
+}
+
+/**
+ * Stops the run early, with a message a student can act on, when Ollama is not running or the
+ * model is not pulled (downloaded). Called once, before the first stage.
+ */
+export async function checkOllama(host: string, model: string): Promise<void> {
+  let tags: { models?: { name?: string }[] };
+  try {
+    const response = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    tags = (await response.json()) as typeof tags;
+  } catch {
+    throw new Error(
+      `Ollama is not reachable at ${host}. Start Ollama (open the Ollama app, or run: ollama serve) and try again.`,
+    );
+  }
+  const wanted = model.includes(":") ? model : `${model}:latest`;
+  if (!(tags.models ?? []).some((m) => m.name === wanted)) {
+    throw new Error(`The model ${model} is not pulled yet. Run: ollama pull ${model}`);
+  }
+}
+
+/** Resolves `path` inside `root`. Throws for anything outside it (.. or an absolute path elsewhere). */
+export function insideRoot(root: string, path: string): string {
+  const full = resolve(root, path);
+  const rel = relative(root, full);
+  if (rel.startsWith("..") || isAbsolute(rel)) {
+    throw new Error(`Path "${path}" is outside the repository folder.`);
+  }
+  if (rel.split(/[\\/]/)[0] === ".git") throw new Error("The .git folder is off limits.");
+  return full;
+}
+
+function cut(text: string, max = MAX_RESULT_CHARS): string {
+  return text.length <= max
+    ? text
+    : `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]`;
+}
+
+function stringArg(args: Record<string, unknown>, name: string): string {
+  const value = args[name];
+  if (typeof value !== "string") throw new Error(`Missing argument "${name}" (a string).`);
+  return value;
+}
+
+/**
+ * Some models (qwen2.5-coder is one) write the tool call as JSON in the message text instead of
+ * `tool_calls`, sometimes inside a code fence or <tool_call> tags. Returns the calls when the whole
+ * text is (or starts with) a valid call to one of our tools, else an empty list (the text is then the final answer).
+ */
+export function parseTextToolCalls(text: string): ToolCall[] {
+  const body = text
+    .replace(/<\/?tool_call>/gi, "")
+    .replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "")
+    .trim();
+  if (!body.startsWith("{") && !body.startsWith("[")) return [];
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    // The model often writes one call, then more calls or comments after it, as it plans several
+    // steps at once. Run only the first: its result may change what the model does next.
+    const first = leadingObject(body);
+    if (first === undefined) return [];
+    json = first;
+  }
+  const calls: ToolCall[] = [];
+  for (const item of Array.isArray(json) ? json : [json]) {
+    const call = item as { name?: unknown; arguments?: unknown; parameters?: unknown };
+    if (typeof call?.name !== "string" || !TOOL_NAMES.includes(call.name)) return [];
+    const args = readArgs(call.arguments ?? call.parameters);
+    calls.push({ name: call.name, args });
+  }
+  return calls;
+}
+
+/** The JSON object the text starts with (braces counted, strings respected), or undefined. */
+function leadingObject(text: string): unknown {
+  if (!text.startsWith("{")) return undefined;
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inString) {
+      if (char === "\\") i++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth === 0) {
+      try {
+        return JSON.parse(text.slice(0, i + 1));
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Arguments arrive as an object, or as a JSON string from some models. */
+function readArgs(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      return readArgs(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  }
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+export interface AgentOptions {
+  /** Base URL of Ollama, from ollamaUrl(). */
+  host: string;
+  model: string;
+  prompt: string;
+  /** The repository folder; every tool is limited to it. */
+  cwd: string;
+  /** The environment `run_tests` sees (scrubbed: no secrets). */
+  env: NodeJS.ProcessEnv;
+  maxTurns?: number;
+  timeoutMs: number;
+  /** One line per event: each turn, tool call and result size. Written to the stage's agent log. */
+  log: (line: string) => void;
+  /** The command `run_tests` runs. */
+  testCommand?: string;
+}
+
+function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
+  switch (call.name) {
+    case "list_files": {
+      const dir = insideRoot(options.cwd, typeof call.args.dir === "string" ? call.args.dir : ".");
+      const names = readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.name !== "node_modules" && entry.name !== ".git")
+        .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+        .sort();
+      const shown = names.slice(0, LIST_LIMIT).join("\n");
+      return names.length > LIST_LIMIT ? `${shown}\n[${names.length - LIST_LIMIT} more]` : shown;
+    }
+    case "read_file": {
+      const file = insideRoot(options.cwd, stringArg(call.args, "path"));
+      if (!existsSync(file) || !statSync(file).isFile()) throw new Error("No such file.");
+      return cut(readFileSync(file, "utf8"));
+    }
+    case "write_file": {
+      const file = insideRoot(options.cwd, stringArg(call.args, "path"));
+      const content = stringArg(call.args, "content");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, content);
+      return `Wrote ${content.length} characters.`;
+    }
+    case "run_tests":
+      return runTests(options);
+    default:
+      throw new Error(`Unknown tool "${call.name}". Tools: ${TOOL_NAMES.join(", ")}.`);
+  }
+}
+
+async function runTests(options: AgentOptions): Promise<string> {
+  const result = await commandRunner(
+    options.cwd,
+    options.env,
+  )(options.testCommand ?? "npm run test:unit");
+  const tail = result.output.trim().split(/\r?\n/).slice(-40).join("\n");
+  return cut(`Tests ${result.ok ? "passed" : "failed"}.\n${tail}`);
+}
+
+interface ChatReply {
+  message?: {
+    content?: string;
+    tool_calls?: { function?: { name?: string; arguments?: unknown } }[];
+  };
+  prompt_eval_count?: number;
+  eval_count?: number;
+}
+
+/** Runs the loop and returns the model's final message with the tokens all turns used. */
+export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
+  const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
+  const deadline = Date.now() + options.timeoutMs;
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: options.prompt },
+  ];
+  const usage: TokenUsage = { input: 0, output: 0 };
+  options.log(
+    `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
+  );
+
+  for (let turn = 1; turn <= maxTurns; turn++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(timedOut(options));
+    let reply: ChatReply;
+    try {
+      const response = await fetch(`${options.host}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: options.model,
+          messages,
+          tools: OLLAMA_TOOLS,
+          stream: false,
+          options: { num_ctx: NUM_CTX, temperature: 0 },
+        }),
+        signal: AbortSignal.timeout(left),
+      });
+      if (!response.ok) {
+        throw new Error(
+          `Ollama answered HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`,
+        );
+      }
+      reply = (await response.json()) as ChatReply;
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw new Error(timedOut(options));
+      throw error;
+    }
+    usage.input += reply.prompt_eval_count ?? 0;
+    usage.output += reply.eval_count ?? 0;
+
+    const content = reply.message?.content ?? "";
+    let calls: ToolCall[] = (reply.message?.tool_calls ?? []).flatMap((c) =>
+      c.function?.name ? [{ name: c.function.name, args: readArgs(c.function.arguments) }] : [],
+    );
+    const fromText = calls.length === 0 ? parseTextToolCalls(content) : [];
+    calls = calls.length > 0 ? calls : fromText;
+    options.log(
+      `turn ${turn}: ${reply.prompt_eval_count ?? "?"} tokens in, ${reply.eval_count ?? "?"} out, ` +
+        (calls.length === 0
+          ? `final answer (${content.length} characters)`
+          : `${calls.length} tool call(s)${fromText.length > 0 ? " (written as text)" : ""}`),
+    );
+
+    if (calls.length === 0) return { message: content.trim(), usage };
+
+    messages.push({
+      role: "assistant",
+      content,
+      ...(fromText.length > 0 ? {} : { tool_calls: reply.message?.tool_calls }),
+    });
+    for (const call of calls) {
+      let result: string;
+      try {
+        result = await runTool(call, options);
+      } catch (error) {
+        result = `Error: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      options.log(
+        `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters${result.startsWith("Error:") ? `: ${shorten(result)}` : ""}`,
+      );
+      messages.push({ role: "tool", tool_name: call.name, content: result });
+    }
+  }
+  throw new Error(
+    `The agent stopped after reaching its limit of ${maxTurns} turns (tokens used: ${usage.input} in, ${usage.output} out).`,
+  );
+}
+
+function shorten(text: string, max = 120): string {
+  return text.length <= max ? text : `${text.slice(0, max)}...`;
+}
+
+function timedOut(options: AgentOptions): string {
+  const minutes = Number((options.timeoutMs / 60_000).toFixed(2));
+  return `The ollama agent timed out after ${minutes} minutes and was stopped.`;
+}
