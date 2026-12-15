@@ -15,7 +15,7 @@ import { parseDocument } from "yaml";
 export const SPEC_VERSION = "0.2.0";
 const SCHEMA_DIR = new URL(`./spec-schemas/${SPEC_VERSION}/`, import.meta.url);
 
-type Mapping = Record<string, unknown>;
+export type Mapping = Record<string, unknown>;
 
 /** A worker.md or automation.md: its frontmatter fields and its Markdown body (the prompt). */
 export interface SpecDocument {

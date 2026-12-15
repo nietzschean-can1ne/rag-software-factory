@@ -41,16 +41,21 @@ blueprint:
     write-tests:
       worker: test-writer
       prompt: { file: stages/write-tests.md }
-      outputs: The locked acceptance test file, which fails today.
+      outputs: The acceptance test file, which fails today.
+      # Our extensions (decisions OF6 to OF8): checks the runtime itself runs after this stage, and
+      # where to go when they still fail after a second attempt.
+      x-checks: [acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
+      x-on-check-failure: handoff
       to: implement
     implement:
       worker: implementer
       prompt: { file: stages/implement.md }
       outputs: The changed files and the check results.
-      # Our extension (decision OF7): checks the runtime itself runs after this stage.
-      x-checks: [verify, locked-test-unchanged, protected-paths]
+      x-checks: [protected-paths, locked-test-unchanged, verify]
+      x-on-check-failure: handoff
       to: handoff
     handoff:
       worker: foreman
       prompt: { file: stages/handoff.md }
+      outputs: A short report for the issue.
       to: end

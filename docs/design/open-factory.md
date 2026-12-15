@@ -1,6 +1,6 @@
 # Design proposal: rebuild the factory on the Open Factory Spec
 
-Status: **approved by the owner (2026-12-14). Phase 1 is built** (the definition files in `factory/` and their schema check); later phases are not built yet. **Which factory is current:** the factory is being rebuilt on this spec. Until the runtime phase lands, the code that actually runs (`npm run factory`) is still the milestone 1 factory described in [`factory.md`](factory.md); the spec files in `factory/` are definitions only. The Open Factory Spec design is the direction; milestone 1 is what runs today.
+Status: **approved by the owner (2026-12-14). Phases 1 and 2 are built** (the definition files in `factory/`, their schema check, and the runtime core that runs them on this computer); later phases are not built yet. **Which factory is current:** the factory is being rebuilt on this spec. The new runtime (`npm run open-factory`, in `factory-runtime/`) now runs the spec files, but it is a first core and has never been run for real; the milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) still works beside it. The Open Factory Spec design is the direction.
 
 Like the other design files, this one is written for students. Every abbreviation is spelled out the first time it appears.
 
@@ -192,7 +192,7 @@ This draft validates against the pinned `factory.schema.json` (checked with Ajv 
 
 0. **This design**, approved by the owner. Also: close PR #5 and carry its useful parts (blank issues off, `CONTRIBUTING.md`, the guide link) into phase 4.
 1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet. **Built:** `factory/factory.yaml`, `stages/`, `workers/` (foreman, test-writer, implementer), `automations/intake/`, `runners/linux.yaml`; `factory-runtime/spec.ts` checks them with Ajv and the spec's cross-file rules; `test/factory-spec.test.ts`.
-2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today.
+2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today. **Built:** `support.ts` (the supported subset; anything else stops the run), `ticket.ts` (plain-language tickets), `harness.ts` (Claude Code, Codex and Gemini command lines and keys), `checks.ts` (the `x-checks`: test written, test real, test fails first, protected paths, locked test unchanged, verify), `run.ts` (`npm run open-factory -- <issue> --unsandboxed`). Each stage with checks gets one more attempt with the failure as feedback; when it still fails, `x-on-check-failure` names the stage to go to (handoff). An agent that names its next stage ends its answer with `NEXT: <stage>`. Until phase 3, runs are on the person's computer: runners and `networkPolicy` are not enforced, which is why the command needs `--unsandboxed`.
 3. **Cloud:** dev container, runner image, the `factory.yml` workflow, both automations, secrets, network policy.
 4. **Plain-language issue form**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.
 5. **Scorers and benchmarks.**
