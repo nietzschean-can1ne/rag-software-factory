@@ -35,7 +35,7 @@ test("a customer asks the bakery assistant a question", async ({ page }) => {
   let child: Awaited<ReturnType<typeof startApp>>["child"] | undefined;
   try {
     const env = appEnv({
-      MODEL_PROVIDER: "gemini",
+      LLM_PROVIDER: "gemini",
       DB_PATH: join(tmp, "db"),
       PORT: String(await freePort()),
       NO_OPEN: "1",

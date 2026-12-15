@@ -1,6 +1,6 @@
 import { answerQuestion } from "./answer.ts";
 import { loadSettings } from "./config.ts";
-import { AppError } from "./llm.ts";
+import { AppError } from "./errors.ts";
 import { formatSources } from "./prompt.ts";
 import { initTelemetry, withSpan } from "./telemetry.ts";
 

@@ -39,7 +39,7 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. To write tickets, run and change the factory, students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Running the bakery app itself stays local (see the Ollama point below). Installing everything locally stays documented as the fallback.
 - **Why:** the fewer things a student downloads, the fewer setups break.
 - **What we gave up:** personal GitHub accounts get about 120 free Codespaces core hours a month (about 60 hours on the smallest machine); organization accounts get none. Students should set a $0 spending limit.
-- **Ollama is optional:** the bakery app now uses Gemini by default; **Ollama** (the local model server) is only needed with `MODEL_PROVIDER=ollama`, and is too slow in a small Codespace without a graphics processor. Codespaces is for the factory, which does not need Ollama (section 8).
+- **Ollama is optional:** the bakery app now uses Gemini by default; **Ollama** (the local model server) is only needed with `LLM_PROVIDER=ollama`, and is too slow in a small Codespace without a graphics processor. Codespaces is for the factory, which does not need Ollama (section 8).
 
 ### OF4. Runners are GitHub Actions jobs using the same container image
 
@@ -50,7 +50,7 @@ Each decision lists what we gave up, as in `factory.md`.
 ### OF5. Three harnesses: Claude Code, Codex and Gemini
 
 - **Decision:** the runtime supports the spec harness types `claude-code` (Anthropic's Claude Code), `codex` (OpenAI's Codex command line) and `gemini` (Google's Gemini command line). Each runs headless, without a person at the keyboard. The default is `gemini`, because it has a free tier; Claude Code and Codex are optional and are chosen per worker when someone wants them. Each worker may choose its own harness and model, as the spec allows, so plugging in another model later means editing one worker file, not the runtime.
-- **One Gemini model everywhere:** `workerDefaults.harness.model` in `factory/factory.yaml` is the same string as `GEMINI_CHAT_MODEL` in `src/config.ts` (currently `gemini-3.5-flash-lite`), so the app and the factory call the same model. A YAML file cannot import a TypeScript constant, so **the two must be changed together** (the milestone 1 default in `factory/llm.ts` and `.env.example` too).
+- **One Gemini model everywhere:** `workerDefaults.harness.model` in `factory/factory.yaml` is the same string as `GEMINI_CHAT_MODEL` in `src/providers/gemini.ts` (currently `gemini-3.5-flash-lite`), so the app and the factory call the same model. A YAML file cannot import a TypeScript constant, so **the two must be changed together** (the milestone 1 default in `factory/llm.ts` and `.env.example` too).
 - **Why:** the factory should work with any model; these three cover the major providers, and all three name `claude-code`, `codex` and `gemini` as example harness types in the spec.
 - **What we gave up:** Claude Code and Codex need a paid key or subscription. A harness the runtime does not know is refused (OF1).
 

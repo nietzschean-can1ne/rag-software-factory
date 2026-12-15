@@ -30,8 +30,8 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Product | A bakery question-answering web app plus a software factory that grows it | A small, complete, readable system that teaches RAG and automated software building |
 | Starting the app | `npm start` starts the server on port **2253** and opens the browser | One command for students. 2253 spells B-A-K-E on a phone keypad. The server listens only on `127.0.0.1` (this computer) so nothing on the network can reach it |
 | Language and runtime | **Node 26** (version file `.nvmrc`) running TypeScript directly with its built-in type stripping; `tsc` (the TypeScript compiler) checks types and builds `dist/` | No build step needed to run in development; fewer tools. Imports end in `.ts` and only "erasable" syntax is allowed |
-| App models | **Gemini** by default (`MODEL_PROVIDER=gemini`): `gemini-embedding-001` turns text into 768 numbers and `gemini-3.5-flash-lite` writes answers, temperature **0** | One free Google AI Studio key and no model download. Cost: text goes to Google, the internet is needed, and free-tier limits apply. Temperature 0 makes answers as repeatable as possible |
-| Optional offline models | **Ollama** (`MODEL_PROVIDER=ollama`) with `nomic-embed-text` (768 numbers) and `llama3.2` | Free, offline, private, no sign-up, but a model download and a computer that can run it |
+| App models | **Gemini** by default (`LLM_PROVIDER=gemini`): `gemini-embedding-001` turns text into 768 numbers and `gemini-3.5-flash-lite` writes answers, temperature **0** | One free Google AI Studio key and no model download. Cost: text goes to Google, the internet is needed, and free-tier limits apply. Temperature 0 makes answers as repeatable as possible |
+| Optional offline models | **Ollama** (`LLM_PROVIDER=ollama`) with `nomic-embed-text` (768 numbers) and `llama3.2` | Free, offline, private, no sign-up, but a model download and a computer that can run it |
 | Vector storage | **LanceDB**, a database that stores vectors in a local folder (`data/lancedb`), with exact (flat) search by cosine similarity | No server to install; the data is tiny, so exact search is fast enough and has no approximation errors |
 | Chunking and retrieval | 500-character pieces, 100 characters of overlap, top **3** pieces | Small enough to embed well and to quote back; overlap stops a fact being cut in half |
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
@@ -127,7 +127,13 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── chunk.ts                   cuts a document into overlapping 500-character pieces
 │   ├── config.ts                  constants and loadSettings() from environment variables
 │   ├── ingest.ts                  reads bakery-docs/, chunks, embeds, stores
-│   ├── llm.ts                     the only code that talks to Gemini or Ollama (embed, generate, friendly errors)
+│   ├── errors.ts                  AppError: a message safe to show the user, with an HTTP status
+│   ├── llm.ts                     the only module the app calls for embeddings and answers; names no provider, picks one from settings, adds the trace spans
+│   ├── providers/                 one small file per LLM (large language model) provider
+│   │   ├── gemini.ts              Gemini: models, HTTP calls, key advice
+│   │   ├── index.ts               the one map where providers are chosen (add one line per provider)
+│   │   ├── ollama.ts              Ollama: models, HTTP calls, `ollama pull` advice
+│   │   └── types.ts               the interface every provider implements
 │   ├── open-browser.ts            opens a URL or file in the default browser (used by start.ts and browser/run.ts)
 │   ├── prompt.ts                  builds the prompt, source references, and the refusal sentence
 │   ├── server.ts                  the web server: GET / and POST /api/ask, with input checks
@@ -170,7 +176,7 @@ Folders created while running, all ignored by git: `node_modules/` (installed pa
 | --- | --- | --- |
 | Settings | `src/config.ts` | Constants and environment variables |
 | Cut documents | `src/chunk.ts` | Chunking |
-| Talk to Gemini or Ollama | `src/llm.ts` | Turning text into vectors and generating answers |
+| Talk to the LLM | `src/llm.ts`, then the chosen file in `src/providers/` | Turning text into vectors and generating answers |
 | Store and search | `src/store.ts` | The LanceDB table |
 | Score | `src/similarity.ts` | Turning distance into a similarity score |
 | Build the prompt | `src/prompt.ts` | Numbered passages, instructions, the refusal sentence, source references |
@@ -252,10 +258,10 @@ Errors always look like `{ "error": "Please type a question." }`. The status is 
 
 | Name | Default | Used by |
 | --- | --- | --- |
-| `MODEL_PROVIDER` | `gemini` (or `ollama`) | `src/config.ts`. Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
-| `GEMINI_API_KEY` | not set (required when the provider is `gemini`) | `src/config.ts`, then `src/llm.ts`; sent only in the `x-goog-api-key` header |
+| `LLM_PROVIDER` | `gemini` (or `ollama`) | `src/config.ts` (the old name `MODEL_PROVIDER` now stops with a message to rename it). Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
+| `GEMINI_API_KEY` | not set (required when the provider is `gemini`) | `src/config.ts`, then `src/providers/gemini.ts`; sent only in the `x-goog-api-key` header |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | `src/config.ts`; overridden by tests to point at the fake Gemini |
-| `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/llm.ts` (only when the provider is `ollama`) |
+| `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/providers/ollama.ts` (only when the provider is `ollama`) |
 | `PORT` | `2253` | `src/start.ts`, `src/server.ts` |
 | `NO_OPEN` | not set (browser opens) | `src/config.ts`: any value stops the browser opening. `CI` does the same |
 | `DOCS_DIR` | `bakery-docs` | `src/ingest.ts` |
@@ -350,7 +356,7 @@ chunks (500 characters, 100 overlap)
   |  src/chunk.ts       chunkText
   v
 vectors (768 numbers each)
-  |  src/llm.ts         embed via Gemini (gemini-embedding-001) or Ollama (nomic-embed-text, "search_document: " prefix)
+  |  src/llm.ts         embed via the chosen provider: Gemini (gemini-embedding-001) or Ollama (nomic-embed-text, "search_document: " prefix)
   v
 table "chunks" in data/lancedb
      src/store.ts      writeChunks (replaces the whole table)

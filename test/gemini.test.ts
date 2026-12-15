@@ -5,8 +5,9 @@ import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { answerQuestion } from "../src/answer.ts";
 import { loadSettings, type Settings } from "../src/config.ts";
+import { AppError } from "../src/errors.ts";
 import { ingest } from "../src/ingest.ts";
-import { AppError, embed } from "../src/llm.ts";
+import { embed } from "../src/llm.ts";
 import { initTelemetry, withSpan } from "../src/telemetry.ts";
 import { type FakeGemini, startFakeGemini } from "./helpers/fakeGemini.ts";
 import { type FakeOllama, startFakeOllama } from "./helpers/fakeOllama.ts";
@@ -43,8 +44,20 @@ beforeEach(() => {
 describe("settings", () => {
   it("defaults to Gemini and rejects unknown providers", () => {
     expect(loadSettings({}).provider).toBe("gemini");
-    expect(loadSettings({ MODEL_PROVIDER: "ollama" }).provider).toBe("ollama");
-    expect(() => loadSettings({ MODEL_PROVIDER: "openai" })).toThrow(/MODEL_PROVIDER/);
+    expect(loadSettings({ LLM_PROVIDER: "ollama" }).provider).toBe("ollama");
+    expect(() => loadSettings({ LLM_PROVIDER: "openai" })).toThrow(
+      /LLM_PROVIDER must be "gemini" or "ollama", got "openai"/,
+    );
+  });
+
+  it("tells people who still set MODEL_PROVIDER to rename it, instead of ignoring it", () => {
+    expect(() => loadSettings({ MODEL_PROVIDER: "ollama" })).toThrow(
+      /MODEL_PROVIDER was renamed to LLM_PROVIDER/,
+    );
+    // Once LLM_PROVIDER is set the old name is no longer the problem.
+    expect(loadSettings({ MODEL_PROVIDER: "gemini", LLM_PROVIDER: "ollama" }).provider).toBe(
+      "ollama",
+    );
   });
 });
 
@@ -129,7 +142,7 @@ describe("provider mismatch", () => {
   it("refuses to answer from a database built by another provider, until ingest is re-run", async () => {
     const dbPath = join(tmp, "mismatch");
     const ollamaSettings = loadSettings({
-      MODEL_PROVIDER: "ollama",
+      LLM_PROVIDER: "ollama",
       OLLAMA_HOST: ollama.url,
       DB_PATH: dbPath,
     });

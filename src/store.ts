@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
-import { embedModelName, type Settings } from "./config.ts";
-import { AppError } from "./llm.ts";
+import type { Settings } from "./config.ts";
+import { AppError } from "./errors.ts";
+import { embedderOf } from "./llm.ts";
 import { distanceToScore } from "./similarity.ts";
 import type { Chunk, ScoredChunk } from "./types.ts";
 
@@ -53,7 +54,7 @@ const describe = (info: IndexInfo) =>
   `${info.provider} (${info.model}, ${info.dimensions} dimensions)`;
 
 function currentInfo(settings: Settings, dimensions: number): IndexInfo {
-  return { provider: settings.provider, model: embedModelName(settings), dimensions };
+  return { ...embedderOf(settings), dimensions };
 }
 
 /** Records, next to the chunks, which provider and model built them. Call after `writeChunks`. */
@@ -72,7 +73,7 @@ export async function writeIndexInfo(settings: Settings, dimensions: number): Pr
  */
 export async function assertIndexMatches(settings: Settings): Promise<void> {
   if (!existsSync(settings.dbPath)) return; // searchChunks explains that nothing was ingested yet
-  const now = { provider: settings.provider, model: embedModelName(settings) };
+  const now = embedderOf(settings);
   let stored: IndexInfo | undefined;
   try {
     stored = JSON.parse(await readFile(join(settings.dbPath, INFO_FILE), "utf8")) as IndexInfo;

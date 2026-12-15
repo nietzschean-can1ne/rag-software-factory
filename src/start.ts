@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 import { HOST, loadSettings } from "./config.ts";
 import { ingest } from "./ingest.ts";
-import { assertModelReady } from "./llm.ts";
+import { assertLlmReady } from "./llm.ts";
 import { openBrowser } from "./open-browser.ts";
 import { createAppServer, listen } from "./server.ts";
 import { initTelemetry } from "./telemetry.ts";
 
 async function main(): Promise<void> {
   const settings = loadSettings();
-  assertModelReady(settings);
+  assertLlmReady(settings);
   initTelemetry({
     serviceName: settings.serviceName,
     exporter: settings.traceExporter,
