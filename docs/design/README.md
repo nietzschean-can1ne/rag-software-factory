@@ -35,7 +35,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Vector storage | **LanceDB**, a database that stores vectors in a local folder (`data/lancedb`), with exact (flat) search by cosine similarity | No server to install; the data is tiny, so exact search is fast enough and has no approximation errors |
 | Chunking and retrieval | 500-character pieces, 100 characters of overlap, top **3** pieces | Small enough to embed well and to quote back; overlap stops a fact being cut in half |
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
-| Testing | **Vitest** with a **fake Gemini** and **fake Ollama** servers and a fake model server: the fast suite stays offline. **Playwright** (Chromium only) runs one browser test with real Gemini when `GEMINI_API_KEY` is available, otherwise the fake | The fast suite is fast, free, deterministic and works for forks. The browser test proves the whole app, with the real model, on Linux, Windows and macOS; CI shows its screenshots on each pull request (decision 2026-12-14: the owner dropped the rule that nothing may call real Gemini) |
+| Testing | **Vitest** with **fake Gemini, OpenAI, Claude and Ollama** servers and a fake model server: the fast suite stays offline. **Playwright** (Chromium only) runs one browser test with real Gemini when `GEMINI_API_KEY` is available, otherwise the fake | The fast suite is fast, free, deterministic and works for forks. The browser test proves the whole app, with the real model, on Linux, Windows and macOS; CI shows its screenshots on each pull request (decision 2026-12-14: the owner dropped the rule that nothing may call real Gemini) |
 | Code checks | One shared list of gates: typecheck, lint (Biome), test (`npm run test:unit`), build. `npm run verify` and the milestone 1 factory both use `factory/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
 | Where the factory runs | Milestone 1: on the **student's own machine**, `npm run factory -- <issue#>` (`--watch` planned). Open Factory: `npm run open-factory -- <issue#> --unsandboxed` on the same machine today; GitHub Actions sandboxes are planned (phase 3) | Each student owns their factory, key and GitHub login; no cloud setup. The rebuild adds isolation, because model-written code should not run on a student's computer |
 | Coding agent | Milestone 1: our own small built-in agent calling **Gemini** with a free key from Google AI Studio. Open Factory: a worker chooses a harness (agent program): `gemini` (default), `claude-code` or `codex` | Milestone 1 is free, transparent, cannot run commands or touch protected files. Writing multi-file code needs a bigger model than a laptop runs. The harnesses are interchangeable per worker |
@@ -130,9 +130,11 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── errors.ts                  AppError: a message safe to show the user, with an HTTP status
 │   ├── llm.ts                     the only module the app calls for embeddings and answers; names no provider, picks one from settings, adds the trace spans
 │   ├── providers/                 one small file per LLM (large language model) provider
+│   │   ├── anthropic.ts           Claude: answers only (no embeddings), HTTP calls, key and credit advice
 │   │   ├── gemini.ts              Gemini: models, HTTP calls, key advice
 │   │   ├── index.ts               the one map where providers are chosen (add one line per provider)
 │   │   ├── ollama.ts              Ollama: models, HTTP calls, `ollama pull` advice
+│   │   ├── openai.ts              OpenAI: models, 768-number embeddings, HTTP calls, key and credit advice
 │   │   └── types.ts               the interface every provider implements
 │   ├── open-browser.ts            opens a URL or file in the default browser (used by start.ts and browser/run.ts)
 │   ├── prompt.ts                  builds the prompt, source references, and the refusal sentence
@@ -216,7 +218,7 @@ export interface Answer { answer: string; sources: SourceRef[] }
 
 ```ts
 export interface StoredChunk extends Chunk {
-  vector: number[]; // 768 numbers from gemini-embedding-001 (or nomic-embed-text with Ollama)
+  vector: number[]; // 768 numbers from the embed provider: gemini-embedding-001, text-embedding-3-small (asked for 768) or nomic-embed-text
 }
 ```
 
@@ -252,14 +254,19 @@ Response when the documents do not say, status 200 (note the empty sources):
 { "answer": "I don't know based on the provided documents.", "sources": [] }
 ```
 
-Errors always look like `{ "error": "Please type a question." }`. The status is 400 (bad input), 403 (wrong host name), 405 or 415 (wrong method or content type), 413 (request body over 10 KB), 503 (documents not ingested yet or ingested with another provider, `GEMINI_API_KEY` missing or rejected, Gemini rate limit (status 429) reached, Gemini or Ollama unreachable, or an Ollama model missing), 502 (another Gemini or Ollama error) or 500 (anything unexpected).
+Errors always look like `{ "error": "Please type a question." }`. The status is 400 (bad input), 403 (wrong host name), 405 or 415 (wrong method or content type), 413 (request body over 10 KB), 503 (documents not ingested yet or ingested with another embed provider, the provider's key missing or rejected, rate limit (status 429) reached or prepaid credits used up, a provider unreachable, or an Ollama model missing), 502 (another provider error) or 500 (anything unexpected).
 
 ### 4.4 Settings and environment variables
 
 | Name | Default | Used by |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `gemini` (or `ollama`) | `src/config.ts` (the old name `MODEL_PROVIDER` now stops with a message to rename it). Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
-| `GEMINI_API_KEY` | not set (required when the provider is `gemini`) | `src/config.ts`, then `src/providers/gemini.ts`; sent only in the `x-goog-api-key` header |
+| `LLM_PROVIDER` | `gemini` (or `openai`, `anthropic`, `ollama`) | `src/config.ts` (the old name `MODEL_PROVIDER` now stops with a message to rename it). Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
+| `GEMINI_API_KEY` | not set (required when `gemini` answers or embeds) | `src/config.ts`, then `src/providers/gemini.ts`; sent only in the `x-goog-api-key` header |
+| `OPENAI_API_KEY` | not set (required when `openai` answers or embeds; prepaid credits) | `src/config.ts`, then `src/providers/openai.ts`; sent only as a bearer `authorization` header |
+| `ANTHROPIC_API_KEY` | not set (required when `LLM_PROVIDER=anthropic`; prepaid credits) | `src/config.ts`, then `src/providers/anthropic.ts`; sent only in the `x-api-key` header |
+| `EMBED_PROVIDER` | same as `LLM_PROVIDER` | `src/config.ts`, `src/llm.ts`. `gemini`, `openai` or `ollama`. **Required when `LLM_PROVIDER=anthropic`**: Claude has no embedding model, and `loadSettings` stops with a clear message |
+| `LLM_MODEL`, `LLM_EMBED_MODEL` | the provider's default | `src/config.ts`, then the provider file; optional overrides of the answer and embedding models |
+| `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | each company's address | `src/config.ts`; overridden by tests to point at the fake servers |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | `src/config.ts`; overridden by tests to point at the fake Gemini |
 | `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/providers/ollama.ts` (only when the provider is `ollama`) |
 | `PORT` | `2253` | `src/start.ts`, `src/server.ts` |
@@ -270,9 +277,7 @@ Errors always look like `{ "error": "Please type a question." }`. The status is 
 | `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` (factory: `moonbeam-software-factory`) | `src/telemetry.ts` |
 | `TRACE_CONTENT` | `false` (`true` in `.env.example`) | `setContent`: records question, prompt and answer text on spans |
 | `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Reserved for the later Langfuse ticket; unused today |
-| `FACTORY_MODEL_KEY` | none, **required** to run the factory; a secret | `factory/llm.ts` only |
-| `FACTORY_MODEL_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | `factory/llm.ts` |
-| `FACTORY_MODEL` | `gemini-3.5-flash-lite` (verify before a run) | `factory/llm.ts` |
+| (factory) | The milestone 1 factory has no settings of its own (decision 2026-12-15): `factory/llm.ts` reads `LLM_PROVIDER`, `LLM_MODEL` and the provider's standard key through `loadSettings` and calls `src/providers/` | `factory/llm.ts` |
 
 ### 4.5 The milestone 1 factory ticket (`factory/ticket.ts`)
 
@@ -356,7 +361,7 @@ chunks (500 characters, 100 overlap)
   |  src/chunk.ts       chunkText
   v
 vectors (768 numbers each)
-  |  src/llm.ts         embed via the chosen provider: Gemini (gemini-embedding-001) or Ollama (nomic-embed-text, "search_document: " prefix)
+  |  src/llm.ts         embed via the embed provider: Gemini (gemini-embedding-001), OpenAI (text-embedding-3-small, 768 numbers) or Ollama (nomic-embed-text, "search_document: " prefix)
   v
 table "chunks" in data/lancedb
      src/store.ts      writeChunks (replaces the whole table)
@@ -374,7 +379,7 @@ src/answer.ts  answerQuestion  (the one shared path)
   |  src/store.ts       searchChunks: the 3 closest chunks by cosine similarity
   |  src/similarity.ts  distance -> score
   |  src/prompt.ts      buildPrompt: numbered passages + "answer only from these"
-  |  src/llm.ts         generate: gemini-3.5-flash-lite (or llama3.2 with Ollama), temperature 0
+  |  src/llm.ts         generate with the answer provider: gemini-3.5-flash-lite, gpt-6-luna, claude-haiku-5-5 or llama3.2 (temperature 0 only where the provider accepts it: Gemini and Ollama)
   |  src/prompt.ts      refusal? then no sources; otherwise toSourceRefs
   v
 { answer, sources }  ->  shown by the page or printed by src/ask.ts
@@ -386,7 +391,7 @@ src/answer.ts  answerQuestion  (the one shared path)
 The Open Factory runtime (`npm run open-factory`) follows the stages in `factory/factory.yaml` instead; it needs `GEMINI_API_KEY` (or the key of whichever harness a worker names). See [`open-factory.md`](open-factory.md).
 
 ```text
- 1. factory/llm.ts       load settings; FACTORY_MODEL_KEY is required
+ 1. factory/llm.ts       load the shared settings; the chosen provider's key is required
  2. factory/ticket.ts    gh issue view 12 --json ...   (issue text never reaches a shell)
  3. factory/ticket.ts    trusted author? all sections present? Zod check  -- no: stop, "ticket-rejected"
  4. factory/run.ts       git worktree .factory/worktrees/issue-12, branch factory/issue-12

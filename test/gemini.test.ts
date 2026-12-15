@@ -45,8 +45,8 @@ describe("settings", () => {
   it("defaults to Gemini and rejects unknown providers", () => {
     expect(loadSettings({}).provider).toBe("gemini");
     expect(loadSettings({ LLM_PROVIDER: "ollama" }).provider).toBe("ollama");
-    expect(() => loadSettings({ LLM_PROVIDER: "openai" })).toThrow(
-      /LLM_PROVIDER must be "gemini" or "ollama", got "openai"/,
+    expect(() => loadSettings({ LLM_PROVIDER: "mistral" })).toThrow(
+      /LLM_PROVIDER must be "gemini", "openai", "anthropic" or "ollama", got "mistral"/,
     );
   });
 

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { PROVIDER_NAMES, type ProviderName } from "./providers/index.ts";
+import { EMBED_PROVIDER_NAMES, PROVIDER_NAMES, type ProviderName } from "./providers/index.ts";
 
 export const CHUNK_SIZE = 500;
 export const CHUNK_OVERLAP = 100;
@@ -12,8 +12,18 @@ export const HOST = "127.0.0.1";
 export interface Settings {
   /** Which LLM (large language model) provider to use: the `LLM_PROVIDER` setting. */
   provider: ProviderName;
+  /** Which provider turns text into vectors for search: `EMBED_PROVIDER`, normally the same as `provider`. */
+  embedProvider: ProviderName;
+  /** `LLM_MODEL`: overrides the answer model of the provider. */
+  model: string | undefined;
+  /** `LLM_EMBED_MODEL`: overrides the embedding model of the embed provider. */
+  embedModel: string | undefined;
   geminiApiKey: string | undefined;
+  openaiApiKey: string | undefined;
+  anthropicApiKey: string | undefined;
   geminiBaseUrl: string;
+  openaiBaseUrl: string;
+  anthropicBaseUrl: string;
   ollamaHost: string;
   docsDir: string;
   dbPath: string;
@@ -23,6 +33,15 @@ export interface Settings {
   traceContent: boolean;
   serviceName: string;
 }
+
+const quoted = (names: string[]) =>
+  names
+    .map((name) => `"${name}"`)
+    .join(", ")
+    .replace(/, ([^,]*)$/, " or $1");
+const trimmed = (value: string | undefined) => value?.trim() || undefined;
+const url = (value: string | undefined, fallback: string) =>
+  (value ?? fallback).replace(/\/+$/, "");
 
 /** Reads settings from environment variables (see .env.example). Nothing else is configurable. */
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
@@ -35,10 +54,17 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       "MODEL_PROVIDER was renamed to LLM_PROVIDER. Rename it in your .env file or environment (the values stay the same).",
     );
   }
-  const provider = env.LLM_PROVIDER ?? "gemini";
+  const provider = trimmed(env.LLM_PROVIDER) ?? "gemini";
   if (!(PROVIDER_NAMES as string[]).includes(provider)) {
-    const choices = PROVIDER_NAMES.map((name) => `"${name}"`).join(" or ");
-    throw new Error(`LLM_PROVIDER must be ${choices}, got "${provider}".`);
+    throw new Error(`LLM_PROVIDER must be ${quoted(PROVIDER_NAMES)}, got "${provider}".`);
+  }
+  const embedProvider = trimmed(env.EMBED_PROVIDER) ?? provider;
+  if (!(EMBED_PROVIDER_NAMES as string[]).includes(embedProvider)) {
+    throw new Error(
+      embedProvider === "anthropic"
+        ? "Claude has no embedding model, so another provider must turn documents into numbers for search. Add EMBED_PROVIDER=gemini, EMBED_PROVIDER=openai or EMBED_PROVIDER=ollama to your .env file."
+        : `EMBED_PROVIDER must be ${quoted(EMBED_PROVIDER_NAMES)}, got "${embedProvider}".`,
+    );
   }
   const rawPort = env.PORT ?? String(DEFAULT_PORT);
   const port = Number(rawPort);
@@ -47,10 +73,15 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   }
   return {
     provider: provider as ProviderName,
-    geminiApiKey: env.GEMINI_API_KEY?.trim() || undefined,
-    geminiBaseUrl: (
-      env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta"
-    ).replace(/\/+$/, ""),
+    embedProvider: embedProvider as ProviderName,
+    model: trimmed(env.LLM_MODEL),
+    embedModel: trimmed(env.LLM_EMBED_MODEL),
+    geminiApiKey: trimmed(env.GEMINI_API_KEY),
+    openaiApiKey: trimmed(env.OPENAI_API_KEY),
+    anthropicApiKey: trimmed(env.ANTHROPIC_API_KEY),
+    geminiBaseUrl: url(env.GEMINI_BASE_URL, "https://generativelanguage.googleapis.com/v1beta"),
+    openaiBaseUrl: url(env.OPENAI_BASE_URL, "https://api.openai.com/v1"),
+    anthropicBaseUrl: url(env.ANTHROPIC_BASE_URL, "https://api.anthropic.com/v1"),
     ollamaHost: (env.OLLAMA_HOST ?? "http://localhost:11434").replace(/\/+$/, ""),
     docsDir: resolve(env.DOCS_DIR ?? "bakery-docs"),
     dbPath: resolve(env.DB_PATH ?? "data/lancedb"),

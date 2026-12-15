@@ -1,3 +1,4 @@
+import type { Settings } from "../config.ts";
 import { AppError } from "../errors.ts";
 import { definedAttributes, type LlmProvider, num } from "./types.ts";
 
@@ -17,8 +18,13 @@ interface GeminiAnswer {
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
 }
 
-/** Google Gemini. `apiKey` is `GEMINI_API_KEY`; `baseUrl` is `GEMINI_BASE_URL`. */
-export function createGemini(apiKey: string | undefined, baseUrl: string): LlmProvider {
+/** Google Gemini. Reads `GEMINI_API_KEY`, `GEMINI_BASE_URL` (tests only), `LLM_MODEL` and `LLM_EMBED_MODEL` from the settings. */
+export function createGemini(settings: Settings): LlmProvider {
+  const apiKey = settings.geminiApiKey;
+  const baseUrl = settings.geminiBaseUrl;
+  const chatModel = settings.model ?? CHAT_MODEL;
+  const embedModel = settings.embedModel ?? EMBED_MODEL;
+
   function assertReady(): void {
     if (!apiKey) {
       throw new AppError(
@@ -71,17 +77,17 @@ export function createGemini(apiKey: string | undefined, baseUrl: string): LlmPr
 
   return {
     name: "gemini",
-    embedModel: EMBED_MODEL,
-    chatModel: CHAT_MODEL,
+    chatModel,
+    embedModel,
     assertReady,
 
     async embed(kind, texts) {
       const vectors: number[][] = [];
       for (let start = 0; start < texts.length; start += BATCH_SIZE) {
         const batch = texts.slice(start, start + BATCH_SIZE);
-        const payload = await post(`/models/${EMBED_MODEL}:batchEmbedContents`, {
+        const payload = await post(`/models/${embedModel}:batchEmbedContents`, {
           requests: batch.map((text) => ({
-            model: `models/${EMBED_MODEL}`,
+            model: `models/${embedModel}`,
             content: { parts: [{ text }] },
             taskType: kind === "document" ? "RETRIEVAL_DOCUMENT" : "RETRIEVAL_QUERY",
             outputDimensionality: EMBED_DIMENSIONS,
@@ -102,7 +108,7 @@ export function createGemini(apiKey: string | undefined, baseUrl: string): LlmPr
     },
 
     async generate(prompt) {
-      const payload = (await post(`/models/${CHAT_MODEL}:generateContent`, {
+      const payload = (await post(`/models/${chatModel}:generateContent`, {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0 },
       })) as GeminiAnswer;

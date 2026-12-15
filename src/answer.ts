@@ -1,6 +1,6 @@
 import { trace } from "@opentelemetry/api";
 import { type Settings, TOP_K } from "./config.ts";
-import { embed, generate } from "./llm.ts";
+import { assertLlmReady, embed, generate } from "./llm.ts";
 import { buildPrompt, REFUSAL, toSourceRefs } from "./prompt.ts";
 import { assertIndexMatches, searchChunks } from "./store.ts";
 import { setContent, withSpan } from "./telemetry.ts";
@@ -14,6 +14,7 @@ export async function answerQuestion(settings: Settings, question: string): Prom
   const root = trace.getActiveSpan();
   if (root) setContent(root, "langfuse.observation.input", question);
 
+  assertLlmReady(settings); // a missing key is reported before any search or request
   await assertIndexMatches(settings);
   const [queryVector] = await embed(settings, "query", [question]);
   const chunks = await withSpan(
