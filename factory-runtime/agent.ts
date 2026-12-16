@@ -1,10 +1,19 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
 import { REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
+import { syntaxMessage, syntaxProblem } from "./extensions/syntax-gate.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
 /**
@@ -275,7 +284,8 @@ export interface AgentOptions {
 
 /**
  * Runs a tool; for write_file and edit_file, takes the change back (and throws) when it would bring
- * the file back to a content it had earlier in this stage. See extensions/edit-cycle-guard.ts.
+ * the file back to a content it had earlier in this stage (extensions/edit-cycle-guard.ts) or leaves a
+ * .ts file that does not parse (extensions/syntax-gate.ts).
  */
 async function runWithCycleGuard(
   call: ToolCall,
@@ -289,6 +299,13 @@ async function runWithCycleGuard(
   if (before !== undefined) cycles.remember(path, before);
   const result = await runTool(call, options);
   const after = readFileSync(file, "utf8");
+  // A .ts file that parsed before must still parse (see extensions/syntax-gate.ts).
+  const broken = path.endsWith(".ts") ? syntaxProblem(after) : undefined;
+  if (broken !== undefined && (before === undefined || syntaxProblem(before) === undefined)) {
+    if (before === undefined) unlinkSync(file);
+    else writeFileSync(file, before);
+    throw new Error(syntaxMessage(path, broken));
+  }
   if (before !== undefined && after !== before && cycles.isBack(path, after)) {
     writeFileSync(file, before);
     throw new Error(editCycleMessage(path));

@@ -183,6 +183,27 @@ describe("edit_file", () => {
     expect(result).toContain("old_text not found in f.ts");
   });
 
+  it("takes back an edit that leaves a .ts file with a syntax error and shows the line", async () => {
+    const bad = await runEdit("const a = {\n  b: 1,\n};\n", {
+      path: "f.ts",
+      old_text: "b: 1,",
+      new_text: "b: 1\n  c: 2",
+    });
+    expect(readFileSync(join(bad.cwd, "f.ts"), "utf8")).toBe("const a = {\n  b: 1,\n};\n");
+    expect(bad.result).toContain("syntax error");
+    expect(bad.result).toContain("line 3");
+    expect(bad.result).toContain("3 > ");
+  });
+
+  it("lets an edit through when the file did not parse before (it may be a repair)", async () => {
+    const { cwd } = await runEdit("const a = {\n", {
+      path: "f.ts",
+      old_text: "{\n",
+      new_text: "{\n" + "  b: 1,\n",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toContain("b: 1");
+  });
+
   it("adds new_text at the end of the file when old_text is empty", async () => {
     const { cwd } = await runEdit("a\nb", { path: "f.ts", old_text: "", new_text: "c\n" });
     expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\nb\nc\n");
