@@ -82,7 +82,14 @@ blueprint:
       x-max-turns: 20
       x-token-budget: 160000
       x-timeout-minutes: 30
-      x-checks: [token-budget, acceptance-test-only, acceptance-test-is-real, acceptance-test-fails]
+      x-checks:
+        [
+          token-budget,
+          files-changed,
+          acceptance-test-only,
+          acceptance-test-is-real,
+          acceptance-test-fails,
+        ]
       x-on-check-failure: handoff
       to: implement
     implement:
@@ -92,7 +99,7 @@ blueprint:
       x-max-turns: 30
       x-token-budget: 240000
       x-timeout-minutes: 60
-      x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
+      x-checks: [token-budget, files-changed, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
     handoff:

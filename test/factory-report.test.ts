@@ -91,6 +91,7 @@ function failedRun(): RunResult {
         durationMs: 192_000,
         usage: { input: 5_000, output: 300 },
         checks: [
+          { name: "files-changed", ok: true, durationMs: 5, output: "" },
           { name: "protected-paths", ok: true, durationMs: 5, output: "" },
           {
             name: "verify",
@@ -122,6 +123,7 @@ describe("issue comment built from facts", () => {
     const comment = issueComment(failedRun());
     expect(comment).toContain("| implement | qwen2.5-coder:14b | 3 min 12 s | 5,000 | 300 |");
     expect(comment).toContain("| handoff | qwen2.5-coder:14b | 8 s | unknown | unknown |");
+    expect(comment).toContain("files-changed passed");
     expect(comment).toContain("protected-paths passed");
     expect(comment).toContain("verify **failed**");
     expect(comment).toContain("error TS2304: Cannot find name 'health'.");

@@ -17,9 +17,7 @@ import { initTelemetry, setContent, withSpan } from "../src/telemetry.ts";
 import { checkOllama, ollamaUrl } from "./agent.ts";
 import {
   COMMENT_TAIL_LINES,
-  describePartial,
   LOG_TAIL_LINES,
-  partialFacts,
   readAgentLog,
   redactKeys,
   tailLines,
@@ -35,15 +33,11 @@ import {
   runChecks,
 } from "./checks.ts";
 import {
-  credentialEnv,
   DEFAULT_TIMEOUT_MINUTES,
   type Harness,
-  ModelUnavailableError,
-  RateLimitError,
   type RunHarness,
   resolveHarness,
   runHarness,
-  unavailableMessage,
 } from "./harness.ts";
 import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
@@ -250,13 +244,11 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
 
       // 2. Every worker's harness and key, before any work starts.
       const harnesses = new Map<string, Harness>();
-      const keys = new Map<string, Record<string, string>>();
       try {
         for (const stage of Object.values(stageMap)) {
           const worker = workerOf(stage);
           const harness = resolveHarness(tree, worker);
           harnesses.set(worker, harness);
-          keys.set(worker, credentialEnv(harness, env));
         }
       } catch (error) {
         return finish("refused", error instanceof Error ? error.message : String(error));
@@ -360,10 +352,6 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           (numberOf(stage["x-timeout-minutes"]) ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
         const maxTurns = numberOf(stage["x-max-turns"]);
         const tokenBudget = numberOf(stage["x-token-budget"]);
-        const fallbackModel =
-          typeof stage["x-fallback-model"] === "string" ? stage["x-fallback-model"] : undefined;
-        // Once the first model is unavailable, the rest of the stage stays on the backup.
-        let stageHarness = harness;
         record.model = harness.model;
         let usage: TokenUsage | null | undefined;
         const logName = `${name}.${harness.type}.log`;
@@ -394,79 +382,45 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                 withSpan(
                   `invoke_agent ${harness.type}`,
                   {
-                    "factory.harness": stageHarness.type,
-                    "gen_ai.request.model": stageHarness.model,
+                    "factory.harness": harness.type,
+                    "gen_ai.request.model": harness.model,
                   },
                   async (agentSpan) => {
                     setContent(agentSpan, "factory.prompt", prompt);
-                    const callAgent = (h: Harness) =>
-                      (deps.runHarness ?? runHarness)({
-                        harness: h,
-                        prompt,
-                        cwd: worktree,
-                        env: { ...checkEnv, ...keys.get(worker) },
-                        timeoutMs,
-                        maxTurns,
-                        logFile,
-                        readOnly: stage["x-read-only"] === true,
-                        // The acceptance test must compile before it is judged on failing.
-                        ...(checks.includes("acceptance-test-fails")
-                          ? {
-                              finalCheck: async () => {
-                                const path = acceptancePath(issueNumber);
-                                // Same formatting as the repository, or `npm run verify` (lint) could never pass.
-                                await runCommand(`npx biome check --write ${path}`);
-                                return compileErrors(path, runCommand);
-                              },
-                            }
-                          : {}),
-                        testCommand: checks.includes("acceptance-test-fails")
-                          ? `npx vitest run ${acceptancePath(issueNumber)}`
-                          : "npm run verify",
-                        ...(typeof edgesOf(stage) === "string"
-                          ? {}
-                          : {
-                              repair: {
-                                accepts: (answer: string) =>
-                                  nextStage(edgesOf(stage), answer) !== null,
-                                ask: nextStageReminder(edgesOf(stage)),
-                              },
-                            }),
-                      });
-                    let raw: string | HarnessResult;
-                    try {
-                      raw = await callAgent(stageHarness);
-                    } catch (error) {
-                      if (
-                        !(error instanceof ModelUnavailableError) ||
-                        !fallbackModel ||
-                        fallbackModel === stageHarness.model
-                      ) {
-                        throw error;
-                      }
-                      const backup = { ...stageHarness, model: fallbackModel };
-                      console.error(
-                        `Model ${stageHarness.model} is unavailable for stage ${name}; trying the backup model ${fallbackModel}.`,
-                      );
-                      log.emit("model.fallback", {
-                        stage: name,
-                        from: stageHarness.model,
-                        to: fallbackModel,
-                      });
-                      stageHarness = backup;
-                      record.model = fallbackModel;
-                      try {
-                        raw = await callAgent(backup);
-                      } catch (second) {
-                        if (!(second instanceof ModelUnavailableError)) throw second;
-                        const models = [error.models[0] ?? "", fallbackModel];
-                        throw new ModelUnavailableError(
-                          unavailableMessage(harness, models),
-                          `${error.detail}\n${second.detail}`,
-                          models,
-                        );
-                      }
-                    }
+                    const raw = await (deps.runHarness ?? runHarness)({
+                      harness,
+                      prompt,
+                      cwd: worktree,
+                      env: checkEnv,
+                      timeoutMs,
+                      maxTurns,
+                      logFile,
+                      readOnly: stage["x-read-only"] === true,
+                      mustWriteFile: checks.includes("files-changed"),
+                      // The acceptance test must compile before it is judged on failing.
+                      ...(checks.includes("acceptance-test-fails")
+                        ? {
+                            finalCheck: async () => {
+                              const path = acceptancePath(issueNumber);
+                              // Same formatting as the repository, or `npm run verify` (lint) could never pass.
+                              await runCommand(`npx biome check --write ${path}`);
+                              return compileErrors(path, runCommand);
+                            },
+                          }
+                        : {}),
+                      testCommand: checks.includes("acceptance-test-fails")
+                        ? `npx vitest run ${acceptancePath(issueNumber)}`
+                        : "npm run verify",
+                      ...(typeof edgesOf(stage) === "string"
+                        ? {}
+                        : {
+                            repair: {
+                              accepts: (answer: string) =>
+                                nextStage(edgesOf(stage), answer) !== null,
+                              ask: nextStageReminder(edgesOf(stage)),
+                            },
+                          }),
+                    });
                     const done: HarnessResult =
                       typeof raw === "string" ? { message: raw, usage: null } : raw;
                     setContent(agentSpan, "factory.output", done.message);
@@ -481,7 +435,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
             log.emit("harness.finished", {
               stage: name,
               attempt,
-              model: stageHarness.model || "default",
+              model: harness.model || "default",
               outputChars: record.output.length,
               // "unknown" when the agent program does not report tokens; never a guess.
               inputTokens: result.usage?.input ?? "unknown",
@@ -522,41 +476,19 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           // What the agent program printed (already redacted when saved): its end goes to the
           // Actions log and the issue comment, and whatever tokens and steps show are recovered.
           const output = readAgentLog(logFile);
-          const facts = partialFacts(output);
-          if (!usage && facts.usage) {
-            usage = facts.usage;
-            record.usage = facts.usage;
-          }
           const tail = tailLines(output, LOG_TAIL_LINES);
           if (tail) console.error(`--- Last lines of ${logName} (${name}) ---\n${tail}\n---`);
           const agentLog = output
             ? { stage: name, file: logName, tail: tailLines(output, COMMENT_TAIL_LINES) }
             : undefined;
-          const recovered = describePartial(facts);
           log.emit("stage.failed", {
             stage: name,
             error: message,
-            ...(recovered ? { recovered } : {}),
-            ...(error instanceof RateLimitError || error instanceof ModelUnavailableError
-              ? { detail: error.detail }
-              : {}),
           });
-          if (error instanceof ModelUnavailableError) {
-            return finish("stage-failed", message, {
-              ...where,
-              modelUnavailable: true,
-              agentLog,
-            });
-          }
-          if (error instanceof RateLimitError) {
-            // The program's own output (it can hold a stack trace) goes to the event log only.
-            return finish("stage-failed", message, { ...where, rateLimited: true, agentLog });
-          }
-          return finish(
-            "stage-failed",
-            `Stage "${name}" failed: ${message}${recovered ? `\n\n${recovered}` : ""}`,
-            { ...where, agentLog },
-          );
+          return finish("stage-failed", `Stage "${name}" failed: ${message}`, {
+            ...where,
+            agentLog,
+          });
         }
         record.durationMs = Date.now() - stageStart;
 

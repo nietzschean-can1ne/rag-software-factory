@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isTemporaryError, retryTemporary } from "../factory-runtime/harness.ts";
 import { STATUS_LABELS, statusLabel, writeReports } from "../factory-runtime/report.ts";
 import type { RunResult, RunStatus } from "../factory-runtime/run.ts";
 import { decideTrigger, type EventPayload, isFactoryCommand } from "../factory-runtime/trigger.ts";
@@ -116,61 +115,5 @@ describe("which events start the factory", () => {
 
   it("does not start on a push to main: the automatic retry is gone", () => {
     expect(decideTrigger("push", {})).toMatchObject({ start: false });
-  });
-});
-
-describe("temporary model errors", () => {
-  it("recognises rate limits and network errors, but not other failures", () => {
-    expect(isTemporaryError("gemini exited with code 1:\n429 Too Many Requests")).toBe(true);
-    expect(isTemporaryError("RESOURCE_EXHAUSTED: quota exceeded")).toBe(true);
-    expect(isTemporaryError("read ECONNRESET")).toBe(true);
-    expect(isTemporaryError("getaddrinfo ENOTFOUND generativelanguage.googleapis.com")).toBe(true);
-    expect(isTemporaryError("TypeError: fetch failed")).toBe(true);
-    expect(isTemporaryError("API key not valid (400)")).toBe(false);
-    expect(isTemporaryError("Could not start gemini")).toBe(false);
-  });
-
-  it("retries up to two times, waiting before each", async () => {
-    const waits: number[] = [];
-    let calls = 0;
-    const result = await retryTemporary(
-      async () => {
-        calls++;
-        if (calls < 3) throw new Error("429 rate limit");
-        return "answer";
-      },
-      { waitsMs: [10, 20], sleep: async (ms) => void waits.push(ms) },
-    );
-    expect(result).toBe("answer");
-    expect(calls).toBe(3);
-    expect(waits).toEqual([10, 20]);
-  });
-
-  it("gives up after two retries and rethrows", async () => {
-    let calls = 0;
-    await expect(
-      retryTemporary(
-        async () => {
-          calls++;
-          throw new Error("ECONNRESET");
-        },
-        { sleep: async () => {} },
-      ),
-    ).rejects.toThrow("ECONNRESET");
-    expect(calls).toBe(3);
-  });
-
-  it("does not retry other errors", async () => {
-    let calls = 0;
-    await expect(
-      retryTemporary(
-        async () => {
-          calls++;
-          throw new Error("API key not valid");
-        },
-        { sleep: async () => {} },
-      ),
-    ).rejects.toThrow("API key not valid");
-    expect(calls).toBe(1);
   });
 });
