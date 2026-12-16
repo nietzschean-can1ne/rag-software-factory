@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
+import { saveRepairMessage } from "./extensions/files-changed.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
 /**
@@ -169,6 +170,15 @@ export function parseTextToolCalls(text: string): ToolCall[] {
   try {
     json = JSON.parse(body);
   } catch {
+    // A model that writes code into JSON may escape a character JSON does not know, such as \` in a
+    // template string. Keep that backslash as plain text and try once more.
+    try {
+      json = JSON.parse(body.replace(/\\["\\/bfnrtu]|\\/g, (m) => (m.length > 1 ? m : "\\\\")));
+    } catch {
+      json = undefined;
+    }
+  }
+  if (json === undefined) {
     // The model often writes one call, then more calls or comments after it, as it plans several
     // steps at once. Run only the first: its result may change what the model does next.
     const first = leadingObject(body);
@@ -245,6 +255,8 @@ export interface AgentOptions {
   testCommand?: string;
   /** Only list_files and read_file work: the stage may not write files or run the tests. */
   readOnly?: boolean;
+  /** The stage must save at least one file: a final answer with no write_file call gets one repair turn. */
+  mustWriteFile?: boolean;
 }
 
 function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
@@ -314,6 +326,8 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
   const usage: TokenUsage = { input: 0, output: 0 };
   let repaired = false;
   let repairs = 0;
+  let savedAFile = false;
+  let askedToSave = false;
   const done = new Set<string>();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
@@ -373,6 +387,13 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
         messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
         continue;
       }
+      const saveAsk = saveRepairMessage(options.mustWriteFile, savedAFile, askedToSave);
+      if (saveAsk) {
+        askedToSave = true;
+        options.log(`  no file was saved; asking once more: ${saveAsk}`);
+        messages.push({ role: "assistant", content }, { role: "user", content: saveAsk });
+        continue;
+      }
       const problems = await options.finalCheck?.();
       if (problems) {
         options.log(
@@ -410,6 +431,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
       } else {
         try {
           result = await runTool(call, options);
+          if (call.name === "write_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
         }

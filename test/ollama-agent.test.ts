@@ -78,6 +78,83 @@ function options(host: string, extra: Partial<Parameters<typeof runAgent>[0]> = 
   };
 }
 
+describe("a tool call with an escape JSON does not know", () => {
+  it("is still read, keeping the stray backslash", () => {
+    const backslash = "\\";
+    const backtick = "`";
+    // JSON text: {"name":"write_file","arguments":{"path":"a.ts","content":"\`hi\` and \n"}}
+    const content = `${backslash}${backtick}hi${backslash}${backtick} and ${backslash}n`;
+    const text = `{"name":"write_file","arguments":{"path":"a.ts","content":"${content}"}}`;
+    expect(parseTextToolCalls(text)).toEqual([
+      {
+        name: "write_file",
+        args: { path: "a.ts", content: `${backslash}${backtick}hi${backslash}${backtick} and \n` },
+      },
+    ]);
+  });
+});
+
+describe("a stage that must save a file", () => {
+  it("asks once to use write_file when the model only writes code in its answer", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("read_file", { path: "a.txt" })] },
+        { content: "Here is the new code:\n```ts\nexport const x = 1;\n```" },
+        { tool_calls: [call("write_file", { path: "src/x.ts", content: "export const x = 1;" })] },
+        { content: "Saved." },
+      ],
+    );
+    const { options: opts, cwd, lines } = options(host, { mustWriteFile: true });
+    const result = await runAgent(opts);
+
+    expect(result.message).toBe("Saved.");
+    expect(readFileSync(join(cwd, "src/x.ts"), "utf8")).toBe("export const x = 1;");
+    const ask = chats[2]?.messages.at(-1);
+    expect(ask?.role).toBe("user");
+    expect(ask?.content).toContain("write_file");
+    expect(lines.join("\n")).toContain("no file was saved; asking once more");
+  });
+
+  it("asks only once: a second answer without a file ends the loop", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ content: "code in text" }, { content: "still only text" }],
+    );
+    const { options: opts } = options(host, { mustWriteFile: true });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("still only text");
+    expect(chats).toHaveLength(2);
+  });
+
+  it("does not ask when a file was saved, or when the stage need not save one", async () => {
+    const saved = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ tool_calls: [call("write_file", { path: "src/y.ts", content: "y" })] }, { content: "ok" }],
+    );
+    await runAgent(options(saved.host, { mustWriteFile: true }).options);
+    expect(saved.chats).toHaveLength(2);
+    server?.close();
+
+    const plain = await fakeOllama(["qwen2.5-coder:14b"], [{ content: "just an answer" }]);
+    await runAgent(options(plain.host).options);
+    expect(plain.chats).toHaveLength(1);
+  });
+
+  it("does not count a failed write_file as a saved file", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("write_file", { path: "../outside.txt", content: "x" })] },
+        { content: "done" },
+        { content: "done again" },
+      ],
+    );
+    await runAgent(options(host, { mustWriteFile: true }).options);
+    expect(chats).toHaveLength(3);
+  });
+});
+
 describe("the agent loop", () => {
   it("runs tool calls, sends results back, sums tokens and logs each turn", async () => {
     const { host, chats } = await fakeOllama(

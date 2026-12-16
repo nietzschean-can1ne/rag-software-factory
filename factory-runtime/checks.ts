@@ -6,6 +6,7 @@ import type { EventLog } from "../factory/events.ts";
 import { commandGate, trimOutput } from "../factory/gates.ts";
 import { type ChangedFile, checkDiff, listChanges } from "../factory/guard.ts";
 import { withSpan } from "../src/telemetry.ts";
+import { filesChanged } from "./extensions/files-changed.ts";
 import { formatTokens, type TokenUsage } from "./usage.ts";
 
 const run = promisify(execFile);
@@ -15,6 +16,7 @@ const run = promisify(execFile);
  * the `x-checks` extension. The model cannot skip them: they are code, not instructions.
  */
 export const CHECK_NAMES = [
+  "files-changed",
   "acceptance-test-only",
   "acceptance-test-is-real",
   "acceptance-test-fails",
@@ -95,6 +97,9 @@ const SETUP_FAILURE =
   /Failed to resolve import|Cannot find module|app exited|SyntaxError|Hook timed out|beforeAll|beforeEach/;
 
 const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResult, "exitCode">>> = {
+  // The stage saved at least one file (code in extensions/files-changed.ts).
+  "files-changed": filesChanged,
+
   // The test writer may create exactly one file: the acceptance test.
   async "acceptance-test-only"(ctx) {
     const expected = acceptancePath(ctx.issueNumber);

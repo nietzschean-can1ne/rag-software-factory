@@ -171,6 +171,8 @@ export interface HarnessCall {
   testCommand?: string;
   /** For the ollama loop: the stage may only look at files (no write_file, no run_tests). */
   readOnly?: boolean;
+  /** For the ollama loop: the stage must save a file (see AgentOptions.mustWriteFile). */
+  mustWriteFile?: boolean;
   /**
    * For the ollama loop: when the final answer fails `accepts`, send `ask` once as a follow-up in the
    * same conversation and use the new answer. Other programs ignore it.
@@ -434,6 +436,7 @@ const runOllama: RunHarness = async (call) => {
       finalCheck: call.finalCheck,
       testCommand: call.testCommand,
       readOnly: call.readOnly,
+      mustWriteFile: call.mustWriteFile,
     });
   } catch (error) {
     log(`agent failed: ${error instanceof Error ? error.message : String(error)}`);

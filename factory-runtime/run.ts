@@ -405,6 +405,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         maxTurns,
                         logFile,
                         readOnly: stage["x-read-only"] === true,
+                        mustWriteFile: checks.includes("files-changed"),
                         // The acceptance test must compile before it is judged on failing.
                         ...(checks.includes("acceptance-test-fails")
                           ? {
