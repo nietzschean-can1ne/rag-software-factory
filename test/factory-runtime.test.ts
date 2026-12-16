@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync as writeFile
 import { dirname, join } from "node:path";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
-import type { RawIssue } from "../factory/ticket.ts";
 import type { CommandResult } from "../factory-runtime/checks.ts";
 import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
+import type { RawIssue } from "../factory-runtime/ticket.ts";
 import { parsePlainTicket, ticketText } from "../factory-runtime/ticket.ts";
 import { initTelemetry } from "../src/telemetry.ts";
 import { git, makeTempRepo } from "./helpers/tempRepo.ts";

@@ -7,7 +7,6 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { EventLog } from "../factory/events.ts";
 import { setContent, withSpan } from "../src/telemetry.ts";
 import {
   COMMENT_TAIL_LINES,
@@ -17,6 +16,7 @@ import {
   tailLines,
 } from "./agent-log.ts";
 import { type CheckName, type CheckResult, type CommandResult, runChecks } from "./checks.ts";
+import type { EventLog } from "./events.ts";
 import { acceptancePath } from "./extensions/acceptance-test.ts";
 import { compileGate } from "./extensions/compile-gate.ts";
 import { DEFAULT_TIMEOUT_MINUTES, type Harness, type RunHarness } from "./harness.ts";

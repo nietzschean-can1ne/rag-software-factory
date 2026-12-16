@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { RawIssue } from "../factory/ticket.ts";
 import { runChecks } from "../factory-runtime/checks.ts";
 import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
 import { issueComment, usageTable } from "../factory-runtime/report.ts";
 import { runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
+import type { RawIssue } from "../factory-runtime/ticket.ts";
 import { addUsage, type TokenUsage } from "../factory-runtime/usage.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
 

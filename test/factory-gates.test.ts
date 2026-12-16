@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEventLog } from "../factory/events.ts";
-import { commandGate, runGates, scrubbedEnv, trimOutput } from "../factory/gates.ts";
+import { createEventLog } from "../factory-runtime/events.ts";
+import { commandGate, runGates, scrubbedEnv, trimOutput } from "../factory-runtime/gates.ts";
 
 const cwd = process.cwd();
 const KEYS = ["GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LANGFUSE_SECRET_KEY"];

@@ -1,9 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { EventLog } from "../factory/events.ts";
-import { commandGate, trimOutput } from "../factory/gates.ts";
-import { type ChangedFile, checkDiff } from "../factory/guard.ts";
 import { withSpan } from "../src/telemetry.ts";
+import type { EventLog } from "./events.ts";
 import {
   acceptancePath,
   acceptanceTestFails,
@@ -14,6 +12,8 @@ import {
 import { filesChanged } from "./extensions/files-changed.ts";
 import { protectedPaths } from "./extensions/protected-paths.ts";
 import { tokenBudget } from "./extensions/token-budget.ts";
+import { commandGate, trimOutput } from "./gates.ts";
+import { type ChangedFile, checkDiff } from "./guard.ts";
 import type { TokenUsage } from "./usage.ts";
 
 const run = promisify(execFile);

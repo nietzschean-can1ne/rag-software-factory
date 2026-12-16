@@ -1,4 +1,4 @@
-import { listChanges } from "../../factory/guard.ts";
+import { listChanges } from "../guard.ts";
 
 /**
  * Our own addition to the Open Factory Spec: a stage that must change files really did.

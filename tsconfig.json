@@ -17,7 +17,6 @@
   "include": [
     "src",
     "test",
-    "factory",
     "factory-runtime",
     "browser",
     "vitest.config.ts",
