@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
+import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
+import { REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
 /**
@@ -31,12 +33,6 @@ const MAX_RESULT_CHARS = 6000;
 /** Used when the stage sets no `x-max-turns`. */
 const DEFAULT_MAX_TURNS = 20;
 const LIST_LIMIT = 200;
-
-/** How many times the final check may send the model back to fix its file. */
-const MAX_REPAIRS = 2;
-
-const REPEAT_NUDGE =
-  "You already did this exact call and nothing has changed. Do not repeat it. Finish now: answer with a short summary and no tool call.";
 
 const SYSTEM_PROMPT =
   "You are a coding agent working in one repository. Use the tools to read and change files. " +
@@ -328,7 +324,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
   let repairs = 0;
   let savedAFile = false;
   let askedToSave = false;
-  const done = new Set<string>();
+  const repeats = repeatedCallGuard();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -407,10 +403,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
         repairs++;
         messages.push(
           { role: "assistant", content },
-          {
-            role: "user",
-            content: `The file you wrote has these errors:\n${problems}\nFix them with write_file, then run run_tests once, then answer with one short sentence.`,
-          },
+          { role: "user", content: compileRepairMessage(problems) },
         );
         continue;
       }
@@ -423,10 +416,8 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
       ...(fromText.length > 0 ? {} : { tool_calls: reply.message?.tool_calls }),
     });
     for (const call of calls) {
-      const key = `${call.name} ${JSON.stringify(call.args)}`;
       let result: string;
-      if (done.has(key)) {
-        // A small model can repeat one call forever. Say so, and tell it to finish.
+      if (repeats.isRepeat(call)) {
         result = REPEAT_NUDGE;
       } else {
         try {
@@ -435,9 +426,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
         }
-        // Running the same tests again is only new after a file changed.
-        if (call.name === "write_file") done.clear();
-        done.add(key);
+        repeats.record(call);
       }
       options.log(
         `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,
