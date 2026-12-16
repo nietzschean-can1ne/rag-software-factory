@@ -330,7 +330,7 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
     const edited = editIgnoringIndentation(content, oldText, newText);
     if (edited === undefined) {
       throw new Error(
-        `old_text not found in ${path}; read_file it again and copy the exact lines.`,
+        `old_text not found in ${path}; read_file it again and copy the exact lines.${missingLine(content, oldText)}`,
       );
     }
     writeFileSync(file, edited);
@@ -342,6 +342,18 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   }
   writeFileSync(file, content.slice(0, at) + newText + content.slice(at + oldText.length));
   return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
+}
+
+/** Names the first line of old_text that is nowhere in the file (a made-up line), or says nothing. */
+function missingLine(content: string, oldText: string): string {
+  const have = new Set(content.split("\n").map((line) => line.trim()));
+  const line = oldText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l !== "" && !have.has(l));
+  return line === undefined
+    ? ""
+    : ` This line is not in the file: ${JSON.stringify(shorten(line, 100))}.`;
 }
 
 /** The whitespace-tolerant fallback of editFile; undefined unless exactly one place matches. */
