@@ -309,7 +309,13 @@ function runTool(call: ToolCall, options: AgentOptions): Promise<string> | strin
   }
 }
 
-/** Replaces exactly one occurrence of old_text. Anything else changes nothing and says why. */
+/**
+ * Replaces exactly one occurrence of old_text. Anything else changes nothing and says why.
+ * A small model often copies the lines with different leading or trailing spaces, so when the exact
+ * text is not found we match line by line, ignoring the spaces at both ends of each line. One match
+ * replaces those whole lines; new_text is re-indented to the first matched line's indentation when
+ * new_text's first line has less indentation than that. Zero or several matches change nothing.
+ */
 function editFile(cwd: string, args: Record<string, unknown>): string {
   const path = stringArg(args, "path");
   const oldText = stringArg(args, "old_text");
@@ -321,7 +327,14 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   const content = readFileSync(file, "utf8");
   const at = oldText === "" ? -1 : content.indexOf(oldText);
   if (at === -1) {
-    throw new Error(`old_text not found in ${path}; read_file it again and copy the exact lines.`);
+    const edited = editIgnoringIndentation(content, oldText, newText);
+    if (edited === undefined) {
+      throw new Error(
+        `old_text not found in ${path}; read_file it again and copy the exact lines.`,
+      );
+    }
+    writeFileSync(file, edited);
+    return `Edited ${path}: replaced the lines that match old_text (ignoring leading and trailing spaces).`;
   }
   const count = content.split(oldText).length - 1;
   if (count > 1) {
@@ -329,6 +342,33 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   }
   writeFileSync(file, content.slice(0, at) + newText + content.slice(at + oldText.length));
   return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
+}
+
+/** The whitespace-tolerant fallback of editFile; undefined unless exactly one place matches. */
+function editIgnoringIndentation(
+  content: string,
+  oldText: string,
+  newText: string,
+): string | undefined {
+  const wanted = oldText.split(/\r?\n/).map((line) => line.trim());
+  while (wanted.length > 0 && wanted[0] === "") wanted.shift();
+  while (wanted.length > 0 && wanted[wanted.length - 1] === "") wanted.pop();
+  if (wanted.length === 0) return undefined;
+  const lines = content.split("\n");
+  const starts: number[] = [];
+  for (let i = 0; i + wanted.length <= lines.length; i++) {
+    if (wanted.every((line, k) => (lines[i + k] ?? "").trim() === line)) starts.push(i);
+  }
+  const start = starts[0];
+  if (starts.length !== 1 || start === undefined) return undefined;
+  const indentOf = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? "";
+  const fileIndent = indentOf(lines[start] ?? "");
+  const replacement = newText.replace(/\r?\n$/, "").split(/\r?\n/);
+  const newIndent = indentOf(replacement[0] ?? "");
+  const added = newIndent.length < fileIndent.length ? fileIndent.slice(newIndent.length) : "";
+  const shifted = replacement.map((line) => (line.trim() === "" ? line : added + line));
+  lines.splice(start, wanted.length, ...shifted);
+  return lines.join("\n");
 }
 
 async function runTests(options: AgentOptions): Promise<string> {
@@ -492,13 +532,15 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       if (repeats.isRepeat(call)) {
         result = REPEAT_NUDGE;
       } else {
+        let failed = false;
         try {
           result = await runTool(call, options);
           if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
+          failed = true;
         }
-        repeats.record(call);
+        if (!failed) repeats.record(call);
       }
       options.log(
         `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,

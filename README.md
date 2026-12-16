@@ -630,8 +630,8 @@ The spec cannot say everything we need, so we **added** a few things. Each one i
 | `files-changed` | A stage that finished without changing any file did nothing; this says so instead of passing |
 | `acceptance-test` | Checks the test the model wrote is a real test, only that file was written, and that it fails today |
 | `protected-paths` | The model may change only `src/**` and new files under `test/`; never `factory/`, `.github/`, configuration, existing tests or `docs/` |
-| `compile-gate` | A small model often writes a test that does not compile; this sends the compile errors back for up to two repairs |
-| `repeated-call-nudge` | If the model repeats the exact same tool call, it is not run again and the model is told to finish |
+| `compile-gate` | A small model often writes a test that does not compile; this sends the compile errors back for up to two repairs, with a short hint when a value is "possibly undefined" (TS2532 or TS18048, TypeScript error codes): check it first instead of using `!` |
+| `repeated-call-nudge` | If the model repeats an exact tool call that already succeeded and changed nothing, it is not run again and the model is told to finish. A call that failed (for example an `edit_file` whose text did not match) is simply run again |
 
 So: "this is what the spec asks for" is `factory/`; "this is what we added, and why" is `factory-runtime/extensions/`. Because the factory itself must never edit `factory/`, the spec files cannot be changed by a run.
 
@@ -672,7 +672,7 @@ Setting one of them removes the others, so an issue always has at most one.
 
 ### The built-in agent
 
-The agent is a small program of our own (`factory-runtime/agent.ts`). It talks to Ollama and gives the model a few tools: `list_files`, `read_file`, `edit_file`, `write_file` and `run_tests`. `edit_file` changes one part of an existing file (it replaces one exact piece of text with new text) and `write_file` is for new files: a small model often breaks a file when it has to retype all of it, but it can reliably replace a few lines. If the piece of text is missing or appears more than once, `edit_file` changes nothing and tells the model what to fix. Triage and handoff are **read-only** (`x-read-only`): they get no write tool. Each stage has limits on turns, input tokens and time. The model is asked with **temperature 0**, so it always picks its most likely next word and the same issue gives the same result each run.
+The agent is a small program of our own (`factory-runtime/agent.ts`). It talks to Ollama and gives the model a few tools: `list_files`, `read_file`, `edit_file`, `write_file` and `run_tests`. `edit_file` changes one part of an existing file (it replaces one exact piece of text with new text) and `write_file` is for new files: a small model often breaks a file when it has to retype all of it, but it can reliably replace a few lines. If the exact text is not found, `edit_file` tries again line by line, ignoring spaces at the start and end of each line (small models often copy the indentation wrongly); when that finds exactly one place it replaces those lines and gives the new text the file's indentation if it has less. If the piece of text is still missing or appears more than once, `edit_file` changes nothing and tells the model what to fix. Triage and handoff are **read-only** (`x-read-only`): they get no write tool. Each stage has limits on turns, input tokens and time. The model is asked with **temperature 0**, so it always picks its most likely next word and the same issue gives the same result each run.
 
 ### Gemini or Ollama for the app
 

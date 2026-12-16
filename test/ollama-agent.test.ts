@@ -143,6 +143,46 @@ describe("edit_file", () => {
     expect(result).toContain("old_text appears 3 times in f.ts; include more surrounding lines");
   });
 
+  it("finds old_text ignoring leading and trailing spaces when there is exactly one such place", async () => {
+    const { cwd, result } = await runEdit("a\n    if (x) {\n      go();\n    }\nb\n", {
+      path: "f.ts",
+      old_text: "if (x) {  \ngo();\n}",
+      new_text: "if (y) {\n  stop();\n}",
+    });
+    // new_text had less indentation than the file's first matched line (4 spaces), so it gains them.
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(
+      "a\n    if (y) {\n      stop();\n    }\nb\n",
+    );
+    expect(result).toContain("Edited f.ts");
+  });
+
+  it("does not re-indent new_text that already has the file's indentation", async () => {
+    const { cwd } = await runEdit("a\n  x();\nb\n", {
+      path: "f.ts",
+      old_text: "x();",
+      new_text: "    y();",
+    });
+    // Exact match first: the text is replaced as given.
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\n      y();\nb\n");
+    const fuzzy = await runEdit("a\n  x();\n  z();\nb\n", {
+      path: "f.ts",
+      old_text: "x();\n z();",
+      new_text: "    y();",
+    });
+    expect(readFileSync(join(fuzzy.cwd, "f.ts"), "utf8")).toBe("a\n    y();\nb\n");
+  });
+
+  it("refuses a whitespace-tolerant match that is found in two places", async () => {
+    const text = "  go();\nx\n    go();\n";
+    const { cwd, result } = await runEdit(text, {
+      path: "f.ts",
+      old_text: "go();  ",
+      new_text: "stop();",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(text);
+    expect(result).toContain("old_text not found in f.ts");
+  });
+
   it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],
@@ -490,6 +530,24 @@ describe("loop guards", () => {
     expect(tools?.[0]).toContain("Tests passed.");
     expect(tools?.[1]).toContain("You already did this exact call");
     expect(lines.join("\n")).toContain("You already did this exact call");
+  });
+
+  it("runs a call again when the earlier identical call failed", async () => {
+    const bad = { path: "f.ts", old_text: "  x", new_text: "y" };
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", bad)] },
+        { tool_calls: [call("edit_file", bad)] },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), "abc");
+    await runAgent(made.options);
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[1]).toContain("old_text not found");
+    expect(tools?.[1]).not.toContain("You already did this exact call");
   });
 
   it("lets the same tests run again after a file was written", async () => {

@@ -46,5 +46,9 @@ export function compileGate(
 
 /** The message that sends the model back to fix the compile errors. */
 export function compileRepairMessage(problems: string): string {
-  return `The file you wrote has these errors:\n${problems}\nFix them with edit_file, then run run_tests once, then answer with one short sentence.`;
+  // TS2532 and TS18048 are "possibly undefined": a small model answers with `!`, which hides a real gap.
+  const hint = /TS2532|TS18048/.test(problems)
+    ? '\nHint: a list item can be undefined. Check it first (const first = list[0]; if (!first) throw new Error("expected an item");) instead of using `!`.'
+    : "";
+  return `The file you wrote has these errors:\n${problems}${hint}\nFix them with edit_file, then run run_tests once, then answer with one short sentence.`;
 }
