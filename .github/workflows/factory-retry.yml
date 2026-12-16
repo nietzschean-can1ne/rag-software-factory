@@ -1,0 +1,58 @@
+# Automatic retry (our own addition to the Open Factory Spec; the rules are in
+# factory-runtime/extensions/auto-retry.ts).
+#
+# When main changes, every open issue labelled `factory` and `factory: failed` gets another try on
+# the new code, at most 2 automatic tries per issue. This workflow only decides and announces:
+# the run itself is Factory (factory.yml), started with workflow_dispatch on main. That is the same
+# workflow and the same per-issue queue as a /factory comment, so two runs never work on one issue
+# at once; the second waits its turn.
+#
+# It never uses the runner on your computer: it runs on GitHub's own computers, and the
+# decision script imports nothing, so it needs no package install.
+name: Factory retry
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read # checkout
+  issues: write # read issues and comments, post the "automatic retry" comment
+  pull-requests: read # which pull request this push merged
+  actions: write # start factory.yml
+
+# Two quick pushes: the second waits, so one issue is not started twice for the same state.
+concurrency:
+  group: factory-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry failed factory issues
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Start the factory for each failed issue
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # The branch of the pull request this push merged (empty for a direct push).
+          merged="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[].head.ref')"
+          gh issue list --state open --label factory --label "factory: failed" --limit 100 \
+            --json number,labels,comments > issues.json
+          MERGED_BRANCHES="${merged}" node factory-runtime/extensions/auto-retry.ts < issues.json > retries.jsonl
+          while read -r retry; do
+            issue="$(jq -r .issue <<<"${retry}")"
+            echo "Starting the factory again for #${issue}"
+            gh workflow run factory.yml --ref "${DEFAULT_BRANCH}" -f issue="${issue}"
+            jq -r .comment <<<"${retry}" > comment.md
+            gh issue comment "${issue}" --body-file comment.md
+          done < retries.jsonl

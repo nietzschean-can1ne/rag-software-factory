@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /** A workflow file, with Windows line endings turned into plain ones. */
@@ -18,14 +18,16 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(gate).toContain("runs-on: ubuntu-latest");
   });
 
-  it("has no automatic retry: no retry workflow, no hidden markers, no try counter", () => {
-    expect(existsSync(new URL("../.github/workflows/factory-retry.yml", import.meta.url))).toBe(
-      false,
-    );
-    const factory = workflow("factory.yml");
-    expect(factory).not.toMatch(/auto_attempt|AUTO_ATTEMPT|retry\.ts|marker/);
-    // A /factory comment still reruns.
-    expect(factory).toContain("issue_comment:");
+  it("retries on a push to main through factory.yml, with no hidden markers or second build job", () => {
+    const retry = workflow("factory-retry.yml");
+    expect(retry).toContain("branches: [main]");
+    expect(retry).toContain("gh workflow run factory.yml");
+    expect(retry).not.toContain("self-hosted");
+    expect(retry).not.toContain("npm ci");
+    expect(workflow("factory.yml")).not.toMatch(/auto_attempt|marker|<!--/);
+    // A /factory comment still reruns, and shares the per-issue queue with the retry.
+    expect(workflow("factory.yml")).toContain("issue_comment:");
+    expect(workflow("factory.yml")).toContain("group: factory-issue-");
   });
 
   it("never lets the automatic checks reach a self-hosted runner", () => {
