@@ -99,9 +99,9 @@ Issue written in plain words (opened by a trusted person, labelled `factory`, or
           finished, comment on the issue, set one status label, start `ci.yml` on the branch
 ```
 
-**Routing is simple.** Triage decides only ready or needs info. Ready goes write-tests, implement, handoff, always in that order. There is no `NEXT:` line in the model's answer and no `x-on-check-failure`: a stage whose checks still fail after its second try ends the run as *failed*, and its files are thrown away. Handoff is never reached after a failure, so its prompt never has to talk about failure.
+**Routing is simple.** Triage decides only ready or needs info. Ready goes write-tests, implement, handoff, always in that order. There is no `NEXT:` line in the model's answer and no `x-on-check-failure`: a stage fails when its checks still fail after the second try, or when the agent's own final compile check still finds problems after 2 repairs ("giving up"). Whenever any stage fails, the run ends as *failed* and that stage's files are thrown away. Handoff is never reached after a failure, so its prompt never has to talk about failure.
 
-**The issue comment is built in code from facts**, not written by the model: a Result line, a Path line, a table of the stages, the checks, the changed files, any thrown-away files, "No pull request was opened" unless the run finished, and last a section headed "Summary written by the model (not checked)".
+**The issue comment is built in code from facts**, not written by the model: a Result line, a Path line, a table of the stages, the checks, the changed files, any thrown-away files ("Thrown away (<stage> failed): <files>"; a failed stage keeps its token counts and lists its checks, including a failed `compile` check), "No pull request was opened" unless the run finished, and last a section headed "Summary written by the model (not checked)".
 
 **Labels:** `factory: done` (a pull request was opened), `factory: needs info` (only when triage says the ticket is not ready), `factory: failed` (checks failed, the factory crashed, or it refused something). Setting one removes the others.
 

@@ -186,7 +186,7 @@ Tips: ask for one small thing; give a real example of what you expect to see; sa
 | `factory: needs info` | Triage listed what the ticket is missing | Answer those points in the issue (editing it starts a new run) |
 | `factory: failed`, a stage "timed out" | The model was too slow for the stage's time limit | Make the ticket smaller; raise `x-timeout-minutes` in `factory/factory.yaml` if good runs keep hitting it |
 | `factory: failed`, "used N input tokens, budget M" | The model looped or read too much | Make the ticket smaller, or raise `x-token-budget` |
-| `factory: failed`, a check failed | The comment names the check and the end of its output; the factory threw away that stage's files | Read the output. If the ticket was unclear, improve it and comment `/factory` (same ticket, same result: temperature is 0) |
+| `factory: failed`, a check failed | The comment names the check and the end of its output; the stage's token counts and checks stay in the comment, and the factory threw away that stage's files ("Thrown away (<stage> failed): <files>") | Read the output. If the ticket was unclear, improve it and comment `/factory` (same ticket, same result: temperature is 0) |
 | "branch `factory/issue-N` already exists" | An earlier run left its branch on GitHub | Delete the branch on GitHub, then comment `/factory` |
 | `gh` is not installed or not signed in | The runner computer needs the GitHub command line | Install it from <https://cli.github.com> and run `gh auth login` |
 
@@ -197,7 +197,7 @@ If something else goes wrong, open the Factory run in the Actions tab and read t
 - **Runner:** the small GitHub program on your computer that takes jobs from GitHub.
 - **Ollama:** the program that runs the model on your computer.
 - **Stage:** one step of a run: triage, write-tests, implement, handoff.
-- **Check:** an automatic test of a stage's work. A failed check gives the model one more try, then the stage's files are thrown away.
+- **Check:** an automatic test of a stage's work. A failed check gives the model one more try; when any stage fails, its files are thrown away.
 - **Acceptance test:** the test the factory writes first. It fails today and must pass when the feature is built. It is locked: no later stage may change it.
 - **Token:** a small piece of text (about three quarters of a word) that a model reads or writes.
 - **Temperature:** how much randomness the model uses. The factory uses 0.

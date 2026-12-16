@@ -344,7 +344,8 @@ src/answer.ts  answerQuestion  (the one shared path)
                   checks: it compiles, it is a real test, it FAILS today; commit it (locked)
  6. stage.ts      implement: the model edits src/**; checks: token budget, files changed,
                   protected paths, locked test unchanged, verify
-                  a failing check: one more try with the output as feedback; still failing: throw the files away, "failed"
+                  a failing check: one more try with the output as feedback; still failing (or the compile check gave up
+                  after 2 repairs): throw the files away, "failed"
  7. stage.ts      handoff (read only, only after success): the model's short summary
  8. report.ts     comment.md (facts first, model summary last), result.json (the label), pull-request.md
  9. workflow      push factory/issue-12, open a draft pull request, comment, set one label, start ci.yml
