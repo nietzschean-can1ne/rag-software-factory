@@ -57,7 +57,8 @@ export interface CheckContext {
 }
 
 export interface CheckResult {
-  name: CheckName;
+  /** "compile" is the agent loop's own final check, listed when the agent gave up on it. */
+  name: CheckName | "compile";
   ok: boolean;
   durationMs: number;
   output: string;

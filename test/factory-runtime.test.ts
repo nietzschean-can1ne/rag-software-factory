@@ -2,8 +2,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync as writeFile
 import { dirname, join } from "node:path";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
+import { AgentError } from "../factory-runtime/agent.ts";
 import type { CommandResult } from "../factory-runtime/checks.ts";
 import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
+import { issueComment } from "../factory-runtime/report.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
@@ -242,6 +244,39 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(result.stages[0]?.thrownAway).toEqual([]);
     expect(result.stages[1]?.checks.at(-1)?.name).toBe("acceptance-test-fails");
     expect(calls[2]?.prompt).toContain("already passes, before the feature exists");
+  });
+
+  it("reports a stage that gave up after its repairs: tokens, checks and thrown-away files", async () => {
+    const { deps } = setup(17, (stage, call) => {
+      if (stage === "triage") return "ready\nNEXT: write-tests";
+      writeFileSync(join(call.cwd, "test/acceptance/issue-17.test.ts"), "broken\n");
+      const failure = new AgentError("The result still has problems after 2 repairs:\nerror TS1");
+      failure.usage = { input: 1234, output: 56 };
+      failure.problems = "error TS1: bad";
+      throw failure;
+    });
+    const result = await runBlueprint(17, deps);
+    expect(result.status).toBe("stage-failed");
+    const record = result.stages[1];
+    expect(record?.stage).toBe("write-tests");
+    expect(record?.usage).toEqual({ input: 1234, output: 56 });
+    expect(record?.checks.map((c) => [c.name, c.ok])).toEqual([
+      ["compile", false],
+      ["token-budget", true],
+    ]);
+    expect(record?.thrownAway).toEqual(["test/acceptance/issue-17.test.ts"]);
+    expect(existsSync(join(result.worktree as string, "test/acceptance/issue-17.test.ts"))).toBe(
+      false,
+    );
+    const comment = issueComment(result);
+    expect(comment).toContain("| write-tests |");
+    const row = comment.split("\n").find((line) => line.startsWith("| write-tests |"));
+    expect(row).toContain("| 1,234 | 56 |");
+    expect(comment).toContain("- write-tests: compile **failed**");
+    expect(comment).toContain("- write-tests: token-budget passed");
+    expect(comment).toContain(
+      "**Thrown away (write-tests failed):** test/acceptance/issue-17.test.ts",
+    );
   });
 
   it("rejects an empty or skipped test", async () => {
