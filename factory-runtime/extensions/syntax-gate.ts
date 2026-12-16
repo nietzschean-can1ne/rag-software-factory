@@ -30,4 +30,4 @@ export function syntaxProblem(content: string): string | undefined {
 }
 
 export const syntaxMessage = (path: string, problem: string) =>
-  `This edit leaves ${path} with a syntax error, so it was not kept: ${problem}\nRetry that one edit with the code fixed.`;
+  `This edit leaves ${path} with a syntax error, so it was not kept: ${problem}\nRetry that one edit with the code fixed. Remember: edit_file replaces only the lines of old_text and the rest of the file stays. If new_text holds a whole block with its closing braces, put the whole block in old_text too (or make new_text only the lines you add).`;

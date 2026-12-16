@@ -585,6 +585,9 @@ describe("loop guards", () => {
     const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
     expect(tools?.[1]).toContain("old_text not found");
     expect(tools?.[1]).not.toContain("You already did this exact call");
+    // The first failure is plain; the identical second one says it failed the same way before.
+    expect(tools?.[0]).not.toContain("failed the same way");
+    expect(tools?.[1]).toContain("failed the same way");
   });
 
   it("takes back an edit that brings a file back to how it was and says so", async () => {

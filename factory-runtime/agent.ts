@@ -12,7 +12,7 @@ import { commandRunner } from "./checks.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
-import { REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
+import { FAILED_AGAIN, REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
 import { syntaxMessage, syntaxProblem } from "./extensions/syntax-gate.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
@@ -627,8 +627,8 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
           failed = true;
         }
-        if (failed) repeats.failed();
-        else repeats.record(call);
+        if (!failed) repeats.record(call);
+        else if (repeats.failed(call)) result += FAILED_AGAIN;
       }
       options.log(
         `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,
