@@ -37,7 +37,7 @@ export type StatusLabel = (typeof STATUS_LABELS)[number];
 /**
  * The label for a run's result. "needs info" means the ticket or the model's work is the problem,
  * so a person has to act (edit the ticket, or comment /factory to try again). "failed" means the
- * factory itself stopped with an error, so a new version of the factory (a push to main) may fix it.
+ * factory itself stopped with an error.
  */
 export function statusLabel(status: RunResult["status"]): StatusLabel {
   switch (status) {
@@ -76,16 +76,64 @@ export function usageTable(result: RunResult): string {
   ].join("\n");
 }
 
-/** The handoff stage's report for the author, when that stage ran. */
+/** The model's own handoff text, when that stage ran. It only sees earlier model answers, never check results. */
 function handoffReport(result: RunResult): string {
   return result.stages.find((record) => record.stage === "handoff")?.output.trim() ?? "";
 }
 
-/** The comment for the issue: a one-line result, then the handoff report or the plain reason. */
+/** The last lines of a failed check's output: enough to see the error, short enough to read. */
+function lastLines(text: string, count = 15): string {
+  return text.trim().split("\n").slice(-count).join("\n");
+}
+
+/** Every check that ran: passed or failed, and for a failed one the last lines of its error. */
+function checksSection(result: RunResult): string {
+  const lines: string[] = [];
+  for (const record of result.stages) {
+    for (const check of record.checks) {
+      lines.push(`- ${record.stage}: ${check.name} ${check.ok ? "passed" : "**failed**"}`);
+      if (!check.ok)
+        lines.push("", "  ```text", lastLines(check.output).replace(/^/gm, "  "), "  ```", "");
+    }
+  }
+  return lines.length > 0 ? `**Checks**\n\n${lines.join("\n")}` : "";
+}
+
+/** Facts only: what the code knows from the run itself. No model text. */
+function facts(result: RunResult): string {
+  const changed = result.changedFiles ?? [];
+  return [
+    usageTable(result),
+    checksSection(result),
+    changed.length > 0 ? `**Changed files**\n\n${changed.map((f) => `- ${f}`).join("\n")}` : "",
+    // Only a finished run opens a pull request; the workflow adds the link below once it exists.
+    result.status === "finished" ? "" : "No pull request was opened.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The model's handoff text, labelled so nobody mistakes it for a result. Empty when there is none. */
+function modelSummary(result: RunResult): string {
+  const text = handoffReport(result);
+  return text ? `### Summary written by the model (not checked)\n\n${text}` : "";
+}
+
+/** The comment for the issue: the headline, then the facts, then the model's summary under its own heading. */
 export function issueComment(result: RunResult): string {
-  const detail = handoffReport(result) || result.message;
-  const table = usageTable(result);
-  return `**Factory run for #${result.issue}:** ${result.rateLimited ? RATE_LIMITED_HEADLINE : result.modelUnavailable ? UNAVAILABLE_HEADLINE : HEADLINES[result.status]}\n\n${detail}\n${table ? `\n${table}\n` : ""}${agentLogBlock(result)}`;
+  const headline = result.rateLimited
+    ? RATE_LIMITED_HEADLINE
+    : result.modelUnavailable
+      ? UNAVAILABLE_HEADLINE
+      : HEADLINES[result.status];
+  return `${[
+    `**Factory run for #${result.issue}:** ${headline}`,
+    result.message,
+    facts(result),
+    modelSummary(result),
+  ]
+    .filter(Boolean)
+    .join("\n\n")}\n${agentLogBlock(result)}`;
 }
 
 /** The end of the failed stage's agent output, collapsed. The full file is in the run's artifact. */
@@ -101,13 +149,14 @@ function agentLogBlock(result: RunResult): string {
 
 /** The draft pull request description. It starts with "Closes #N" so merging closes the issue. */
 export function pullRequestBody(result: RunResult): string {
-  const report = handoffReport(result) || result.message;
   return [
     `Closes #${result.issue}`,
     "",
     "Built by the Moonbeam software factory. This is a draft: a person reviews it before it merges.",
     "",
-    report,
+    facts(result),
+    "",
+    modelSummary(result),
     "",
   ].join("\n");
 }

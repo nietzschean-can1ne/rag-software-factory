@@ -80,11 +80,15 @@ export interface RunResult {
   issue: number;
   branch?: string;
   worktree?: string;
+  /** The commit the run's branch started from, so the report can list the files it changed. */
+  baseCommit?: string;
+  /** Files the branch changed compared with where it started. Filled in just before the report is written. */
+  changedFiles?: string[];
   stages: StageRecord[];
   eventsFile: string;
-  /** A model quota or rate limit stopped the run: not a bug, and not an automatic try (retry.ts). */
+  /** A model quota or rate limit stopped the run: not a bug. */
   rateLimited?: boolean;
-  /** The model service was unavailable (503) for every model tried: not a bug, and not an automatic try. */
+  /** The model service was unavailable (503) for every model tried: not a bug. */
   modelUnavailable?: boolean;
   /** The end of the agent program's output for the stage that failed (the full log is in the run folder). */
   agentLog?: { stage: string; file: string; tail: string };
@@ -320,7 +324,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
       const baseCommit = await inGit(worktree, ["rev-parse", "HEAD"]);
       let lockCommit: string | undefined;
       let status: RunStatus = "finished";
-      const where = { branch, worktree };
+      const where = { branch, worktree, baseCommit };
 
       // 5. The blueprint, stage by stage.
       let current = nextStage(edgesOf(blueprint.start as Mapping), "");
@@ -601,6 +605,15 @@ if (import.meta.main) {
   let code = 1;
   try {
     const result = await runBlueprint(issue, { repoRoot: process.cwd() });
+    if (result.worktree && result.baseCommit) {
+      const files = await inGit(result.worktree, [
+        "diff",
+        "--name-only",
+        result.baseCommit,
+        "HEAD",
+      ]);
+      result.changedFiles = files ? files.split("\n") : [];
+    }
     console.log(formatSummary(result));
     writeReports(result);
     code = result.status === "finished" ? 0 : 1;

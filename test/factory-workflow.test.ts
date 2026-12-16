@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /** A workflow file, with Windows line endings turned into plain ones. */
@@ -18,10 +18,19 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(gate).toContain("runs-on: ubuntu-latest");
   });
 
-  it("never lets the automatic checks or the retry reach a self-hosted runner", () => {
+  it("has no automatic retry: no retry workflow, no hidden markers, no try counter", () => {
+    expect(existsSync(new URL("../.github/workflows/factory-retry.yml", import.meta.url))).toBe(
+      false,
+    );
+    const factory = workflow("factory.yml");
+    expect(factory).not.toMatch(/auto_attempt|AUTO_ATTEMPT|retry\.ts|marker/);
+    // A /factory comment still reruns.
+    expect(factory).toContain("issue_comment:");
+  });
+
+  it("never lets the automatic checks reach a self-hosted runner", () => {
     expect(workflow("ci.yml")).not.toContain("self-hosted");
     expect(workflow("ci-full.yml")).not.toContain("self-hosted");
-    expect(workflow("factory-retry.yml")).not.toContain("self-hosted");
   });
 
   it("checks on Ubuntu only and keeps the browser screenshots switched off", () => {

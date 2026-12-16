@@ -21,12 +21,6 @@ triggers:
   # The "Run workflow" button, with an issue number.
   - provider: github
     event: workflow_dispatch
-  # A push to main starts the factory again for issues labelled "factory" and "factory: failed"
-  # (at most 3 automatic tries); .github/workflows/factory-retry.yml does that, using workflow_dispatch.
-  - provider: github
-    event: push
-    filter:
-      branch: main
 ---
 A GitHub issue was labelled `factory`. The issue is plain words, with no form. Build the feature it describes by running the blueprint from the start. In GitHub Actions the workflow `.github/workflows/factory.yml` is what starts this automation: it runs the runtime for the labelled issue, then pushes the branch `factory/issue-N`, opens a draft pull request that closes the issue, and comments on the issue.
 

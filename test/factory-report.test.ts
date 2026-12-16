@@ -73,11 +73,100 @@ describe("issue comment", () => {
   });
 });
 
+/** A run like real run 49804419691 on issue 22: verify failed, the model still wrote a cheerful handoff. */
+function failedRun(): RunResult {
+  const model = "I have successfully implemented the issue and opened a draft pull request.";
+  return {
+    status: "checks-failed",
+    message: "Checks failed: triage -> implement -> handoff",
+    issue: 22,
+    stages: [
+      {
+        stage: "implement",
+        worker: "implementer",
+        harness: "ollama",
+        model: "qwen2.5-coder:14b",
+        attempts: 2,
+        output: "changed things",
+        durationMs: 192_000,
+        usage: { input: 5_000, output: 300 },
+        checks: [
+          { name: "files-changed", ok: true, durationMs: 5, output: "" },
+          { name: "protected-paths", ok: true, durationMs: 5, output: "" },
+          {
+            name: "verify",
+            ok: false,
+            durationMs: 9_000,
+            output: `${"noise line\n".repeat(40)}src/server.ts(12,3): error TS2304: Cannot find name 'health'.`,
+          },
+        ],
+      },
+      {
+        stage: "handoff",
+        worker: "foreman",
+        harness: "ollama",
+        model: "qwen2.5-coder:14b",
+        attempts: 1,
+        output: model,
+        durationMs: 8_000,
+        usage: null,
+        checks: [],
+      },
+    ],
+    changedFiles: ["src/server.ts"],
+    eventsFile: ".factory/runs/issue-22/events.jsonl",
+  };
+}
+
+describe("issue comment built from facts", () => {
+  it("for a failed run shows the stage table, the failed check with its last lines, and no pull request", () => {
+    const comment = issueComment(failedRun());
+    expect(comment).toContain("| implement | qwen2.5-coder:14b | 3 min 12 s | 5,000 | 300 |");
+    expect(comment).toContain("| handoff | qwen2.5-coder:14b | 8 s | unknown | unknown |");
+    expect(comment).toContain("files-changed passed");
+    expect(comment).toContain("protected-paths passed");
+    expect(comment).toContain("verify **failed**");
+    expect(comment).toContain("error TS2304: Cannot find name 'health'.");
+    // Only the last lines of the error are shown.
+    expect(comment.match(/noise line/g)?.length).toBeLessThanOrEqual(15);
+    expect(comment).toContain("- src/server.ts");
+    expect(comment).toContain("No pull request was opened.");
+  });
+
+  it("puts the model's text after the facts, under a heading that says it is not checked", () => {
+    const comment = issueComment(failedRun());
+    const heading = comment.indexOf("Summary written by the model (not checked)");
+    expect(heading).toBeGreaterThan(comment.indexOf("verify **failed**"));
+    expect(comment.indexOf("successfully implemented")).toBeGreaterThan(heading);
+  });
+
+  it("for a passed run lists the checks and files and does not claim there is no pull request", () => {
+    const run = failedRun();
+    run.status = "finished";
+    const [implement] = run.stages;
+    if (implement) implement.checks = [{ name: "verify", ok: true, durationMs: 9_000, output: "" }];
+    const comment = issueComment(run);
+    expect(comment).toContain("every check passed");
+    expect(comment).toContain("verify passed");
+    expect(comment).not.toContain("failed**");
+    expect(comment).not.toContain("No pull request was opened.");
+    // The pull request link comes only from the workflow, once the pull request really exists.
+    expect(comment).not.toMatch(/github\.com/);
+  });
+
+  it("keeps the model's text out of the facts when the handoff stage did not run", () => {
+    const run = failedRun();
+    run.stages.pop();
+    expect(issueComment(run)).not.toContain("Summary written by the model");
+  });
+});
+
 describe("pull request body", () => {
   it("starts with Closes #N, says it is a draft, and carries the report", () => {
     const body = pullRequestBody(result("finished", "Added /api/health."));
     expect(body.startsWith("Closes #7\n")).toBe(true);
     expect(body).toContain("draft");
+    expect(body).toContain("Summary written by the model (not checked)");
     expect(body).toContain("Added /api/health.");
   });
 });
