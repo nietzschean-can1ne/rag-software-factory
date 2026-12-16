@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
+import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
 import { REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
@@ -74,7 +75,7 @@ const TOOLS = [
       old_text: {
         type: "string",
         description:
-          "Lines to replace, copied exactly from read_file, with enough context to be unique",
+          "Lines to replace, copied exactly from read_file, with enough context to be unique. Empty: add new_text at the end of the file",
       },
       new_text: { type: "string", description: "What to put there instead" },
     },
@@ -272,6 +273,30 @@ export interface AgentOptions {
   mustWriteFile?: boolean;
 }
 
+/**
+ * Runs a tool; for write_file and edit_file, takes the change back (and throws) when it would bring
+ * the file back to a content it had earlier in this stage. See extensions/edit-cycle-guard.ts.
+ */
+async function runWithCycleGuard(
+  call: ToolCall,
+  options: AgentOptions,
+  cycles: ReturnType<typeof editCycleGuard>,
+): Promise<string> {
+  if (call.name !== "write_file" && call.name !== "edit_file") return runTool(call, options);
+  const path = stringArg(call.args, "path");
+  const file = insideRoot(options.cwd, path);
+  const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  if (before !== undefined) cycles.remember(path, before);
+  const result = await runTool(call, options);
+  const after = readFileSync(file, "utf8");
+  if (before !== undefined && after !== before && cycles.isBack(path, after)) {
+    writeFileSync(file, before);
+    throw new Error(editCycleMessage(path));
+  }
+  cycles.remember(path, after);
+  return result;
+}
+
 function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
   if (options.readOnly && !READ_ONLY_TOOLS.includes(call.name)) {
     throw new Error(
@@ -325,12 +350,20 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
     throw new Error(`No such file: ${path}. To create a new file use write_file.`);
   }
   const content = readFileSync(file, "utf8");
-  const at = oldText === "" ? -1 : content.indexOf(oldText);
+  // An empty old_text means "add at the end of the file" (a small model asks for this a lot).
+  if (oldText === "") {
+    writeFileSync(
+      file,
+      `${content}${content === "" || content.endsWith("\n") ? "" : "\n"}${newText}`,
+    );
+    return `Edited ${path}: added ${newText.length} characters at the end.`;
+  }
+  const at = content.indexOf(oldText);
   if (at === -1) {
     const edited = editIgnoringIndentation(content, oldText, newText);
     if (edited === undefined) {
       throw new Error(
-        `old_text not found in ${path}; read_file it again and copy the exact lines.${missingLine(content, oldText)}`,
+        `old_text not found in ${path}; read_file it again and copy the exact lines.${missingLine(content, oldText)}${oneLineTip(oldText)}`,
       );
     }
     writeFileSync(file, edited);
@@ -342,6 +375,14 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   }
   writeFileSync(file, content.slice(0, at) + newText + content.slice(at + oldText.length));
   return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
+}
+
+/** Several lines are easy to get wrong; one line from the file is not. */
+function oneLineTip(oldText: string): string {
+  const lines = oldText.split(/\r?\n/).filter((line) => line.trim() !== "");
+  return lines.length > 1
+    ? " Tip: use ONE line of the file as old_text, and put that line plus the lines you want to add in new_text."
+    : "";
 }
 
 /**
@@ -457,6 +498,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
   let savedAFile = false;
   let askedToSave = false;
   const repeats = repeatedCallGuard();
+  const cycles = editCycleGuard();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -562,7 +604,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       } else {
         let failed = false;
         try {
-          result = await runTool(call, options);
+          result = await runWithCycleGuard(call, options, cycles);
           if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;

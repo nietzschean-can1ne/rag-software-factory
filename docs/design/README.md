@@ -108,7 +108,7 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── ticket.ts, trigger.ts      plain-language tickets; which GitHub events start a run
 │   ├── spec.ts, support.ts        the spec check against the schemas; the supported subset
 │   ├── spec-schemas/0.2.0/        the spec's own JSON Schema files, copied unchanged (never edit)
-│   └── extensions/                what we added beyond the spec, one file each: token-budget, files-changed, acceptance-test, protected-paths, compile-gate, repeated-call-nudge
+│   └── extensions/                what we added beyond the spec, one file each: token-budget, files-changed, acceptance-test, protected-paths, compile-gate, edit-cycle-guard, installed-packages, repeated-call-nudge
 │
 ├── public/
 │   └── index.html             the chat page (plain HTML and JavaScript)

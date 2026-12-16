@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,23 @@ describe("compileErrors", () => {
     expect(
       await compileErrors("test/acceptance/issue-1.test.ts", out("src/a.ts(1,1): error TS1: x")),
     ).toBeNull();
+  });
+});
+
+describe("installedPackagesLine", () => {
+  it("lists dependencies and devDependencies and tells the model to use only them", async () => {
+    const { installedPackagesLine } = await import(
+      "../factory-runtime/extensions/installed-packages.ts"
+    );
+    const dir = mkdtempSync(join(tmpdir(), "pkgs-"));
+    expect(installedPackagesLine(dir)).toBe("");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ dependencies: { zed: "1" }, devDependencies: { alpha: "1" } }),
+    );
+    const line = installedPackagesLine(dir);
+    expect(line).toContain("alpha, zed");
+    expect(line).toContain("Use only these packages and Node built-ins (node:...)");
   });
 });
 

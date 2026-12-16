@@ -183,6 +183,11 @@ describe("edit_file", () => {
     expect(result).toContain("old_text not found in f.ts");
   });
 
+  it("adds new_text at the end of the file when old_text is empty", async () => {
+    const { cwd } = await runEdit("a\nb", { path: "f.ts", old_text: "", new_text: "c\n" });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\nb\nc\n");
+  });
+
   it("names the line of old_text that is not in the file", async () => {
     const { result } = await runEdit("a\napp.get('/x');\nb\n", {
       path: "f.ts",
@@ -191,6 +196,7 @@ describe("edit_file", () => {
     });
     expect(result).toContain("This line is not in the file: \"app.post('/x');\"");
     expect(result).toContain("The closest line in the file is:");
+    expect(result).toContain("Tip: use ONE line");
   });
 
   it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
@@ -558,6 +564,26 @@ describe("loop guards", () => {
     const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
     expect(tools?.[1]).toContain("old_text not found");
     expect(tools?.[1]).not.toContain("You already did this exact call");
+  });
+
+  it("takes back an edit that brings a file back to how it was and says so", async () => {
+    const a = { path: "f.ts", old_text: "one", new_text: "two" };
+    const b = { path: "f.ts", old_text: "two", new_text: "one" };
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", a)] },
+        { tool_calls: [call("edit_file", b)] },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), "one");
+    await runAgent(made.options);
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[1]).toContain("undoing each other");
+    // The undoing edit was not kept.
+    expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe("two");
   });
 
   it("lets the model read a file again after a failed edit", async () => {
