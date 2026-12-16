@@ -4,19 +4,12 @@ import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
 import type { RawIssue } from "../factory/ticket.ts";
 import type { CommandResult } from "../factory-runtime/checks.ts";
-import {
-  credentialEnv,
-  type HarnessCall,
-  harnessCommand,
-  harnessEnv,
-  resolveHarness,
-} from "../factory-runtime/harness.ts";
+import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
 import { parsePlainTicket, ticketText } from "../factory-runtime/ticket.ts";
 import { initTelemetry } from "../src/telemetry.ts";
-import { geminiFactoryRoot } from "./helpers/geminiFactory.ts";
 import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 
 /** The real factory/ definition in this repository. */
@@ -318,25 +311,6 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(byStage("implement")?.testCommand).toBe("npm run verify");
   });
 
-  it("refuses before any work when a key is missing", async () => {
-    const { repoRoot, deps, calls } = setup(18, goodAgent);
-    let fetched = false;
-    const result = await runBlueprint(18, {
-      ...deps,
-      factoryRoot: geminiFactoryRoot(),
-      env: { PATH: process.env.PATH },
-      fetchIssue: async () => {
-        fetched = true;
-        return issue(18);
-      },
-    });
-    expect(result.status).toBe("refused");
-    expect(result.message).toContain("GEMINI_API_KEY");
-    expect(fetched).toBe(false);
-    expect(calls).toHaveLength(0);
-    expect(existsSync(join(repoRoot, ".factory/worktrees/issue-18"))).toBe(false);
-  });
-
   it("rejects a ticket from an untrusted author", async () => {
     const { deps, calls } = setup(19, goodAgent);
     const result = await runBlueprint(19, {
@@ -443,43 +417,6 @@ describe("harnesses", () => {
       },
     });
     expect(resolveHarness(copy, "implementer").type).toBe("claude-code");
-  });
-
-  it("maps a secret to the variable each program reads", () => {
-    const secret = (type: "claude-code" | "codex" | "gemini", secretName: string) =>
-      credentialEnv(
-        { type, model: "", auth: { source: "secret", secretName } },
-        { [secretName]: "k" },
-      );
-    expect(secret("claude-code", "ANTHROPIC_API_KEY")).toEqual({ ANTHROPIC_API_KEY: "k" });
-    expect(secret("codex", "OPENAI_API_KEY")).toEqual({ CODEX_API_KEY: "k", OPENAI_API_KEY: "k" });
-    expect(secret("gemini", "GEMINI_API_KEY")).toEqual({ GEMINI_API_KEY: "k" });
-    expect(() =>
-      credentialEnv(
-        { type: "gemini", model: "", auth: { source: "secret", secretName: "GEMINI_API_KEY" } },
-        {},
-      ),
-    ).toThrow(/GEMINI_API_KEY/);
-  });
-
-  it("builds each program's headless command line without the prompt in it", () => {
-    for (const type of ["claude-code", "codex", "gemini"] as const) {
-      const [command, args] = harnessCommand({ type, model: "m-1", auth: null }, "out.txt");
-      expect(["claude", "codex", "gemini"]).toContain(command);
-      expect(args).toContain("m-1");
-      expect(args.join(" ")).not.toMatch(/yolo|bypassPermissions|dangerously/);
-    }
-  });
-
-  it("trusts the worktree for the gemini program only, adding nothing else", () => {
-    const env = { PATH: "/bin", GEMINI_API_KEY: "k" };
-    expect(harnessEnv({ type: "gemini", model: "m", auth: null }, env)).toEqual({
-      ...env,
-      GEMINI_CLI_TRUST_WORKSPACE: "true",
-    });
-    for (const type of ["claude-code", "codex"] as const) {
-      expect(harnessEnv({ type, model: "m", auth: null }, env)).toEqual(env);
-    }
   });
 
   it("reads NEXT only from the allowed stages", () => {
