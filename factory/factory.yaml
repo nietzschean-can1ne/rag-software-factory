@@ -45,7 +45,8 @@ workerDefaults:
 #                      and a turn usually sends 3,000 to 10,000, so budget is about max turns x 8,000.
 #   x-timeout-minutes  wall-clock time before the agent is stopped. A 14B model on a laptop without a graphics
 #                      card writes roughly 5 to 15 tokens per second, so a long file takes minutes; the limits
-#                      below are several times what a graphics card needs. 15 when not set.
+#                      below are several times what a graphics card needs (the 14B model is about twice as slow as the
+#                      7B one was, so implement gets 60 minutes). 15 when not set.
 #   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
 #                      run_tests, so triage and handoff cannot change files. Off when not set.
 #   x-fallback-model   backup model for when the stage's model is unavailable. Not used here: one model only.
@@ -90,7 +91,7 @@ blueprint:
       outputs: The changed files and the check results.
       x-max-turns: 30
       x-token-budget: 240000
-      x-timeout-minutes: 45
+      x-timeout-minutes: 60
       x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
