@@ -67,7 +67,7 @@ After every run the issue has exactly one status label (the others are removed):
 
 The owner can create them once with `gh label create "factory: done" --color 0e8a16`, `gh label create "factory: needs info" --color fbca04` and `gh label create "factory: failed" --color d93f0b`; the workflow also creates any that are missing.
 
-Ways to run again (a run for the same issue waits if one is already going). **There is no automatic retry**: nothing starts a run by itself except the ways below.
+Ways to run again (a run for the same issue waits if one is already going). Besides the ways below, there is one **automatic retry** (our own addition, not part of the Open Factory Spec): whenever `main` changes, each open issue labelled `factory: failed` gets another try on the new code, because the fix for a failure may be the change that just landed. Issues labelled `factory: needs info` are left alone (they wait for you to add detail), and so is the issue whose own draft pull request was just merged. The workflow comments "automatic retry 1 of 2" on the issue before it starts. **The cap is 2 automatic retries per issue, ever**, counted by those comments (so you can see the count on the issue); after that only a person starts a run. The cap keeps a ticket that can never work from looping and tying up your computer. The rules live in `factory-runtime/extensions/auto-retry.ts` and the trigger in `.github/workflows/factory-retry.yml`.
 
 - **Edit the issue** while it has `factory` and `factory: needs info`.
 - **Comment `/factory`** (nothing else in the comment) on the issue. Only the owner, members and collaborators count. The factory reacts with 👀 so you know it saw it.

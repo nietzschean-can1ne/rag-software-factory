@@ -129,7 +129,7 @@ describe("which events start the factory", () => {
     });
   });
 
-  it("does not start on a push to main: the automatic retry is gone", () => {
+  it("does not start on a push to main: the retry workflow starts factory.yml by the Run workflow route instead", () => {
     expect(decideTrigger("push", {})).toMatchObject({ start: false });
   });
 });

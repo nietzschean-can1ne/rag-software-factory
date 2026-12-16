@@ -410,7 +410,7 @@ browser/             the Playwright browser test (app.spec.ts), the runner behin
 docs/design/         the approved designs: README.md (overview), rag-app.md, factory.md, open-factory.md, monitoring.md
 docs/backlog.md      every planned future feature, in a suggested order (the owner's menu for factory tickets)
 docs/factory-guide.md  how to use the factory: setup, tickets, running, troubleshooting
-.github/             Workflows: ci.yml (automatic checks, Ubuntu only), ci-full.yml (the full checks on three operating systems plus browser screenshots, started by hand) and factory.yml (builds an issue on the owner's computer when a trusted person opens it, labels it `factory` or comments `/factory`)
+.github/             Workflows: ci.yml (automatic checks, Ubuntu only), ci-full.yml (the full checks on three operating systems plus browser screenshots, started by hand) factory.yml (builds an issue on the owner's computer when a trusted person opens it, labels it `factory` or comments `/factory`) and factory-retry.yml (after a push to `main`, starts factory.yml again for issues labelled `factory: failed`, at most twice each)
 AGENTS.md            quick map and rules for AI coding agents
 .env.example         every setting, documented
 ```
@@ -602,7 +602,7 @@ You write a normal GitHub **issue** (a request on the repository's page) in plai
    The run's event log (`events.jsonl`) is attached to the run as an artifact (a downloadable file).
 5. **Read the status label.** After every run the issue carries exactly one of `factory: done` (draft pull request opened), `factory: needs info` (the ticket or the model's work is the problem: edit the issue, or comment `/factory` to try again) or `factory: failed` (the factory itself stopped with an error). The owner creates them once (the workflow also creates them if missing): `gh label create "factory: done" --color 0e8a16`, `gh label create "factory: needs info" --color fbca04`, `gh label create "factory: failed" --color d93f0b`.
 
-**Running again.** There is no automatic retry. Four things start a run: a new issue from the owner, a member or a collaborator; adding the `factory` label; a comment that is exactly `/factory` (from someone trusted; the factory reacts with 👀); and editing an issue labelled `factory` and `factory: needs info`. The *Run workflow* button in the Actions tab (type the issue number) also works. Model requests use temperature 0 (no randomness in the choice of words), so the same issue gives the same result each run on the same model.
+**What starts a run.** Six things: a new issue from the owner, a member or a collaborator; adding the `factory` label; a comment that is exactly `/factory` (from someone trusted; the factory reacts with 👀); editing an issue labelled `factory` and `factory: needs info`; the *Run workflow* button in the Actions tab (type the issue number); and an **automatic retry** (our own addition, not part of the Open Factory Spec). Whenever `main` changes, `.github/workflows/factory-retry.yml` looks for open issues labelled `factory: failed` (never `factory: needs info`: those wait for you to add detail), comments "automatic retry 1 of 2" on each and starts the same Factory workflow for it. The cap is **2 automatic retries per issue, ever**, counted by those comments on the issue; it stops a broken ticket from looping forever and spending your computer's time, and you can still comment `/factory` as often as you like. It skips the issue whose own draft pull request was just merged. A run for an issue waits if another run for that issue is going, so a `/factory` comment and an automatic retry never work on one issue at once. The rules are in one file, [`factory-runtime/extensions/auto-retry.ts`](factory-runtime/extensions/auto-retry.ts). Model requests use temperature 0 (no randomness in the choice of words), so the same issue gives the same result each run on the same model.
 
 One-time setup, and how it all works, is in [`docs/factory-guide.md`](docs/factory-guide.md). The rest of this section explains how a run works inside.
 
@@ -709,7 +709,7 @@ Your `.env` may hold secret keys (for the app), and the checks run code the mode
 
 ### What is still to come
 
-The old one-shot "milestone 1" factory (`npm run factory`) and its issue form are gone. Planned later: a retry of failed runs that is smarter than "run it again", auto-merge after the owner has approved the first few pull requests, retrieval evaluation, and more agents. The design, with every decision explained, is in [`docs/design/open-factory.md`](docs/design/open-factory.md) and [`docs/design/factory.md`](docs/design/factory.md).
+The old one-shot "milestone 1" factory (`npm run factory`) and its issue form are gone. Planned later: a retry of failed runs that is smarter than "run it again on the new code", auto-merge after the owner has approved the first few pull requests, retrieval evaluation, and more agents. The design, with every decision explained, is in [`docs/design/open-factory.md`](docs/design/open-factory.md) and [`docs/design/factory.md`](docs/design/factory.md).
 
 Every student runs **their own** factory on their own machine, with their own GitHub login and their own local Ollama model, so no shared secrets exist.
 

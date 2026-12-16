@@ -13,13 +13,15 @@
 # start it: every way of starting a run below needs write access to the repository (or, for a new
 # issue, an author who is the owner, a member or a collaborator), and ci.yml never uses it.
 #
-# Five things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
+# Six things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
 #   0. a trusted person opens an issue (handled by the `Decide a new issue` step below),
 #   1. the `factory` label is added to an issue,
 #   2. an issue labelled `factory` and `factory: needs info` is edited (fixing the ticket),
 #   3. someone trusted comments exactly `/factory` on an issue labelled `factory` (manual retry),
-#   4. the "Run workflow" button in the Actions tab (workflow_dispatch, with the issue number).
-# There is no automatic retry: to try again, comment /factory.
+#   4. the "Run workflow" button in the Actions tab (workflow_dispatch, with the issue number),
+#   5. an automatic retry after a push to main (factory-retry.yml starts this workflow the same way
+#      as button 4, for issues labelled `factory: failed`, at most 2 times per issue).
+# Every way shares the per-issue queue below, so two runs never work on one issue at once.
 name: Factory
 
 on:
