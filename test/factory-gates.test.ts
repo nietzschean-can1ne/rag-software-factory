@@ -118,3 +118,32 @@ describe("compileErrors", () => {
     ).toBeNull();
   });
 });
+
+describe("acceptance-test-fails (broken setup)", () => {
+  const ctx = (output: string) => ({
+    cwd: ".",
+    issueNumber: 7,
+    runCommand: async () => ({ ok: false, exitCode: 1, output }),
+  });
+
+  it("rejects a test that fails because the app could not start", async () => {
+    const { runChecks } = await import("../factory-runtime/checks.ts");
+    const [result] = await runChecks(
+      ["acceptance-test-fails"],
+      ctx("Error: app exited (1) before starting"),
+      { emit() {} } as never,
+    );
+    expect(result?.ok).toBe(false);
+    expect(result?.output).toContain("setup is probably broken");
+  });
+
+  it("accepts a test that fails on a real expect", async () => {
+    const { runChecks } = await import("../factory-runtime/checks.ts");
+    const [result] = await runChecks(
+      ["acceptance-test-fails"],
+      ctx("AssertionError: expected undefined to be 3\n beforeAll ok"),
+      { emit() {} } as never,
+    );
+    expect(result?.ok).toBe(true);
+  });
+});

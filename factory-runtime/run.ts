@@ -408,8 +408,12 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         // The acceptance test must compile before it is judged on failing.
                         ...(checks.includes("acceptance-test-fails")
                           ? {
-                              finalCheck: () =>
-                                compileErrors(acceptancePath(issueNumber), runCommand),
+                              finalCheck: async () => {
+                                const path = acceptancePath(issueNumber);
+                                // Same formatting as the repository, or `npm run verify` (lint) could never pass.
+                                await runCommand(`npx biome check --write ${path}`);
+                                return compileErrors(path, runCommand);
+                              },
                             }
                           : {}),
                         testCommand: checks.includes("acceptance-test-fails")
