@@ -578,6 +578,14 @@ The factory uses one model: **`qwen2.5-coder:14b`**, a model built for writing c
 
 If your computer has less than 16 GB of RAM, the factory may be very slow or may stop with an out-of-memory error. To choose another model, change the `model:` line under `workerDefaults` in `factory/factory.yaml`, run `ollama pull` for that model, and change the model name in the first step of `.github/workflows/factory.yml` too (that step checks the model is downloaded). The `OLLAMA_HOST` setting says where Ollama runs.
 
+### How the write-tests stage keeps its test honest
+
+The factory works in four stages: **triage** (is the ticket ready?), **write-tests** (write the acceptance test, a test that describes the new feature and must fail today), **implement** (write the code until that test passes) and **handoff** (report on the issue). Everything depends on the test from write-tests: the implement stage may not change it. A small model often writes a test that cannot even compile (be turned into runnable code, which the `npm run typecheck` command checks), and then nothing can be built. So write-tests has three safeguards:
+
+1. **An example test in the prompt.** The prompt contains one short, real test, [`test/acceptance/example.test.ts`](test/acceptance/example.test.ts). It shows the correct imports (with the `.ts` ending), how to start the app and a fake model server, how to call the app, and how to give the answer a type. The model copies its shape, which is much easier than inventing it. A test in the repository checks that the prompt always matches this file, so the example itself is always compiled and run.
+2. **A compile check with up to two repairs.** When the model says it is finished, the factory formats the file the way the project requires and compiles it. If there are errors, only the lines about that file are sent back to the model, which fixes them in the same conversation. After two repairs the stage stops with a message that lists the remaining errors, so a person can see exactly what went wrong.
+3. **It must fail for the right reason.** The test is then run once. It has to fail on a failed `expect(...)` (the feature is missing). A test that fails because the app could not start or an import is wrong is rejected, since that proves nothing about the feature.
+
 ### Quick start: open an issue
 
 You write a normal GitHub **issue** (a request on the repository's page) in plain words. The runner on your computer builds the feature and opens a **draft pull request** (a proposed change that nobody has merged yet).
