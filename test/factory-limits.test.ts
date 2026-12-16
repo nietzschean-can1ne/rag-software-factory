@@ -98,14 +98,15 @@ describe("the blueprint's limits", () => {
   }
 
   it("hands each stage its time and turn limit, and stops a stage over its token budget", async () => {
-    const { deps, calls } = setup(() => "ready\nNEXT: write-tests");
+    const { deps, calls } = setup(() => "ready");
     const result = await runBlueprint(5, deps);
     // Triage is limited to 60,000 input tokens; the fake agent reports 700,000.
-    // Over budget, triage goes to handoff (x-on-check-failure) to report it.
-    expect(calls.map((c) => c.timeoutMs)).toEqual([10 * 60_000, 10 * 60_000]);
+    // Over budget, the run stops at triage.
+    expect(calls.map((c) => c.timeoutMs)).toEqual([10 * 60_000]);
     expect(calls[0]?.timeoutMs).toBe(10 * 60_000);
     expect(calls[0]?.maxTurns).toBe(8);
     expect(result.status).toBe("checks-failed");
+    expect(result.message).toBe("Checks failed at triage.");
     expect(result.stages[0]?.checks[0]).toMatchObject({ name: "token-budget", ok: false });
     expect(result.stages[0]?.checks[0]?.output).toBe(
       "triage used 700,000 input tokens, budget 60,000.",
@@ -116,15 +117,12 @@ describe("the blueprint's limits", () => {
   });
 
   it("records tokens on harness.finished and shows a per-stage table", async () => {
-    const { deps } = setup(() => "ready\nNEXT: handoff");
-    // Raise nothing: use a fake that stays inside every budget.
-    deps.runHarness = async (call: HarnessCall) => {
-      const stage = /^# Stage: (\S+)/m.exec(call.prompt)?.[1];
-      return {
-        message: stage === "triage" ? "incomplete\nNEXT: handoff" : "Report.",
-        usage: stage === "triage" ? { input: 1_000, output: 20 } : null,
-      };
-    };
+    const { deps } = setup(() => "ready");
+    // A fake that stays inside the budget and hands the ticket back, so only triage runs.
+    deps.runHarness = async () => ({
+      message: "- What should the page show?",
+      usage: { input: 1_000, output: 20 },
+    });
     const result = await runBlueprint(5, deps);
     const events = readFileSync(result.eventsFile, "utf8")
       .trim()
@@ -132,11 +130,9 @@ describe("the blueprint's limits", () => {
       .map((line) => JSON.parse(line))
       .filter((event) => event.type === "harness.finished");
     expect(events[0]).toMatchObject({ inputTokens: 1_000, outputTokens: 20, totalTokens: 1_020 });
-    expect(events[1]).toMatchObject({ inputTokens: "unknown", outputTokens: "unknown" });
     const table = usageTable(result);
     expect(table).toContain("| Stage | Model | Time | Input tokens | Output tokens |");
     expect(table).toMatch(/\| triage \| \S+ \| \d+ s \| 1,000 \| 20 \|/);
-    expect(table).toMatch(/\| handoff \| \S+ \| \d+ s \| unknown \| unknown \|/);
     expect(issueComment(result)).toContain(table);
   });
 });

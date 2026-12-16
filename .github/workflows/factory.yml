@@ -209,8 +209,8 @@ jobs:
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md
 
-      # Exactly one status label: done, needs info (ticket or model problem) or failed (the
-      # factory or its infrastructure broke). The runtime writes the label to result.json; a run
+      # Exactly one status label: done, needs info (only when triage said the ticket needs more
+      # detail) or failed (the checks failed, or the factory or its infrastructure broke). The runtime writes the label to result.json; a run
       # that crashed before writing it, or one that built a branch we could not push, is "failed".
       - name: Set the status label
         if: always()
@@ -223,8 +223,8 @@ jobs:
             label="factory: failed"
           fi
           gh label create "factory: done" --color 0e8a16 --description "The factory opened a draft pull request" --force
-          gh label create "factory: needs info" --color fbca04 --description "The ticket needs more detail, or the checks failed" --force
-          gh label create "factory: failed" --color d93f0b --description "The factory stopped with an error" --force
+          gh label create "factory: needs info" --color fbca04 --description "Triage said the ticket needs more detail" --force
+          gh label create "factory: failed" --color d93f0b --description "The factory stopped: its checks failed, or it hit an error" --force
           current="$(gh issue view "${ISSUE}" --json labels --jq '.labels[].name')"
           args=(--add-label "${label}")
           for other in "factory: done" "factory: needs info" "factory: failed"; do

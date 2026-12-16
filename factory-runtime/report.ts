@@ -27,26 +27,23 @@ const HEADLINES: Record<RunResult["status"], string> = {
   "stage-failed": "The factory stopped because a stage failed.",
 };
 
-const RATE_LIMITED_HEADLINE = "The factory stopped because the model's usage limit was reached.";
-const UNAVAILABLE_HEADLINE = "The factory stopped because the model service was unavailable.";
-
 /** The three status labels. Exactly one is on an issue after a run. */
 export const STATUS_LABELS = ["factory: done", "factory: needs info", "factory: failed"] as const;
 export type StatusLabel = (typeof STATUS_LABELS)[number];
 
 /**
- * The label for a run's result. "needs info" means the ticket or the model's work is the problem,
- * so a person has to act (edit the ticket, or comment /factory to try again). "failed" means the
- * factory itself stopped with an error.
+ * The label for a run's result. Only triage saying "needs more detail" (not-built) gives "needs info":
+ * a person edits the ticket. "failed" covers a run whose checks failed and a run that hit an error;
+ * the comment says which, and a person can comment /factory to try again.
  */
 export function statusLabel(status: RunResult["status"]): StatusLabel {
   switch (status) {
     case "finished":
       return "factory: done";
     case "not-built":
+      return "factory: needs info";
     case "checks-failed":
     case "ticket-rejected":
-      return "factory: needs info";
     case "refused":
     case "stage-failed":
       return "factory: failed";
@@ -99,6 +96,24 @@ function checksSection(result: RunResult): string {
   return lines.length > 0 ? `**Checks**\n\n${lines.join("\n")}` : "";
 }
 
+/** The stages that ran, in order, as a path: "triage → write-tests → implement". Empty when none ran. */
+function pathLine(result: RunResult): string {
+  return result.stages.length > 0
+    ? `**Path:** ${result.stages.map((record) => record.stage).join(" → ")}`
+    : "";
+}
+
+/** The files each stage wrote and the factory then threw away, because that stage's checks failed. */
+function thrownAwaySection(result: RunResult): string {
+  return result.stages
+    .filter((record) => record.thrownAway.length > 0)
+    .map(
+      (record) =>
+        `**Thrown away (${record.stage} checks failed):** ${record.thrownAway.join(", ")}`,
+    )
+    .join("\n\n");
+}
+
 /** Facts only: what the code knows from the run itself. No model text. */
 function facts(result: RunResult): string {
   const changed = result.changedFiles ?? [];
@@ -106,6 +121,7 @@ function facts(result: RunResult): string {
     usageTable(result),
     checksSection(result),
     changed.length > 0 ? `**Changed files**\n\n${changed.map((f) => `- ${f}`).join("\n")}` : "",
+    thrownAwaySection(result),
     // Only a finished run opens a pull request; the workflow adds the link below once it exists.
     result.status === "finished" ? "" : "No pull request was opened.",
   ]
@@ -121,14 +137,10 @@ function modelSummary(result: RunResult): string {
 
 /** The comment for the issue: the headline, then the facts, then the model's summary under its own heading. */
 export function issueComment(result: RunResult): string {
-  const headline = result.rateLimited
-    ? RATE_LIMITED_HEADLINE
-    : result.modelUnavailable
-      ? UNAVAILABLE_HEADLINE
-      : HEADLINES[result.status];
   return `${[
-    `**Factory run for #${result.issue}:** ${headline}`,
-    result.message,
+    `**Factory run for #${result.issue}:** ${HEADLINES[result.status]}`,
+    `**Result:** ${result.message}`,
+    pathLine(result),
     facts(result),
     modelSummary(result),
   ]
@@ -180,7 +192,7 @@ export function writeReports(result: RunResult): void {
   const { issue, status } = result;
   writeFileSync(
     join(dir, "result.json"),
-    `${JSON.stringify({ issue, status, label: statusLabel(status), rateLimited: result.rateLimited || undefined, modelUnavailable: result.modelUnavailable || undefined }, null, 2)}\n`,
+    `${JSON.stringify({ issue, status, label: statusLabel(status) }, null, 2)}\n`,
   );
   if (result.status === "finished") {
     writeFileSync(join(dir, "pull-request.md"), pullRequestBody(result));

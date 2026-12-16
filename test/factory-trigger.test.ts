@@ -11,8 +11,8 @@ describe("status labels", () => {
     const expected: Record<RunStatus, string> = {
       finished: "factory: done",
       "not-built": "factory: needs info",
-      "checks-failed": "factory: needs info",
-      "ticket-rejected": "factory: needs info",
+      "checks-failed": "factory: failed",
+      "ticket-rejected": "factory: failed",
       refused: "factory: failed",
       "stage-failed": "factory: failed",
     };
@@ -20,6 +20,21 @@ describe("status labels", () => {
       expect(statusLabel(status as RunStatus)).toBe(label);
       expect(STATUS_LABELS).toContain(label);
     }
+  });
+
+  it("gives the needs-info label only to a run that triage handed back", () => {
+    const needsInfo = Object.values(STATUS_LABELS).filter((l) => l === "factory: needs info");
+    expect(needsInfo).toHaveLength(1);
+    const statuses: RunStatus[] = [
+      "finished",
+      "checks-failed",
+      "ticket-rejected",
+      "refused",
+      "stage-failed",
+      "not-built",
+    ];
+    const withNeedsInfo = statuses.filter((s) => statusLabel(s) === "factory: needs info");
+    expect(withNeedsInfo).toEqual(["not-built"]);
   });
 
   it("writes result.json beside the comment", () => {
