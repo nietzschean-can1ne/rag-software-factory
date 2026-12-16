@@ -547,6 +547,40 @@ describe("the agent loop", () => {
     expect(parseTextToolCalls("Here is the plan: read a.txt")).toEqual([]);
     expect(parseTextToolCalls('{"answer": 42}')).toEqual([]);
   });
+
+  it("finds a fenced call that comes after a sentence of prose", () => {
+    // Real qwen2.5-coder output (issue 22, run 12): read as a final answer three times before this.
+    const text =
+      "It seems there was an issue with the type definitions. First, let's fix the import issue in `src/server.ts`.\n" +
+      '```json\n{ "name": "edit_file", "arguments": { "path": "src/server.ts", "old_text": "", "new_text": "import { getChunk } from \\"./store.ts\\";" } }\n```';
+    expect(parseTextToolCalls(text)).toEqual([
+      {
+        name: "edit_file",
+        args: {
+          path: "src/server.ts",
+          old_text: "",
+          new_text: 'import { getChunk } from "./store.ts";',
+        },
+      },
+    ]);
+    // The same call with a stray \` in its code (see "a tool call with an escape JSON does not know").
+    const withBacktick =
+      'Next:\n```json\n{"name":"edit_file","arguments":{"path":"a.ts","old_text":"x","new_text":"\\`y\\`"}}\n```';
+    expect(parseTextToolCalls(withBacktick)[0]?.args.new_text).toBe("\\`y\\`");
+  });
+
+  it("finds an unfenced call after prose, but leaves JSON that is no call as the final answer", () => {
+    expect(
+      parseTextToolCalls(
+        'Let me look at it first. {"name": "read_file", "arguments": {"path": "a"}} Then fix it.',
+      ),
+    ).toEqual([{ name: "read_file", args: { path: "a" } }]);
+    expect(
+      parseTextToolCalls(
+        'Done. A source now looks like ```json\n{"name": "menu.md", "url": "/x"}\n```',
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("checkOllama", () => {
