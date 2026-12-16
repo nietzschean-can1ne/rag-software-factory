@@ -78,3 +78,17 @@ describe("the handoff prompt", () => {
     expect(handoff).toMatch(/test writer creates that file/);
   });
 });
+
+describe("the write-tests prompt", () => {
+  const prompt = readFileSync(new URL("../factory/stages/write-tests.md", import.meta.url), "utf8");
+  const example = readFileSync(new URL("./acceptance/example.test.ts", import.meta.url), "utf8");
+
+  it("shows the real example test, which compiles and passes (it is run with every test)", () => {
+    expect(prompt).toContain(example.trim());
+  });
+
+  it("tells the model about the compile check and the import rules", () => {
+    expect(prompt).toMatch(/\.ts` extension/);
+    expect(prompt).toMatch(/compiles your file/);
+  });
+});

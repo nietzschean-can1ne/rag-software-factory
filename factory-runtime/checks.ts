@@ -63,6 +63,27 @@ export function commandRunner(cwd: string, env: NodeJS.ProcessEnv) {
   return (command: string) => commandGate("check", command, { cwd, env }).run();
 }
 
+/**
+ * The TypeScript compile errors that belong to one file, or null when it compiles. The whole project
+ * is checked (a file cannot be checked alone: the settings live in tsconfig.json), but only lines
+ * about `path` count, so another file's problem is never blamed on it.
+ */
+export async function compileErrors(
+  path: string,
+  runCommand: (command: string) => Promise<CommandResult>,
+): Promise<string | null> {
+  const result = await runCommand("npx tsc --noEmit --pretty false");
+  if (result.ok) return null;
+  const lines: string[] = [];
+  let inside = false;
+  for (const line of result.output.split("\n")) {
+    if (line.startsWith(path)) inside = true;
+    else if (!/^\s/.test(line)) inside = false;
+    if (inside) lines.push(line);
+  }
+  return lines.length > 0 ? lines.join("\n") : null;
+}
+
 const pass = (output = ""): Omit<CommandResult, "exitCode"> => ({ ok: true, output });
 const fail = (output: string): Omit<CommandResult, "exitCode"> => ({ ok: false, output });
 

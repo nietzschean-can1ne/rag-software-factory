@@ -31,6 +31,9 @@ const MAX_RESULT_CHARS = 6000;
 const DEFAULT_MAX_TURNS = 20;
 const LIST_LIMIT = 200;
 
+/** How many times the final check may send the model back to fix its file. */
+const MAX_REPAIRS = 2;
+
 const REPEAT_NUDGE =
   "You already did this exact call and nothing has changed. Do not repeat it. Finish now: answer with a short summary and no tool call.";
 
@@ -232,6 +235,12 @@ export interface AgentOptions {
   log: (line: string) => void;
   /** If the final answer fails `accepts`, send `ask` once in the same conversation and use the new answer. */
   repair?: { accepts: (answer: string) => boolean; ask: string };
+  /**
+   * Looked at when the model gives its final answer: returns the problems to fix (the model gets
+   * them and may repair, `MAX_REPAIRS` times at most), or null when all is well. After the last
+   * repair the problems end the run with an error that lists them.
+   */
+  finalCheck?: () => Promise<string | null>;
   /** The command `run_tests` runs. */
   testCommand?: string;
   /** Only list_files and read_file work: the stage may not write files or run the tests. */
@@ -304,6 +313,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
   ];
   const usage: TokenUsage = { input: 0, output: 0 };
   let repaired = false;
+  let repairs = 0;
   const done = new Set<string>();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
@@ -357,11 +367,33 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
 
     if (calls.length === 0) {
       const { repair } = options;
-      if (!repair || repaired || repair.accepts(content)) return { message: content.trim(), usage };
-      repaired = true;
-      options.log(`  answer not accepted; asking once more: ${repair.ask}`);
-      messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
-      continue;
+      if (repair && !repaired && !repair.accepts(content)) {
+        repaired = true;
+        options.log(`  answer not accepted; asking once more: ${repair.ask}`);
+        messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
+        continue;
+      }
+      const problems = await options.finalCheck?.();
+      if (problems) {
+        options.log(
+          `  final check found problems (repair ${repairs + 1} of ${MAX_REPAIRS}): ${shorten(problems.replace(/\s+/g, " "), 300)}`,
+        );
+        if (repairs >= MAX_REPAIRS) {
+          throw new Error(
+            `The result still has problems after ${MAX_REPAIRS} repairs:\n${problems}`,
+          );
+        }
+        repairs++;
+        messages.push(
+          { role: "assistant", content },
+          {
+            role: "user",
+            content: `The file you wrote has these errors:\n${problems}\nFix them with write_file, then run run_tests once, then answer with one short sentence.`,
+          },
+        );
+        continue;
+      }
+      return { message: content.trim(), usage };
     }
 
     messages.push({

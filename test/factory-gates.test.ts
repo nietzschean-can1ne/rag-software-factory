@@ -82,3 +82,39 @@ describe("trimOutput", () => {
     expect(trimmed.endsWith("l99")).toBe(true);
   });
 });
+
+describe("compileErrors", () => {
+  const out = (output: string) => async () => ({ ok: false, exitCode: 2, output });
+
+  it("is null when everything compiles", async () => {
+    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    expect(
+      await compileErrors("test/acceptance/issue-1.test.ts", async () => ({
+        ok: true,
+        exitCode: 0,
+        output: "",
+      })),
+    ).toBeNull();
+  });
+
+  it("keeps only the lines about the test file, with their continuation lines", async () => {
+    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    const text = [
+      "src/other.ts(1,1): error TS1: unrelated",
+      "test/acceptance/issue-1.test.ts(2,3): error TS2834: Relative import needs an extension.",
+      "  Did you mean './x.ts'?",
+      "src/more.ts(2,2): error TS2: unrelated",
+    ].join("\n");
+    const found = await compileErrors("test/acceptance/issue-1.test.ts", out(text));
+    expect(found).toBe(
+      "test/acceptance/issue-1.test.ts(2,3): error TS2834: Relative import needs an extension.\n  Did you mean './x.ts'?",
+    );
+  });
+
+  it("ignores errors in other files", async () => {
+    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    expect(
+      await compileErrors("test/acceptance/issue-1.test.ts", out("src/a.ts(1,1): error TS1: x")),
+    ).toBeNull();
+  });
+});

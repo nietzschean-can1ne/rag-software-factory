@@ -31,6 +31,7 @@ import {
   type CheckResult,
   type CommandResult,
   commandRunner,
+  compileErrors,
   runChecks,
 } from "./checks.ts";
 import {
@@ -404,6 +405,13 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         maxTurns,
                         logFile,
                         readOnly: stage["x-read-only"] === true,
+                        // The acceptance test must compile before it is judged on failing.
+                        ...(checks.includes("acceptance-test-fails")
+                          ? {
+                              finalCheck: () =>
+                                compileErrors(acceptancePath(issueNumber), runCommand),
+                            }
+                          : {}),
                         testCommand: checks.includes("acceptance-test-fails")
                           ? `npx vitest run ${acceptancePath(issueNumber)}`
                           : "npm run verify",

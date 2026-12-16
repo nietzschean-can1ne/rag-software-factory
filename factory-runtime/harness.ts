@@ -176,6 +176,8 @@ export interface HarnessCall {
    * same conversation and use the new answer. Other programs ignore it.
    */
   repair?: { accepts: (answer: string) => boolean; ask: string };
+  /** For the ollama loop: problems in the stage's result to hand back to the model (see AgentOptions.finalCheck). */
+  finalCheck?: () => Promise<string | null>;
 }
 
 /**
@@ -429,6 +431,7 @@ const runOllama: RunHarness = async (call) => {
       timeoutMs: call.timeoutMs,
       log,
       repair: call.repair,
+      finalCheck: call.finalCheck,
       testCommand: call.testCommand,
       readOnly: call.readOnly,
     });
