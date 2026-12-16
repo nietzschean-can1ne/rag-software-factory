@@ -97,6 +97,10 @@ export function createAppServer(settings: Settings): Server {
     if (!isLocalHost(req.headers.host)) return sendJson(res, 403, { error: "Forbidden." });
     if (path === "/" && req.method === "GET")
       return send(res, 200, "text/html; charset=utf-8", page);
+    if (path === "/api/health") {
+      if (req.method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+      return sendJson(res, 200, { status: "ok" });
+    }
     if (path === "/api/ask") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
       // A cross-site page cannot send JSON without a CORS preflight, which this server never approves.
