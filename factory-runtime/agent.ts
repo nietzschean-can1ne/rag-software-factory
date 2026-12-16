@@ -73,14 +73,20 @@ const TOOLS = [
 
 const TOOL_NAMES: string[] = TOOLS.map((tool) => tool.name);
 
-const OLLAMA_TOOLS = TOOLS.map((tool) => ({
-  type: "function",
-  function: {
-    name: tool.name,
-    description: tool.description,
-    parameters: { type: "object", properties: tool.properties, required: tool.required },
-  },
-}));
+/** The tools that only look. A stage that must not change anything (triage, handoff) gets only these. */
+const READ_ONLY_TOOLS = ["list_files", "read_file"];
+
+/** The tools offered to the model, in Ollama's format. */
+function ollamaTools(readOnly: boolean | undefined) {
+  return TOOLS.filter((tool) => !readOnly || READ_ONLY_TOOLS.includes(tool.name)).map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: { type: "object", properties: tool.properties, required: tool.required },
+    },
+  }));
+}
 
 export interface ToolCall {
   name: string;
@@ -228,9 +234,16 @@ export interface AgentOptions {
   repair?: { accepts: (answer: string) => boolean; ask: string };
   /** The command `run_tests` runs. */
   testCommand?: string;
+  /** Only list_files and read_file work: the stage may not write files or run the tests. */
+  readOnly?: boolean;
 }
 
 function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
+  if (options.readOnly && !READ_ONLY_TOOLS.includes(call.name)) {
+    throw new Error(
+      `Tool "${call.name}" is not available in this stage. Tools: ${READ_ONLY_TOOLS.join(", ")}.`,
+    );
+  }
   switch (call.name) {
     case "list_files": {
       const dir = insideRoot(options.cwd, typeof call.args.dir === "string" ? call.args.dir : ".");
@@ -307,7 +320,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
         body: JSON.stringify({
           model: options.model,
           messages,
-          tools: OLLAMA_TOOLS,
+          tools: ollamaTools(options.readOnly),
           stream: false,
           options: { num_ctx: NUM_CTX, temperature: 0 },
         }),

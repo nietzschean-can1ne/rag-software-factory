@@ -169,6 +169,8 @@ export interface HarnessCall {
   logFile?: string;
   /** For the ollama loop: what its `run_tests` tool runs. */
   testCommand?: string;
+  /** For the ollama loop: the stage may only look at files (no write_file, no run_tests). */
+  readOnly?: boolean;
   /**
    * For the ollama loop: when the final answer fails `accepts`, send `ask` once as a follow-up in the
    * same conversation and use the new answer. Other programs ignore it.
@@ -428,6 +430,7 @@ const runOllama: RunHarness = async (call) => {
       log,
       repair: call.repair,
       testCommand: call.testCommand,
+      readOnly: call.readOnly,
     });
   } catch (error) {
     log(`agent failed: ${error instanceof Error ? error.message : String(error)}`);

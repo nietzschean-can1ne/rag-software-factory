@@ -23,8 +23,11 @@ let server: Server | undefined;
 afterEach(() => server?.close());
 
 async function fakeOllama(models: string[], replies: Reply[]) {
-  const chats: { messages: { role: string; content: string }[]; options: { num_ctx: number } }[] =
-    [];
+  const chats: {
+    messages: { role: string; content: string }[];
+    options: { num_ctx: number };
+    tools: { function: { name: string } }[];
+  }[] = [];
   server = createServer((req, res) => {
     if (req.url === "/api/tags") {
       res.end(JSON.stringify({ models: models.map((name) => ({ name })) }));
@@ -163,6 +166,23 @@ describe("the agent loop", () => {
     expect(readFileSync(join(cwd, "t.txt"), "utf8")).toBe("x");
     expect(result.message).toBe("I wrote {the file}.");
     expect(lines.join("\n")).toContain("(written as text)");
+  });
+
+  it("lets a read-only stage look at files but never write them or run the tests", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { content: "", tool_calls: [call("write_file", { path: "t.txt", content: "x" })] },
+        { content: "", tool_calls: [call("read_file", { path: "a.txt" })] },
+        { content: "Report." },
+      ],
+    );
+    const { options: opts, cwd, lines } = options(host, { readOnly: true });
+    await runAgent(opts);
+    expect(existsSync(join(cwd, "t.txt"))).toBe(false);
+    expect(chats[0]?.tools.map((tool) => tool.function.name)).toEqual(["list_files", "read_file"]);
+    expect(lines.join("\n")).toContain('Tool "write_file" is not available in this stage');
+    expect(lines.join("\n")).toContain("hello from a");
   });
 
   it("parses text tool calls only when they are valid calls to a known tool", () => {

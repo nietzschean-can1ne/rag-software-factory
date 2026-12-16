@@ -46,6 +46,8 @@ workerDefaults:
 #   x-timeout-minutes  wall-clock time before the agent is stopped. A 14B model on a laptop without a graphics
 #                      card writes roughly 5 to 15 tokens per second, so a long file takes minutes; the limits
 #                      below are several times what a graphics card needs. 15 when not set.
+#   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
+#                      run_tests, so triage and handoff cannot change files. Off when not set.
 #   x-fallback-model   backup model for when the stage's model is unavailable. Not used here: one model only.
 # Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
 # token-budget is listed first: a stage that is over budget stops there and is not retried.
@@ -60,6 +62,7 @@ blueprint:
       prompt: { file: stages/triage.md }
       outputs: "'ready', or a list of what the ticket is missing."
       x-max-turns: 8
+      x-read-only: true
       x-token-budget: 60000
       x-timeout-minutes: 10
       x-checks: [token-budget]
@@ -96,5 +99,6 @@ blueprint:
       prompt: { file: stages/handoff.md }
       outputs: A short report for the issue.
       x-max-turns: 3
+      x-read-only: true
       x-timeout-minutes: 10
       to: end

@@ -382,6 +382,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         timeoutMs,
                         maxTurns,
                         logFile,
+                        readOnly: stage["x-read-only"] === true,
                         testCommand: checks.includes("acceptance-test-fails")
                           ? `npx vitest run ${acceptancePath(issueNumber)}`
                           : "npm run verify",

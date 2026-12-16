@@ -33,6 +33,7 @@ const SUPPORTED = {
     "x-token-budget",
     "x-timeout-minutes",
     "x-fallback-model",
+    "x-read-only",
   ],
   runner: ["description", "platform", "setupCommands"],
   automation: ["displayName", "enabled", "triggers"],
