@@ -16,7 +16,7 @@ export function repeatedCallGuard() {
     isRepeat: (call: { name: string; args: unknown }) => done.has(keyOf(call)),
     /** Remembers a call that ran. Running the same tests again is only new after a file changed. */
     record(call: { name: string; args: unknown }) {
-      if (call.name === "write_file") done.clear();
+      if (call.name === "write_file" || call.name === "edit_file") done.clear();
       done.add(keyOf(call));
     },
   };

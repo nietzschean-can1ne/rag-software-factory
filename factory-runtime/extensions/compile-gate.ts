@@ -46,5 +46,5 @@ export function compileGate(
 
 /** The message that sends the model back to fix the compile errors. */
 export function compileRepairMessage(problems: string): string {
-  return `The file you wrote has these errors:\n${problems}\nFix them with write_file, then run run_tests once, then answer with one short sentence.`;
+  return `The file you wrote has these errors:\n${problems}\nFix them with edit_file, then run run_tests once, then answer with one short sentence.`;
 }

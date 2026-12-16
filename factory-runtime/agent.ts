@@ -37,7 +37,8 @@ const LIST_LIMIT = 200;
 const SYSTEM_PROMPT =
   "You are a coding agent working in one repository. Use the tools to read and change files. " +
   "Call one tool at a time. Never read the same file twice: you already have its content. " +
-  "To change a file, read it once, then call write_file with the whole new content. " +
+  "To change a file that exists, read it once, then call edit_file to replace the lines you need (never rewrite the whole file). " +
+  "Use write_file only for a new file. " +
   "When the work is done, answer with a short summary and no tool call.";
 
 /** Short descriptions on purpose: a small model follows short prompts best. */
@@ -56,12 +57,28 @@ const TOOLS = [
   },
   {
     name: "write_file",
-    description: "Write a whole file (creates it or replaces it).",
+    description:
+      "Write a whole file. Only for a NEW file; to change an existing file use edit_file.",
     properties: {
       path: { type: "string", description: "File path" },
       content: { type: "string", description: "The full new content" },
     },
     required: ["path", "content"],
+  },
+  {
+    name: "edit_file",
+    description:
+      "Change part of an existing file: replaces old_text (exactly one place in the file) with new_text.",
+    properties: {
+      path: { type: "string", description: "File path" },
+      old_text: {
+        type: "string",
+        description:
+          "Lines to replace, copied exactly from read_file, with enough context to be unique",
+      },
+      new_text: { type: "string", description: "What to put there instead" },
+    },
+    required: ["path", "old_text", "new_text"],
   },
   {
     name: "run_tests",
@@ -251,7 +268,7 @@ export interface AgentOptions {
   testCommand?: string;
   /** Only list_files and read_file work: the stage may not write files or run the tests. */
   readOnly?: boolean;
-  /** The stage must save at least one file: a final answer with no write_file call gets one repair turn. */
+  /** The stage must save at least one file: a final answer with no write_file or edit_file call gets one repair turn. */
   mustWriteFile?: boolean;
 }
 
@@ -283,11 +300,35 @@ function runTool(call: ToolCall, options: AgentOptions): Promise<string> | strin
       writeFileSync(file, content);
       return `Wrote ${content.length} characters.`;
     }
+    case "edit_file":
+      return editFile(options.cwd, call.args);
     case "run_tests":
       return runTests(options);
     default:
       throw new Error(`Unknown tool "${call.name}". Tools: ${TOOL_NAMES.join(", ")}.`);
   }
+}
+
+/** Replaces exactly one occurrence of old_text. Anything else changes nothing and says why. */
+function editFile(cwd: string, args: Record<string, unknown>): string {
+  const path = stringArg(args, "path");
+  const oldText = stringArg(args, "old_text");
+  const newText = stringArg(args, "new_text");
+  const file = insideRoot(cwd, path);
+  if (!existsSync(file) || !statSync(file).isFile()) {
+    throw new Error(`No such file: ${path}. To create a new file use write_file.`);
+  }
+  const content = readFileSync(file, "utf8");
+  const at = oldText === "" ? -1 : content.indexOf(oldText);
+  if (at === -1) {
+    throw new Error(`old_text not found in ${path}; read_file it again and copy the exact lines.`);
+  }
+  const count = content.split(oldText).length - 1;
+  if (count > 1) {
+    throw new Error(`old_text appears ${count} times in ${path}; include more surrounding lines.`);
+  }
+  writeFileSync(file, content.slice(0, at) + newText + content.slice(at + oldText.length));
+  return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
 }
 
 async function runTests(options: AgentOptions): Promise<string> {
@@ -453,7 +494,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       } else {
         try {
           result = await runTool(call, options);
-          if (call.name === "write_file") savedAFile = true;
+          if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
         }

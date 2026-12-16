@@ -672,7 +672,7 @@ Setting one of them removes the others, so an issue always has at most one.
 
 ### The built-in agent
 
-The agent is a small program of our own (`factory-runtime/agent.ts`). It talks to Ollama and gives the model a few tools: `list_files`, `read_file`, `write_file` and `run_tests`. Triage and handoff are **read-only** (`x-read-only`): they get no write tool. Each stage has limits on turns, input tokens and time. The model is asked with **temperature 0**, so it always picks its most likely next word and the same issue gives the same result each run.
+The agent is a small program of our own (`factory-runtime/agent.ts`). It talks to Ollama and gives the model a few tools: `list_files`, `read_file`, `edit_file`, `write_file` and `run_tests`. `edit_file` changes one part of an existing file (it replaces one exact piece of text with new text) and `write_file` is for new files: a small model often breaks a file when it has to retype all of it, but it can reliably replace a few lines. If the piece of text is missing or appears more than once, `edit_file` changes nothing and tells the model what to fix. Triage and handoff are **read-only** (`x-read-only`): they get no write tool. Each stage has limits on turns, input tokens and time. The model is asked with **temperature 0**, so it always picks its most likely next word and the same issue gives the same result each run.
 
 ### Gemini or Ollama for the app
 

@@ -11,6 +11,8 @@ import {
   parseTextToolCalls,
   runAgent,
 } from "../factory-runtime/agent.ts";
+import { runChecks } from "../factory-runtime/checks.ts";
+import { makeTempRepo } from "./helpers/tempRepo.ts";
 
 /** A fake Ollama: /api/tags lists models, /api/chat returns the scripted replies in order. */
 interface Reply {
@@ -90,6 +92,130 @@ describe("a tool call with an escape JSON does not know", () => {
       {
         name: "write_file",
         args: { path: "a.ts", content: `${backslash}${backtick}hi${backslash}${backtick} and \n` },
+      },
+    ]);
+  });
+});
+
+describe("edit_file", () => {
+  async function runEdit(
+    file: string,
+    args: Record<string, unknown>,
+    extra: Partial<Parameters<typeof runAgent>[0]> = {},
+  ) {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ tool_calls: [call("edit_file", args)] }, { content: "done" }],
+    );
+    const made = options(host, extra);
+    writeFileSync(join(made.cwd, "f.ts"), file);
+    await runAgent(made.options);
+    return { cwd: made.cwd, result: chats[1]?.messages.at(-1)?.content ?? "" };
+  }
+
+  it("replaces the one place old_text matches and leaves the rest alone", async () => {
+    const { cwd, result } = await runEdit("a\nconst x = 1;\nb\n", {
+      path: "f.ts",
+      old_text: "const x = 1;",
+      new_text: "const x = $& 2;",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\nconst x = $& 2;\nb\n");
+    expect(result).toContain("Edited f.ts");
+  });
+
+  it("changes nothing and says so when old_text is not found", async () => {
+    const { cwd, result } = await runEdit("abc", {
+      path: "f.ts",
+      old_text: "xyz",
+      new_text: "q",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("abc");
+    expect(result).toContain("old_text not found in f.ts; read_file it again");
+  });
+
+  it("changes nothing and says so when old_text appears more than once", async () => {
+    const { cwd, result } = await runEdit("x = 1;\nx = 1;\nx = 1;\n", {
+      path: "f.ts",
+      old_text: "x = 1;",
+      new_text: "x = 2;",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("x = 1;\nx = 1;\nx = 1;\n");
+    expect(result).toContain("old_text appears 3 times in f.ts; include more surrounding lines");
+  });
+
+  it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", { path: "../a.txt", old_text: "a", new_text: "b" })] },
+        { tool_calls: [call("edit_file", { path: ".git/config", old_text: "a", new_text: "b" })] },
+        { content: "done" },
+        { content: "done again" },
+      ],
+    );
+    await runAgent(options(host, { mustWriteFile: true }).options);
+    expect(chats[1]?.messages.at(-1)?.content).toContain("outside the repository folder");
+    expect(chats[2]?.messages.at(-1)?.content).toContain(".git folder is off limits");
+    expect(chats).toHaveLength(4);
+  });
+
+  it("counts as a saved file for a stage that must save one", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", { path: "a.txt", old_text: "hello", new_text: "bye" })] },
+        { content: "ok" },
+      ],
+    );
+    const { options: opts, cwd } = options(host, { mustWriteFile: true });
+    await runAgent(opts);
+    expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("bye from a");
+    expect(chats).toHaveLength(2);
+  });
+
+  it("is a file change for the files-changed check", async () => {
+    const { host } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", { path: "src/a.ts", old_text: "= 1", new_text: "= 2" })] },
+        { content: "done" },
+      ],
+    );
+    const repo = makeTempRepo({ "src/a.ts": "export const a = 1;\n" });
+    const ctx = { cwd: repo, issueNumber: 1 } as never;
+    const quiet = { emit: () => {}, file: "" } as never;
+    expect((await runChecks(["files-changed"], ctx, quiet))[0]?.ok).toBe(false);
+    await runAgent({ ...options(host).options, cwd: repo });
+    expect((await runChecks(["files-changed"], ctx, quiet))[0]?.ok).toBe(true);
+  });
+
+  it("is offered to the model, but not in a read-only stage", async () => {
+    const full = await fakeOllama(["qwen2.5-coder:14b"], [{ content: "x" }]);
+    await runAgent(options(full.host).options);
+    const names = (chat: { tools?: { function: { name: string } }[] } | undefined) =>
+      chat?.tools?.map((tool) => tool.function.name) ?? [];
+    expect(names(full.chats[0])).toContain("edit_file");
+    server?.close();
+    const readOnly = await fakeOllama(["qwen2.5-coder:14b"], [{ content: "x" }]);
+    await runAgent(options(readOnly.host, { readOnly: true }).options);
+    expect(names(readOnly.chats[0])).not.toContain("edit_file");
+  });
+
+  it("is read from a text tool call with several lines and a stray backslash", () => {
+    const backslash = "\\";
+    const backtick = "`";
+    // JSON text: {"name":"edit_file","arguments":{"path":"a.ts","old_text":"if (a) {\n  b();\n}","new_text":"if (a) {\n  \`c\`;\n}"}}
+    const text =
+      '{"name":"edit_file","arguments":{"path":"a.ts","old_text":"if (a) {\\n  b();\\n}",' +
+      `"new_text":"if (a) {${backslash}n  ${backslash}${backtick}c${backslash}${backtick};${backslash}n}"}}`;
+    expect(parseTextToolCalls(text)).toEqual([
+      {
+        name: "edit_file",
+        args: {
+          path: "a.ts",
+          old_text: "if (a) {\n  b();\n}",
+          new_text: `if (a) {\n  ${backslash}${backtick}c${backslash}${backtick};\n}`,
+        },
       },
     ]);
   });
