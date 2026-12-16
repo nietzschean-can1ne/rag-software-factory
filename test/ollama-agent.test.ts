@@ -63,7 +63,7 @@ function options(host: string, extra: Partial<Parameters<typeof runAgent>[0]> = 
     cwd,
     options: {
       host,
-      model: "qwen2.5-coder:7b",
+      model: "qwen2.5-coder:14b",
       prompt: "Do the task.",
       cwd,
       env: { PATH: process.env.PATH },
@@ -78,7 +78,7 @@ function options(host: string, extra: Partial<Parameters<typeof runAgent>[0]> = 
 describe("the agent loop", () => {
   it("runs tool calls, sends results back, sums tokens and logs each turn", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [
         {
           tool_calls: [call("read_file", { path: "a.txt" })],
@@ -115,7 +115,7 @@ describe("the agent loop", () => {
 
   it("refuses a path outside the repository and tells the model", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [
         {
           tool_calls: [
@@ -139,7 +139,7 @@ describe("the agent loop", () => {
 
   it("stops at the turn limit", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       Array.from({ length: 10 }, () => ({ tool_calls: [call("list_files", { dir: "." })] })),
     );
     const { options: opts } = options(host, { maxTurns: 3 });
@@ -149,7 +149,7 @@ describe("the agent loop", () => {
 
   it("runs a tool call written as JSON text, and keeps plain text as the answer", async () => {
     const { host } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [
         {
           content:
@@ -186,19 +186,19 @@ describe("the agent loop", () => {
 
 describe("checkOllama", () => {
   it("passes when the model is pulled", async () => {
-    const { host } = await fakeOllama(["qwen2.5-coder:7b", "other:latest"], []);
-    await expect(checkOllama(host, "qwen2.5-coder:7b")).resolves.toBeUndefined();
+    const { host } = await fakeOllama(["qwen2.5-coder:14b", "other:latest"], []);
+    await expect(checkOllama(host, "qwen2.5-coder:14b")).resolves.toBeUndefined();
   });
 
   it("says to pull the model when it is missing", async () => {
     const { host } = await fakeOllama(["other:latest"], []);
-    await expect(checkOllama(host, "qwen2.5-coder:7b")).rejects.toThrow(
-      "Run: ollama pull qwen2.5-coder:7b",
+    await expect(checkOllama(host, "qwen2.5-coder:14b")).rejects.toThrow(
+      "Run: ollama pull qwen2.5-coder:14b",
     );
   });
 
   it("says to start Ollama when nothing answers", async () => {
-    await expect(checkOllama("http://127.0.0.1:1", "qwen2.5-coder:7b")).rejects.toThrow(
+    await expect(checkOllama("http://127.0.0.1:1", "qwen2.5-coder:14b")).rejects.toThrow(
       "Start Ollama",
     );
   });
@@ -217,7 +217,7 @@ describe("choosing the next stage", () => {
 
   it("asks once more in the same conversation when the answer has no NEXT line", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [{ content: "ready" }, { content: "NEXT: a" }],
     );
     const { options: opts, lines } = options(host, { repair });
@@ -233,7 +233,7 @@ describe("choosing the next stage", () => {
 
   it("asks at most once, then returns the latest answer", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [{ content: "ready" }, { content: "still no line" }],
     );
     const { options: opts } = options(host, { repair });
@@ -243,7 +243,7 @@ describe("choosing the next stage", () => {
   });
 
   it("does not ask when the answer is already fine", async () => {
-    const { host, chats } = await fakeOllama(["qwen2.5-coder:7b"], [{ content: "ok\nNEXT: b" }]);
+    const { host, chats } = await fakeOllama(["qwen2.5-coder:14b"], [{ content: "ok\nNEXT: b" }]);
     const { options: opts } = options(host, { repair });
     expect((await runAgent(opts)).message).toBe("ok\nNEXT: b");
     expect(chats).toHaveLength(1);
@@ -253,7 +253,7 @@ describe("choosing the next stage", () => {
 describe("loop guards", () => {
   it("answers a repeated identical call with a nudge instead of running it again", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [
         { tool_calls: [call("run_tests", {})] },
         { tool_calls: [call("run_tests", {})] },
@@ -270,7 +270,7 @@ describe("loop guards", () => {
 
   it("lets the same tests run again after a file was written", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [
         { tool_calls: [call("run_tests", {})] },
         { tool_calls: [call("write_file", { path: "x.txt", content: "1" })] },
@@ -286,7 +286,7 @@ describe("loop guards", () => {
 
   it("gives run_tests the failing lines without warning noise", async () => {
     const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:7b"],
+      ["qwen2.5-coder:14b"],
       [{ tool_calls: [call("run_tests", {})] }, { content: "Done." }],
     );
     const { options: opts } = options(host, {

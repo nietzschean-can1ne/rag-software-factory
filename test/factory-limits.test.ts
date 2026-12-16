@@ -341,14 +341,14 @@ describe("the blueprint's limits", () => {
 });
 
 describe("worker model", () => {
-  it("runs every worker on the one default model (Ollama qwen2.5-coder:7b)", () => {
+  it("runs every worker on the one default model (Ollama qwen2.5-coder:14b)", () => {
     const tree = loadFactoryTree(FACTORY_ROOT).tree;
     expect(existsSync(join(FACTORY_ROOT, "..", ".geminiignore"))).toBe(true);
     for (const worker of tree.workers.keys()) {
       expect(tree.workers.get(worker)?.fields.harness).toBeUndefined();
       expect(resolveHarness(tree, worker)).toEqual({
         type: "ollama",
-        model: "qwen2.5-coder:7b",
+        model: "qwen2.5-coder:14b",
         auth: null,
       });
     }

@@ -59,7 +59,7 @@ describe("GitHub workflows and the self-hosted runner", () => {
   it("checks Ollama and the model first", () => {
     const factory = workflow("factory.yml");
     expect(factory).toContain("http://localhost:11434/api/tags");
-    expect(factory).toContain("qwen2.5-coder:7b");
+    expect(factory).toContain("qwen2.5-coder:14b");
     const build = factory.slice(factory.indexOf("  build:"));
     expect(build.indexOf("Check that Ollama")).toBeLessThan(build.indexOf("actions/checkout"));
   });

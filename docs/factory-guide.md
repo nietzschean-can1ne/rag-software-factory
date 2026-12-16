@@ -25,7 +25,7 @@ The runner is like a game client talking to a game server: it holds a connection
 2. **Install Ollama** (the program that runs AI models on your own computer) from <https://ollama.com>, start it, and download the model the factory uses:
 
    ```
-   ollama pull qwen2.5-coder:7b
+   ollama pull qwen2.5-coder:14b
    ```
 
    The model is a few gigabytes. Ollama listens at `http://localhost:11434`; the first step of every run checks that it answers and that the model is there, and says exactly what to fix if not.
@@ -110,7 +110,7 @@ Implement is the largest because it reads the most code and gets a second attemp
 
 **Reading less.** The agent loop's file listing skips `node_modules` and `.git`, and it only reads the files its tools ask for.
 
-**Which model.** Every stage (triage, write the tests, implement, hand off) uses Ollama's `qwen2.5-coder:7b`, run on your own computer by the factory's own agent loop (see "The factory's own agent loop and its model (Ollama)" below). There is no key, no price and no daily quota. The limits that remain are your computer's memory and speed and each stage's time limit.
+**Which model.** Every stage (triage, write the tests, implement, hand off) uses Ollama's `qwen2.5-coder:14b`, run on your own computer by the factory's own agent loop (see "The factory's own agent loop and its model (Ollama)" below). There is no key, no price and no daily quota. The limits that remain are your computer's memory and speed and each stage's time limit.
 
 **When a run stops.** If Ollama is not running or the model is not pulled, the first step of the run fails with the command to fix it. A stage that runs out of time or over its token budget stops and the issue gets a short message; the label is `factory: failed` or `factory: needs info` as described above.
 
@@ -124,14 +124,14 @@ The sections below describe milestone 1, the older factory you run on your own c
 
 ## The factory's own agent loop and its model (Ollama)
 
-**What changed.** The factory no longer needs an outside agent program (Gemini CLI, Claude Code or Codex) or a paid or limited model. Every model call goes to **Ollama** (a program that runs AI models on your own computer) and its model **qwen2.5-coder:7b** (a small model made for writing code; "7b" means 7 billion parameters, the numbers a model learns). Why: it is free, it has no daily request limit (Gemini's free tier allows only 20 requests a day for the model the factory used), and it needs only about 6 GB of memory. The cost is speed and skill: a small local model is slower and makes more mistakes than a big hosted one, which is why each stage has a generous time limit and the checks decide whether its work is good.
+**What changed.** The factory no longer needs an outside agent program (Gemini CLI, Claude Code or Codex) or a paid or limited model. Every model call goes to **Ollama** (a program that runs AI models on your own computer) and its model **qwen2.5-coder:14b** (a small model made for writing code; "7b" means 7 billion parameters, the numbers a model learns). Why: it is free, it has no daily request limit (Gemini's free tier allows only 20 requests a day for the model the factory used), and it needs only about 6 GB of memory. The cost is speed and skill: a small local model is slower and makes more mistakes than a big hosted one, which is why each stage has a generous time limit and the checks decide whether its work is good.
 
 **One-time setup on the computer that runs the factory:**
 
 1. Install Ollama from <https://ollama.com> and start it (the app, or `ollama serve`).
-2. Download the model: `ollama pull qwen2.5-coder:7b` (about 4.7 GB).
+2. Download the model: `ollama pull qwen2.5-coder:14b` (about 9 GB; it needs about 12 GB of memory while running, so 16 GB of RAM is a comfortable minimum).
 
-Before the first stage the runtime asks Ollama for its models (`GET /api/tags`). If Ollama is not running it stops with "Ollama is not reachable ... Start Ollama"; if the model is missing it stops with "Run: ollama pull qwen2.5-coder:7b". If Ollama runs on another computer, set `OLLAMA_HOST` (default `http://localhost:11434`).
+Before the first stage the runtime asks Ollama for its models (`GET /api/tags`). If Ollama is not running it stops with "Ollama is not reachable ... Start Ollama"; if the model is missing it stops with "Run: ollama pull qwen2.5-coder:14b". If Ollama runs on another computer, set `OLLAMA_HOST` (default `http://localhost:11434`).
 
 **How the loop works.** The file [`factory-runtime/agent.ts`](../factory-runtime/agent.ts) is about 300 lines and uses only the built-in `fetch`. Here is the path of one stage:
 

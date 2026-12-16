@@ -18,9 +18,9 @@ export const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
 
 /**
  * Context window in tokens, sent as `options.num_ctx`. Ollama's own default is only 2048 to 4096
- * and silently cuts the start of the conversation, which here is the instructions. qwen2.5-coder:7b
+ * and silently cuts the start of the conversation, which here is the instructions. qwen2.5-coder:14b
  * supports 32768. 16384 holds the prompt plus a few files and uses about 1 GB of extra memory for
- * the key/value cache on top of the model's ~5 GB; 32768 would double that cache for a stage that
+ * the key/value cache on top of the model's ~9 GB; 32768 would double that cache for a stage that
  * reads only a few small files.
  */
 export const NUM_CTX = 16384;
@@ -40,7 +40,7 @@ const SYSTEM_PROMPT =
   "To change a file, read it once, then call write_file with the whole new content. " +
   "When the work is done, answer with a short summary and no tool call.";
 
-/** Short descriptions on purpose: a 7B model follows short prompts best. */
+/** Short descriptions on purpose: a small model follows short prompts best. */
 const TOOLS = [
   {
     name: "list_files",

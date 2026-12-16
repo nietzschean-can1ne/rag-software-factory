@@ -403,7 +403,7 @@ describe("harnesses", () => {
   it("inherits the factory default and lets a worker override it", () => {
     expect(resolveHarness(tree, "implementer")).toEqual({
       type: "ollama",
-      model: "qwen2.5-coder:7b",
+      model: "qwen2.5-coder:14b",
       auth: null,
     });
     const worker = tree.workers.get("implementer");
