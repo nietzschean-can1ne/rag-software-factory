@@ -431,7 +431,13 @@ function missingLine(content: string, oldText: string): string {
     .slice(Math.max(0, closest - 2), closest + 4)
     .map((text) => shorten(text, 120))
     .join("\n");
-  return `${missing} The closest place in the file is:\n${around}\n`;
+  // When the closest line is unique, hand the model a ready old_text to copy.
+  const closestLine = fileLines[closest] ?? "";
+  const unique = fileLines.filter((l) => l === closestLine).length === 1;
+  const offer = unique
+    ? `Try this as old_text (one line, copied from the file): ${JSON.stringify(closestLine)}; in new_text put that line followed by the lines you add.`
+    : "";
+  return `${missing} The closest place in the file is:\n${around}\n${offer}`;
 }
 
 /** The whitespace-tolerant fallback of editFile; undefined unless exactly one place matches. */
