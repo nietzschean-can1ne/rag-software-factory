@@ -28,6 +28,10 @@ function result(
           attempts: 1,
           output: handoff,
           checks: [],
+          outcome: "passed" as const,
+          thrownAway: [],
+          durationMs: 1,
+          usage: null,
         },
       ]
     : [];
@@ -78,7 +82,7 @@ function failedRun(): RunResult {
   const model = "I have successfully implemented the issue and opened a draft pull request.";
   return {
     status: "checks-failed",
-    message: "Checks failed: triage -> implement -> handoff",
+    message: "Checks failed at implement.",
     issue: 22,
     stages: [
       {
@@ -87,6 +91,8 @@ function failedRun(): RunResult {
         harness: "ollama",
         model: "qwen2.5-coder:14b",
         attempts: 2,
+        outcome: "checks-failed",
+        thrownAway: ["src/server.ts", "src/answer.ts"],
         output: "changed things",
         durationMs: 192_000,
         usage: { input: 5_000, output: 300 },
@@ -107,18 +113,43 @@ function failedRun(): RunResult {
         harness: "ollama",
         model: "qwen2.5-coder:14b",
         attempts: 1,
+        outcome: "passed",
+        thrownAway: [],
         output: model,
         durationMs: 8_000,
         usage: null,
         checks: [],
       },
     ],
-    changedFiles: ["src/server.ts"],
+    changedFiles: ["test/acceptance/issue-22.test.ts"],
     eventsFile: ".factory/runs/issue-22/events.jsonl",
   };
 }
 
 describe("issue comment built from facts", () => {
+  it("shows the result and the path as separate lines, not as one sentence that reads as all failed", () => {
+    const comment = issueComment(failedRun());
+    expect(comment).toContain("**Result:** Checks failed at implement.");
+    expect(comment).toContain("**Path:** implement → handoff");
+    expect(comment).not.toContain("Checks failed: ");
+  });
+
+  it("lists the files a failed stage wrote and the factory threw away, apart from the kept files", () => {
+    const comment = issueComment(failedRun());
+    expect(comment).toContain(
+      "**Thrown away (implement checks failed):** src/server.ts, src/answer.ts",
+    );
+    expect(comment).toContain("**Changed files**");
+    const keptSection = comment.slice(comment.indexOf("**Changed files**"));
+    expect(keptSection.split("**Thrown away")[0]).not.toContain("src/server.ts");
+  });
+
+  it("says nothing about thrown-away files when every stage passed", () => {
+    const run = { ...failedRun(), status: "finished" as const };
+    for (const record of run.stages) record.thrownAway = [];
+    expect(issueComment(run)).not.toContain("Thrown away");
+  });
+
   it("for a failed run shows the stage table, the failed check with its last lines, and no pull request", () => {
     const comment = issueComment(failedRun());
     expect(comment).toContain("| implement | qwen2.5-coder:14b | 3 min 12 s | 5,000 | 300 |");
@@ -129,7 +160,7 @@ describe("issue comment built from facts", () => {
     expect(comment).toContain("error TS2304: Cannot find name 'health'.");
     // Only the last lines of the error are shown.
     expect(comment.match(/noise line/g)?.length).toBeLessThanOrEqual(15);
-    expect(comment).toContain("- src/server.ts");
+    expect(comment).toContain("- test/acceptance/issue-22.test.ts");
     expect(comment).toContain("No pull request was opened.");
   });
 

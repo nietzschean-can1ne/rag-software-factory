@@ -162,7 +162,7 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     );
     expect(writeTests).toContain('<ticket number="11">');
     expect(writeTests).toContain("### triage (foreman)");
-    expect(calls[0]?.prompt).toContain("NEXT: <stage>");
+    expect(calls[0]?.prompt).not.toContain("NEXT:");
 
     // The ollama harness needs no key, so no secret at all reaches the agent.
     for (const call of calls) {
@@ -200,12 +200,15 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
 
   it("stops as not-built when triage says the ticket is not ready", async () => {
     const { deps, calls } = setup(12, (stage) =>
-      stage === "triage" ? "Missing: what the page should show.\nNEXT: handoff" : "Please add it.",
+      stage === "triage" ? "Missing: what the page should show." : "Please add it.",
     );
     const result = await runBlueprint(12, deps);
     expect(result.status, result.message).toBe("not-built");
-    expect(result.stages.map((s) => s.stage)).toEqual(["triage", "handoff"]);
-    expect(calls).toHaveLength(2);
+    expect(result.message).toContain("what the page should show");
+    // No other route: triage is the only stage that ran, and nothing was committed.
+    expect(result.stages.map((s) => s.stage)).toEqual(["triage"]);
+    expect(calls).toHaveLength(1);
+    expect(git(result.worktree as string, "log", "--format=%s", "main..HEAD").trim()).toBe("");
   });
 
   it("refuses to finish when a stage without checks changed a protected file", async () => {
@@ -223,12 +226,20 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(result.message).toContain(".github/workflows/ci.yml");
   });
 
-  it("rejects a test that already passes, retries once with feedback, then hands off", async () => {
+  it("rejects a test that already passes, retries once with feedback, then stops without a handoff", async () => {
     const { deps, calls } = setup(13, goodAgent, { testAlwaysPasses: true });
     const result = await runBlueprint(13, deps);
     expect(result.status, result.message).toBe("checks-failed");
-    expect(result.stages.map((s) => s.stage)).toEqual(["triage", "write-tests", "handoff"]);
+    expect(result.stages.map((s) => s.stage)).toEqual(["triage", "write-tests"]);
+    expect(result.message).toBe("Checks failed at write-tests.");
+    expect(result.stages[1]?.outcome).toBe("checks-failed");
     expect(result.stages[1]?.attempts).toBe(2);
+    // The test file the stage wrote was thrown away, and the record names it.
+    expect(result.stages[1]?.thrownAway).toEqual(["test/acceptance/issue-13.test.ts"]);
+    expect(existsSync(join(result.worktree as string, "test/acceptance/issue-13.test.ts"))).toBe(
+      false,
+    );
+    expect(result.stages[0]?.thrownAway).toEqual([]);
     expect(result.stages[1]?.checks.at(-1)?.name).toBe("acceptance-test-fails");
     expect(calls[2]?.prompt).toContain("already passes, before the feature exists");
   });
@@ -280,25 +291,6 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     const result = await runBlueprint(16, deps);
     expect(result.status).toBe("stage-failed");
     expect(result.message).toContain("made a git commit");
-  });
-
-  it("fails a stage that does not choose its next stage", async () => {
-    const { deps } = setup(17, () => "ready");
-    const result = await runBlueprint(17, deps);
-    expect(result.status).toBe("stage-failed");
-    expect(result.message).toContain("NEXT: <stage>");
-  });
-
-  it("shows what the model said when it still names no next stage", async () => {
-    const { deps, calls } = setup(19, () => "Looks fine to me, go ahead");
-    const result = await runBlueprint(19, deps);
-    expect(result.status).toBe("stage-failed");
-    expect(result.message).toContain("Looks fine to me, go ahead");
-    // The harness is asked to repair a missing choice, listing the allowed stages.
-    const repair = calls[0]?.repair;
-    expect(repair?.ask).toContain("NEXT: <one of the allowed stages: write-tests, handoff>");
-    expect(repair?.accepts("x\nNEXT: handoff")).toBe(true);
-    expect(repair?.accepts("ready")).toBe(false);
   });
 
   it("points the agent's run_tests at the acceptance test while writing tests", async () => {
@@ -419,34 +411,18 @@ describe("harnesses", () => {
     expect(resolveHarness(copy, "implementer").type).toBe("claude-code");
   });
 
-  it("reads NEXT only from the allowed stages", () => {
+  it("routes a stage with one next stage straight there, and triage by its answer", () => {
     const edges = [
-      { stage: "a", when: "x" },
-      { stage: "b", when: "y" },
+      { stage: "write-tests", when: "ready" },
+      { stage: "end", when: "not ready" },
     ];
     expect(nextStage("only", "anything")).toBe("only");
-    expect(nextStage(edges, "thinking\nNEXT: b")).toBe("b");
-    expect(nextStage(edges, "NEXT: a\nNEXT: b")).toBe("b");
-    expect(nextStage(edges, "NEXT: c")).toBeNull();
-  });
-
-  it("accepts small variations of the NEXT line", () => {
-    const edges = [
-      { stage: "write-tests", when: "x" },
-      { stage: "handoff", when: "y" },
-    ];
-    for (const line of [
-      "next: write-tests",
-      "  NEXT:   write-tests  ",
-      "**NEXT: write-tests**",
-      "NEXT: `write-tests`",
-      "Next stage: Write-Tests",
-      "ready\r\nNEXT: write-tests\r\n",
-    ]) {
-      expect(nextStage(edges, line), line).toBe("write-tests");
-    }
-    expect(nextStage(edges, "ready")).toBeNull();
-    expect(nextStage(edges, "I will go to NEXT: write-tests now")).toBeNull();
+    expect(nextStage(edges, "ready")).toBe("write-tests");
+    expect(nextStage(edges, "Ready.\nIt describes the page.")).toBe("write-tests");
+    expect(nextStage(edges, "**ready**")).toBe("write-tests");
+    expect(nextStage(edges, "- What should the page show?")).toBe("end");
+    expect(nextStage(edges, "Not ready: no detail.")).toBe("end");
+    expect(nextStage(edges, "")).toBe("end");
   });
 });
 

@@ -47,7 +47,6 @@ const REFUSED_FOLDERS: Record<string, string> = {
 /** The `x-` fields a stage may carry; each one is described next to its code in `extensions/`. */
 const STAGE_EXTENSIONS = [
   "x-checks",
-  "x-on-check-failure",
   "x-max-turns",
   "x-token-budget",
   "x-timeout-minutes",
@@ -88,7 +87,7 @@ function checkHarness(where: string, harness: unknown, out: string[]) {
   checkModelName(`${where} harness`, harness.model, out);
 }
 
-function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
+function checkStages(stages: Mapping, out: string[]) {
   for (const [name, stage] of Object.entries(stages)) {
     if (!isMapping(stage)) continue;
     const where = `factory.yaml: blueprint stage "${name}"`;
@@ -125,13 +124,6 @@ function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
     ) {
       out.push(`${where}: "x-token-budget" needs "token-budget" in "x-checks"`);
     }
-    const onFailure = stage["x-on-check-failure"];
-    if (onFailure !== undefined) {
-      if (checks === undefined) out.push(`${where}: "x-on-check-failure" needs "x-checks"`);
-      if (typeof onFailure !== "string" || (onFailure !== "end" && !siblings.has(onFailure))) {
-        out.push(`${where}: "x-on-check-failure" must name a stage or "end"`);
-      }
-    }
   }
 }
 
@@ -152,7 +144,7 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
   if (blueprint === undefined) {
     out.push("factory.yaml: this runtime needs a blueprint (runs without one are not supported)");
   } else if (isMapping(blueprint) && isMapping(blueprint.stages)) {
-    checkStages(blueprint.stages, new Set(Object.keys(blueprint.stages)), out);
+    checkStages(blueprint.stages, out);
   }
 
   for (const [name, worker] of tree.workers) {
