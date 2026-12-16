@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setContent, withSpan } from "../src/telemetry.ts";
+import { AgentError } from "./agent.ts";
 import {
   COMMENT_TAIL_LINES,
   LOG_TAIL_LINES,
@@ -153,11 +154,21 @@ export async function runStage(
   const tokenBudget = numberOf(stage["x-token-budget"]);
   let usage: TokenUsage | null | undefined;
   let feedback: string | undefined;
+  let before = "";
+  const checkContext = () => ({
+    cwd: worktree,
+    issueNumber,
+    lockCommit: run.lockCommit,
+    runCommand: run.runCommand,
+    stage: name,
+    tokenUsage: usage,
+    tokenBudget,
+  });
 
   try {
     for (let attempt = 1; attempt <= (checks.length > 0 ? MAX_ATTEMPTS : 1); attempt++) {
       record.attempts = attempt;
-      const before = await inGit(worktree, ["rev-parse", "HEAD"]);
+      before = await inGit(worktree, ["rev-parse", "HEAD"]);
       const prompt = buildPrompt({
         workerInstructions: run.tree.workers.get(worker)?.body ?? "",
         stageName: name,
@@ -221,19 +232,7 @@ export async function runStage(
         await throwAwayEdits(worktree, before);
         throw new Error(`The ${worker} worker made a git commit, which is not allowed.`);
       }
-      record.checks = await runChecks(
-        checks,
-        {
-          cwd: worktree,
-          issueNumber,
-          lockCommit: run.lockCommit,
-          runCommand: run.runCommand,
-          stage: name,
-          tokenUsage: usage,
-          tokenBudget,
-        },
-        log,
-      );
+      record.checks = await runChecks(checks, checkContext(), log);
       const failed = record.checks.find((check) => !check.ok);
       if (!failed) {
         record.outcome = "passed";
@@ -251,6 +250,28 @@ export async function runStage(
   } catch (error) {
     record.outcome = "error";
     record.error = redactKeys(error instanceof Error ? error.message : String(error));
+    if (error instanceof AgentError) {
+      // The tokens used before the failure still count, and the check the agent gave up on is listed.
+      usage = addUsage(usage, error.usage);
+      record.usage = usage ?? null;
+      record.checks = [];
+      if (error.problems !== undefined) {
+        record.checks.push({
+          name: "compile",
+          ok: false,
+          durationMs: 0,
+          output: error.problems,
+        });
+      }
+      if (checks.includes("token-budget")) {
+        record.checks.push(...(await runChecks(["token-budget"], checkContext(), log)));
+      }
+    }
+    // The failed stage's edits are discarded like those of a stage whose checks failed.
+    if (before) {
+      record.thrownAway = await uncommittedFiles(worktree);
+      await throwAwayEdits(worktree, before);
+    }
     // What the agent program printed (already redacted when saved): its end goes to the Actions
     // log and the issue comment.
     const output = readAgentLog(logFile);

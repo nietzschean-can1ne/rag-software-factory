@@ -311,15 +311,38 @@ interface ChatReply {
   eval_count?: number;
 }
 
+/**
+ * What `runAgent` throws when the loop fails: the same message, plus the tokens used before the
+ * failure (so the report can still show them) and, when the final check gave up, its problems.
+ */
+export class AgentError extends Error {
+  usage: TokenUsage = { input: 0, output: 0 };
+  /** The final check's problems, when the agent gave up after its repairs. */
+  problems?: string;
+}
+
 /** Runs the loop and returns the model's final message with the tokens all turns used. */
 export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
+  const usage: TokenUsage = { input: 0, output: 0 };
+  try {
+    return await agentLoop(options, usage);
+  } catch (error) {
+    const failure =
+      error instanceof AgentError
+        ? error
+        : new AgentError(error instanceof Error ? error.message : String(error), { cause: error });
+    failure.usage = usage;
+    throw failure;
+  }
+}
+
+async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<HarnessResult> {
   const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
   const deadline = Date.now() + options.timeoutMs;
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: options.prompt },
   ];
-  const usage: TokenUsage = { input: 0, output: 0 };
   let repaired = false;
   let repairs = 0;
   let savedAFile = false;
@@ -342,6 +365,8 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
           messages,
           tools: ollamaTools(options.readOnly),
           stream: false,
+          // Temperature 0: the model always picks its most likely word, so the same issue gives
+          // the same result on every run.
           options: { num_ctx: NUM_CTX, temperature: 0 },
         }),
         signal: AbortSignal.timeout(left),
@@ -392,14 +417,20 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
       }
       const problems = await options.finalCheck?.();
       if (problems) {
-        options.log(
-          `  final check found problems (repair ${repairs + 1} of ${MAX_REPAIRS}): ${shorten(problems.replace(/\s+/g, " "), 300)}`,
-        );
+        const summary = shorten(problems.replace(/\s+/g, " "), 300);
         if (repairs >= MAX_REPAIRS) {
-          throw new Error(
+          options.log(
+            `  final check still found problems after ${MAX_REPAIRS} repairs; giving up: ${summary}`,
+          );
+          const failure = new AgentError(
             `The result still has problems after ${MAX_REPAIRS} repairs:\n${problems}`,
           );
+          failure.problems = problems;
+          throw failure;
         }
+        options.log(
+          `  final check found problems (repair ${repairs + 1} of ${MAX_REPAIRS}): ${summary}`,
+        );
         repairs++;
         messages.push(
           { role: "assistant", content },
