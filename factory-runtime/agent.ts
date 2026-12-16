@@ -18,9 +18,9 @@ export const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
 
 /**
  * Context window in tokens, sent as `options.num_ctx`. Ollama's own default is only 2048 to 4096
- * and silently cuts the start of the conversation, which here is the instructions. qwen2.5-coder:7b
+ * and silently cuts the start of the conversation, which here is the instructions. qwen2.5-coder:14b
  * supports 32768. 16384 holds the prompt plus a few files and uses about 1 GB of extra memory for
- * the key/value cache on top of the model's ~5 GB; 32768 would double that cache for a stage that
+ * the key/value cache on top of the model's ~9 GB; 32768 would double that cache for a stage that
  * reads only a few small files.
  */
 export const NUM_CTX = 16384;
@@ -40,7 +40,7 @@ const SYSTEM_PROMPT =
   "To change a file, read it once, then call write_file with the whole new content. " +
   "When the work is done, answer with a short summary and no tool call.";
 
-/** Short descriptions on purpose: a 7B model follows short prompts best. */
+/** Short descriptions on purpose: a small model follows short prompts best. */
 const TOOLS = [
   {
     name: "list_files",
@@ -73,14 +73,20 @@ const TOOLS = [
 
 const TOOL_NAMES: string[] = TOOLS.map((tool) => tool.name);
 
-const OLLAMA_TOOLS = TOOLS.map((tool) => ({
-  type: "function",
-  function: {
-    name: tool.name,
-    description: tool.description,
-    parameters: { type: "object", properties: tool.properties, required: tool.required },
-  },
-}));
+/** The tools that only look. A stage that must not change anything (triage, handoff) gets only these. */
+const READ_ONLY_TOOLS = ["list_files", "read_file"];
+
+/** The tools offered to the model, in Ollama's format. */
+function ollamaTools(readOnly: boolean | undefined) {
+  return TOOLS.filter((tool) => !readOnly || READ_ONLY_TOOLS.includes(tool.name)).map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: { type: "object", properties: tool.properties, required: tool.required },
+    },
+  }));
+}
 
 export interface ToolCall {
   name: string;
@@ -228,9 +234,16 @@ export interface AgentOptions {
   repair?: { accepts: (answer: string) => boolean; ask: string };
   /** The command `run_tests` runs. */
   testCommand?: string;
+  /** Only list_files and read_file work: the stage may not write files or run the tests. */
+  readOnly?: boolean;
 }
 
 function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
+  if (options.readOnly && !READ_ONLY_TOOLS.includes(call.name)) {
+    throw new Error(
+      `Tool "${call.name}" is not available in this stage. Tools: ${READ_ONLY_TOOLS.join(", ")}.`,
+    );
+  }
   switch (call.name) {
     case "list_files": {
       const dir = insideRoot(options.cwd, typeof call.args.dir === "string" ? call.args.dir : ".");
@@ -307,7 +320,7 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
         body: JSON.stringify({
           model: options.model,
           messages,
-          tools: OLLAMA_TOOLS,
+          tools: ollamaTools(options.readOnly),
           stream: false,
           options: { num_ctx: NUM_CTX, temperature: 0 },
         }),

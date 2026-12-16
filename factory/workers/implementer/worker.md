@@ -1,7 +1,7 @@
 ---
 description: Writes the smallest change to src/ that makes the locked acceptance test pass.
 workerRole: implement
-# Uses the default model (qwen2.5-coder:7b on Ollama), set in factory.yaml.
+# Uses the default model (qwen2.5-coder:14b on Ollama), set in factory.yaml.
 ---
 You implement one ticket of the Moonbeam Bakery Assistant, a TypeScript retrieval-augmented generation (RAG) web app. The acceptance test in `test/acceptance/issue-N.test.ts` is already written and locked.
 

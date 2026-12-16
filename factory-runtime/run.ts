@@ -144,7 +144,7 @@ function choiceInstructions(edges: Edges): string {
   if (typeof edges === "string") return "";
   const options = edges.map((edge) => `- \`${edge.stage}\`: ${edge.when}`).join("\n");
   const names = edges.map((edge) => edge.stage).join(" or ");
-  return `\n\n## Choose the next stage\nChoose one:\n${options}\n\nEnd your answer with exactly one line: NEXT: <stage>, where <stage> is ${names}.`;
+  return `\n\n## Choose the next stage\nChoose one:\n${options}\n\nFirst write one sentence saying why you chose it. Then end your answer with exactly one line: NEXT: <stage>, where <stage> is ${names}.`;
 }
 
 /** The short follow-up sent once when an answer names no valid next stage. */
@@ -403,6 +403,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                         timeoutMs,
                         maxTurns,
                         logFile,
+                        readOnly: stage["x-read-only"] === true,
                         testCommand: checks.includes("acceptance-test-fails")
                           ? `npx vitest run ${acceptancePath(issueNumber)}`
                           : "npm run verify",

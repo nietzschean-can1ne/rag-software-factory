@@ -140,7 +140,7 @@ jobs:
       # (the program that runs the model) is not ready. Needs only curl, which Windows, macOS and Linux have.
       - name: Check that Ollama is running and the model is pulled
         env:
-          OLLAMA_MODEL: qwen2.5-coder:7b
+          OLLAMA_MODEL: qwen2.5-coder:14b
         run: |
           if ! tags="$(curl --silent --show-error --fail --max-time 10 http://localhost:11434/api/tags)"; then
             echo "::error title=Ollama is not reachable::Nothing answered at http://localhost:11434. Install Ollama (https://ollama.com), start it, then run this workflow again."

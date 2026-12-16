@@ -20,14 +20,14 @@ networkPolicy:
     - api.github.com
     - registry.npmjs.org
 workerDefaults:
-  # Every model call is Ollama's qwen2.5-coder:7b: free, runs offline, and fits in about 6 GB of memory.
+  # Every model call is Ollama's qwen2.5-coder:14b: free, runs offline, and needs about 12 GB of memory.
   # The factory's own small agent loop (factory-runtime/agent.ts) talks to it; no agent program is
   # started. Before the first stage the runtime checks Ollama is running and the model is pulled:
-  #   ollama pull qwen2.5-coder:7b
+  #   ollama pull qwen2.5-coder:14b
   # OLLAMA_HOST (default http://localhost:11434) says where Ollama runs.
   harness:
     type: ollama
-    model: qwen2.5-coder:7b
+    model: qwen2.5-coder:14b
   # To switch back to free Gemini, replace the harness above with this (and put the key in .env, or in
   # the GitHub secret FACTORY_GEMINI_API_KEY / GEMINI_API_KEY):
   #   harness:
@@ -43,9 +43,12 @@ workerDefaults:
 #                      Ollama reports it as prompt_eval_count. Local tokens cost nothing, so this is only a guard
 #                      against a model that loops: the context window is 16384 tokens (NUM_CTX in agent.ts)
 #                      and a turn usually sends 3,000 to 10,000, so budget is about max turns x 8,000.
-#   x-timeout-minutes  wall-clock time before the agent is stopped. A 7B model on a laptop without a graphics
+#   x-timeout-minutes  wall-clock time before the agent is stopped. A 14B model on a laptop without a graphics
 #                      card writes roughly 5 to 15 tokens per second, so a long file takes minutes; the limits
-#                      below are several times what a graphics card needs. 15 when not set.
+#                      below are several times what a graphics card needs (the 14B model is about twice as slow as the
+#                      7B one was, so implement gets 60 minutes). 15 when not set.
+#   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
+#                      run_tests, so triage and handoff cannot change files. Off when not set.
 #   x-fallback-model   backup model for when the stage's model is unavailable. Not used here: one model only.
 # Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
 # token-budget is listed first: a stage that is over budget stops there and is not retried.
@@ -60,6 +63,7 @@ blueprint:
       prompt: { file: stages/triage.md }
       outputs: "'ready', or a list of what the ticket is missing."
       x-max-turns: 8
+      x-read-only: true
       x-token-budget: 60000
       x-timeout-minutes: 10
       x-checks: [token-budget]
@@ -87,7 +91,7 @@ blueprint:
       outputs: The changed files and the check results.
       x-max-turns: 30
       x-token-budget: 240000
-      x-timeout-minutes: 45
+      x-timeout-minutes: 60
       x-checks: [token-budget, protected-paths, locked-test-unchanged, verify]
       x-on-check-failure: handoff
       to: handoff
@@ -96,5 +100,6 @@ blueprint:
       prompt: { file: stages/handoff.md }
       outputs: A short report for the issue.
       x-max-turns: 3
+      x-read-only: true
       x-timeout-minutes: 10
       to: end

@@ -558,12 +558,25 @@ The **runner** is a small program from GitHub. It keeps a connection open to Git
 Do this once (the longer version is in [`docs/factory-guide.md`](docs/factory-guide.md)):
 
 1. **Clone and push to your own repository.** Clone (download) this project, create a new empty repository on your own GitHub account (private is recommended), point the clone at it with `git remote set-url origin <your repo URL>`, and `git push -u origin main`.
-2. **Install Ollama** from [ollama.com](https://ollama.com), start it, and run `ollama pull qwen2.5-coder:7b` (a download of a few gigabytes). Ollama listens at `http://localhost:11434`.
+2. **Install Ollama** from [ollama.com](https://ollama.com), start it, and run `ollama pull qwen2.5-coder:14b` (a download of about 9 GB, so allow a few minutes and make sure you have the disk space). Ollama listens at `http://localhost:11434`.
 3. **Install Node.js 26, Git and `gh`** (the GitHub command line, [cli.github.com](https://cli.github.com)). On Windows, Git for Windows provides the `bash` the workflow uses.
 4. **Add a self-hosted runner** (a runner you host yourself). In your repository open *Settings → Actions → Runners → New self-hosted runner*, choose your operating system, and run the commands GitHub shows in a folder outside the project. Then start it with `run.cmd` (Windows) or `./run.sh` (macOS, Linux) and leave it open. Optionally install it as a service (a program your operating system keeps running) with `svc.cmd install` / `svc.cmd start` on Windows or `sudo ./svc.sh install` / `sudo ./svc.sh start` on macOS and Linux.
 5. In *Settings → Actions → General → Workflow permissions* choose **Read and write permissions** and tick **Allow GitHub Actions to create and approve pull requests**. Create the `factory` label once (*Issues → Labels → New label*, or `gh label create factory --color 5319e7`).
 
 **Security note.** A self-hosted runner runs workflow files on your computer, so only you should be able to make it run. Use a private repository, add no collaborators you do not trust, and keep your repository's Actions settings limited to you. The factory workflow starts only for the owner, members and collaborators; the automatic checks in `ci.yml` always run on GitHub's own computers, never on your runner.
+
+### Which model the factory uses, and why
+
+The factory uses one model: **`qwen2.5-coder:14b`**, a model built for writing code. The "14b" means about 14 billion parameters (the numbers a model learns; more of them usually means a more capable model). It replaces the smaller `qwen2.5-coder:7b` (7 billion parameters) because, in our trial runs, the smaller model wrote tests with broken imports: a file path that does not exist, or a TypeScript type used as if it were a value. A test like that cannot compile (be turned into runnable code), so the next stage has nothing to fix against. The larger model makes far fewer of those mistakes.
+
+| | `qwen2.5-coder:7b` (before) | `qwen2.5-coder:14b` (now) |
+| --- | --- | --- |
+| Download | about 4.7 GB | about 9 GB |
+| Memory (RAM, the computer's working space) while running | about 6 GB | about 12 GB, so 16 GB of RAM is a comfortable minimum |
+| Speed | faster | roughly half as fast, so a stage takes about twice as long |
+| Import mistakes in tests | frequent | much rarer |
+
+If your computer has less than 16 GB of RAM, the factory may be very slow or may stop with an out-of-memory error. To choose another model, change the `model:` line under `workerDefaults` in `factory/factory.yaml`, run `ollama pull` for that model, and change the model name in the first step of `.github/workflows/factory.yml` too (that step checks the model is downloaded). The `OLLAMA_HOST` setting says where Ollama runs.
 
 ### Quick start: open an issue
 
@@ -770,6 +783,7 @@ Each of these will be a written ticket for the factory (customer or owner reques
 | **npm** (Node Package Manager) | The tool that installs libraries and runs our `npm run ...` commands |
 | **Gemini** | Google's AI models, the default provider, reached with a free API key |
 | **Ollama** | The program that runs models on your own computer (optional provider) |
+| **Parameters** (the "7b" and "14b" in model names) | The numbers a model learns during training, counted in billions (b). More parameters usually means a more capable but slower model that needs more memory |
 | **OTel / OpenTelemetry** | The standard for traces |
 | **Prompt** | The full text sent to the model |
 | **RAG** (retrieval-augmented generation) | Look up relevant text first, then generate an answer from it |

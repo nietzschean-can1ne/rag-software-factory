@@ -59,8 +59,22 @@ describe("GitHub workflows and the self-hosted runner", () => {
   it("checks Ollama and the model first", () => {
     const factory = workflow("factory.yml");
     expect(factory).toContain("http://localhost:11434/api/tags");
-    expect(factory).toContain("qwen2.5-coder:7b");
+    expect(factory).toContain("qwen2.5-coder:14b");
     const build = factory.slice(factory.indexOf("  build:"));
     expect(build.indexOf("Check that Ollama")).toBeLessThan(build.indexOf("actions/checkout"));
+  });
+});
+
+describe("the handoff prompt", () => {
+  const handoff = readFileSync(new URL("../factory/stages/handoff.md", import.meta.url), "utf8");
+
+  it("asks for more detail only when triage listed what is missing, and repeats its reasons", () => {
+    expect(handoff).toMatch(/only if triage's answer actually lists what is missing/);
+    expect(handoff).toMatch(/repeat triage's reasons/);
+  });
+
+  it("never tells a person to write the acceptance test, which is the factory's own job", () => {
+    expect(handoff).toMatch(/never tell anyone to create `test\/acceptance\/issue-N\.test\.ts`/i);
+    expect(handoff).toMatch(/test writer creates that file/);
   });
 });
