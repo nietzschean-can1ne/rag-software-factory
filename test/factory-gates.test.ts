@@ -136,6 +136,27 @@ describe("installedPackagesLine", () => {
   });
 });
 
+describe("verifyGate", () => {
+  it("formats, runs verify, and hands back verify's output only when it fails", async () => {
+    const { verifyGate } = await import("../factory-runtime/extensions/verify-gate.ts");
+    const commands: string[] = [];
+    let verifyOk = false;
+    const runCommand = async (command: string) => {
+      commands.push(command);
+      const ok = command !== "npm run verify" || verifyOk;
+      return {
+        ok,
+        exitCode: ok ? 0 : 1,
+        output: ok ? "" : "error TS2304: Cannot find name 'x'.\n",
+      };
+    };
+    expect(await verifyGate(runCommand)()).toBe("error TS2304: Cannot find name 'x'.");
+    expect(commands).toEqual(["npm run format", "npm run verify"]);
+    verifyOk = true;
+    expect(await verifyGate(runCommand)()).toBeNull();
+  });
+});
+
 describe("compileRepairMessage", () => {
   it("adds the check-first hint only for possibly-undefined errors", async () => {
     const { compileRepairMessage } = await import("../factory-runtime/extensions/compile-gate.ts");

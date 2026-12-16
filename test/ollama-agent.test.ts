@@ -600,6 +600,26 @@ describe("loop guards", () => {
     expect(lines.join("\n")).toContain("You already did this exact call");
   });
 
+  it("runs failing tests again instead of telling the model to finish", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("run_tests", {})] },
+        { tool_calls: [call("read_file", { path: "a.txt" })] },
+        { tool_calls: [call("run_tests", {})] },
+        { content: "Done." },
+      ],
+    );
+    const { options: opts } = options(host, {
+      testCommand: "node -e \"console.log('error TS2304: x');process.exit(1)\"",
+    });
+    await runAgent(opts);
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[2]).toContain("error TS2304");
+    expect(tools?.[2]).not.toContain("Finish now");
+    expect(tools?.[2]).toContain("Fix the errors above with edit_file first");
+  });
+
   it("runs a call again when the earlier identical call failed", async () => {
     const bad = { path: "f.ts", old_text: "  x", new_text: "y" };
     const { host, chats } = await fakeOllama(

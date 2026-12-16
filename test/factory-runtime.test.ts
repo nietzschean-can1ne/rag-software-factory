@@ -252,6 +252,27 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     expect(calls[2]?.prompt).toContain("already passes, before the feature exists");
   });
 
+  it("names verify as the check an implementer gave up on", async () => {
+    const { deps, calls } = setup(18, (stage, call, attempt) => {
+      if (stage !== "implement") return goodAgent(stage, call, attempt);
+      const failure = new AgentError(
+        "The result still has problems after 2 repairs:\nerror TS2304",
+      );
+      failure.problems = "src/server.ts(1,1): error TS2304: Cannot find name 'getChunk'.";
+      throw failure;
+    });
+    const result = await runBlueprint(18, deps);
+    expect(result.status).toBe("stage-failed");
+    const record = result.stages.find((s) => s.stage === "implement");
+    expect(record?.checks.map((c) => [c.name, c.ok])).toEqual([
+      ["verify", false],
+      ["token-budget", true],
+    ]);
+    // The implementer's loop got a final check; the test writer's is the compile gate.
+    const implement = calls.find((c) => c.prompt.includes("# Stage: implement"));
+    expect(implement?.finalCheck).toBeTypeOf("function");
+  });
+
   it("reports a stage that gave up after its repairs: tokens, checks and thrown-away files", async () => {
     const { deps } = setup(17, (stage, call) => {
       if (stage === "triage") return "ready\nNEXT: write-tests";

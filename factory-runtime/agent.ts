@@ -13,7 +13,12 @@ import { formatWorktree } from "./extensions/auto-format.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
-import { FAILED_AGAIN, REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
+import {
+  failedAgain,
+  REPEAT_NUDGE,
+  repeatedCallGuard,
+  reportsFailure,
+} from "./extensions/repeated-call-nudge.ts";
 import {
   restatedBlockEnds,
   restatedMessage,
@@ -690,8 +695,8 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
           failed = true;
         }
-        if (!failed) repeats.record(call);
-        else if (repeats.failed(call)) result += FAILED_AGAIN;
+        if (!failed && !reportsFailure(call.name, result)) repeats.record(call);
+        else if (repeats.failed(call)) result += failedAgain(call.name);
       }
       options.log(
         `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,
