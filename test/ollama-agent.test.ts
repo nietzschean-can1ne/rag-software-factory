@@ -216,7 +216,7 @@ describe("edit_file", () => {
       new_text: "c",
     });
     expect(result).toContain("This line is not in the file: \"app.post('/x');\"");
-    expect(result).toContain("The closest line in the file is:");
+    expect(result).toContain("The closest place in the file is:\na\napp.get('/x');\nb");
     expect(result).toContain("Tip: use ONE line");
   });
 

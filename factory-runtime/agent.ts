@@ -404,8 +404,8 @@ function oneLineTip(oldText: string): string {
 
 /**
  * Helps a model that made up a line: names the first line of old_text that is nowhere in the file and
- * the file line that looks most like it (shares the most pairs of neighbouring characters), so the
- * model can copy real text. Says nothing when every line of old_text exists.
+ * the file line that looks most like it (shares the most pairs of neighbouring characters) with the
+ * lines around it, so the model can copy real text. Says nothing when every line of old_text exists.
  */
 function missingLine(content: string, oldText: string): string {
   const fileLines = content.split("\n").map((line) => line.trim());
@@ -417,17 +417,21 @@ function missingLine(content: string, oldText: string): string {
   if (line === undefined) return "";
   const pairs = (text: string) => new Set([...text].slice(1).map((c, i) => text[i] + c));
   const wanted = pairs(line);
-  let closest = "";
+  let closest = -1;
   let best = 0;
-  for (const candidate of fileLines) {
+  fileLines.forEach((candidate, i) => {
     const shared = [...pairs(candidate)].filter((p) => wanted.has(p)).length;
-    if (shared > best) [best, closest] = [shared, candidate];
-  }
-  const near =
-    closest === ""
-      ? ""
-      : ` The closest line in the file is: ${JSON.stringify(shorten(closest, 100))}.`;
-  return ` This line is not in the file: ${JSON.stringify(shorten(line, 100))}.${near}`;
+    if (shared > best) [best, closest] = [shared, i];
+  });
+  const missing = ` This line is not in the file: ${JSON.stringify(shorten(line, 100))}.`;
+  if (closest < 0) return missing;
+  // Show the real lines around the closest one, so the model can copy them exactly.
+  const around = content
+    .split("\n")
+    .slice(Math.max(0, closest - 2), closest + 4)
+    .map((text) => shorten(text, 120))
+    .join("\n");
+  return `${missing} The closest place in the file is:\n${around}\n`;
 }
 
 /** The whitespace-tolerant fallback of editFile; undefined unless exactly one place matches. */
