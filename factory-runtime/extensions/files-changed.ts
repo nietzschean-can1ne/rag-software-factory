@@ -19,7 +19,7 @@ export async function filesChanged(ctx: { cwd: string }): Promise<{ ok: boolean;
 }
 
 const SAVE_REPAIR_ASK =
-  "You did not save any file. Code written in your answer is lost. Save your changes now: make a tool call to write_file with the path and the whole new content of each file you changed. Send only the tool call, as valid JSON (escape every double quote and backslash inside the content), with no other text.";
+  "You did not save any file. Code written in your answer is lost. Save your changes now: make a tool call to edit_file (an existing file: path, old_text, new_text) or write_file (a new file: path, content) for each file you changed. Send only the tool call, as valid JSON (escape every double quote and backslash inside the content), with no other text.";
 
 /**
  * Called by the agent loop when the model gives its final answer.
