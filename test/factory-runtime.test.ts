@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync as writeFile } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync as writeFile } from "node:fs";
 import { dirname, join } from "node:path";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
@@ -353,6 +353,28 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
     const again = await runBlueprint(20, deps);
     expect(again.status).toBe("refused");
     expect(again.message).toContain("git worktree remove");
+  });
+
+  it("refuses a leftover branch on a personal computer, naming the command to remove it", async () => {
+    const { repoRoot, deps } = setup(21, goodAgent);
+    git(repoRoot, "branch", "factory/issue-21");
+    const result = await runBlueprint(21, deps);
+    expect(result.status).toBe("refused");
+    expect(result.message).toContain("git branch -D factory/issue-21");
+  });
+
+  it("recreates a leftover branch and prunes stale worktree records in GitHub Actions", async () => {
+    const { repoRoot, deps } = setup(22, goodAgent);
+    // An earlier run left the branch and a worktree record whose folder is gone.
+    const old = join(repoRoot, ".factory", "worktrees", "issue-22");
+    git(repoRoot, "worktree", "add", "-q", "-b", "factory/issue-22", old, "HEAD");
+    rmSync(old, { recursive: true, force: true });
+    const result = await runBlueprint(22, {
+      ...deps,
+      env: { ...deps.env, GITHUB_ACTIONS: "true" },
+    });
+    expect(result.status).toBe("finished");
+    expect(readFileSync(result.eventsFile, "utf8")).toContain("worktree.branch-reset");
   });
 });
 
