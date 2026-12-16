@@ -191,34 +191,31 @@ function stringArg(args: Record<string, unknown>, name: string): string {
 
 /**
  * Some models (qwen2.5-coder is one) write the tool call as JSON in the message text instead of
- * `tool_calls`, sometimes inside a code fence or <tool_call> tags. Returns the calls when the whole
- * text is (or starts with) a valid call to one of our tools, else an empty list (the text is then the final answer).
+ * `tool_calls`, sometimes inside a code fence or <tool_call> tags, sometimes after a sentence that
+ * says what they are about to do. Returns the first valid call to one of our tools, else an empty
+ * list (the text is then the final answer).
  */
 export function parseTextToolCalls(text: string): ToolCall[] {
-  const body = text
-    .replace(/<\/?tool_call>/gi, "")
-    .replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "")
-    .trim();
+  const plain = text.replace(/<\/?tool_call>/gi, "");
+  const calls = callsIn(plain.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "").trim());
+  if (calls.length > 0) return calls;
+  // Prose first ("First, let's fix the import. ```json {"name": ...} ```"): a call later in the text,
+  // fenced or not, counts too. Only a valid call to one of our tools is taken, so an answer that
+  // merely shows some JSON is still the final answer.
+  for (const match of plain.matchAll(/\{\s*"name"\s*:/g)) {
+    const later = callsIn(plain.slice(match.index));
+    if (later.length > 0) return later;
+  }
+  return [];
+}
+
+/** The calls in a text that starts with the JSON (an object or a list), or an empty list. */
+function callsIn(body: string): ToolCall[] {
   if (!body.startsWith("{") && !body.startsWith("[")) return [];
-  let json: unknown;
-  try {
-    json = JSON.parse(body);
-  } catch {
-    // A model that writes code into JSON may escape a character JSON does not know, such as \` in a
-    // template string. Keep that backslash as plain text and try once more.
-    try {
-      json = JSON.parse(body.replace(/\\["\\/bfnrtu]|\\/g, (m) => (m.length > 1 ? m : "\\\\")));
-    } catch {
-      json = undefined;
-    }
-  }
-  if (json === undefined) {
-    // The model often writes one call, then more calls or comments after it, as it plans several
-    // steps at once. Run only the first: its result may change what the model does next.
-    const first = leadingObject(body);
-    if (first === undefined) return [];
-    json = first;
-  }
+  // The model often writes one call, then more calls or comments after it, as it plans several
+  // steps at once. Run only the first: its result may change what the model does next.
+  const json = parseJson(body) ?? leadingObject(body);
+  if (json === undefined) return [];
   const calls: ToolCall[] = [];
   for (const item of Array.isArray(json) ? json : [json]) {
     const call = item as { name?: unknown; arguments?: unknown; parameters?: unknown };
@@ -241,15 +238,24 @@ function leadingObject(text: string): unknown {
       else if (char === '"') inString = false;
     } else if (char === '"') inString = true;
     else if (char === "{") depth++;
-    else if (char === "}" && --depth === 0) {
-      try {
-        return JSON.parse(text.slice(0, i + 1));
-      } catch {
-        return undefined;
-      }
-    }
+    else if (char === "}" && --depth === 0) return parseJson(text.slice(0, i + 1));
   }
   return undefined;
+}
+
+/** JSON.parse, or undefined when the text is not JSON. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // A model that writes code into JSON may escape a character JSON does not know, such as \` in a
+    // template string. Keep that backslash as plain text and try once more.
+    try {
+      return JSON.parse(text.replace(/\\["\\/bfnrtu]|\\/g, (m) => (m.length > 1 ? m : "\\\\")));
+    } catch {
+      return undefined;
+    }
+  }
 }
 
 /** Arguments arrive as an object, or as a JSON string from some models. */
