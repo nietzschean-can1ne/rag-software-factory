@@ -4,9 +4,14 @@
  *
  * The event text (issue and comment bodies) is only ever compared, never run: this file reads the
  * event file GitHub writes, so no issue or comment text goes through a shell command.
+ *
+ * The gate job runs this without `npm ci`, so this file may import only Node built-ins (and files
+ * that do the same). test/factory-trigger.test.ts fails if that stops being true.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { TRUSTED_AUTHORS } from "./ticket.ts";
+
+/** Tickets start work that runs code, so only trusted authors count (decision OF9). */
+export const TRUSTED_AUTHORS = ["OWNER", "MEMBER", "COLLABORATOR"];
 
 /** The parts of GitHub's event payload this file reads. */
 export interface EventPayload {
