@@ -4,7 +4,7 @@ Status: approved; stage 1 (terminal tracing) is built in version zero. Facts wer
 
 ## Facts behind the decisions
 
-- Langfuse Cloud Hobby: 50,000 units a month (a unit is a trace, an observation or a score), 30 days of data, 2 users, no card. About 6 units per app question and about 30 per three-attempt factory run. Regions: EU, **US**, Japan.
+- Langfuse Cloud Hobby: 50,000 units a month (a unit is a trace, an observation or a score), 30 days of data, 2 users, no card. About 6 units per app question and about 30 per factory run. Regions: EU, **US**, Japan.
 - Self-hosting Langfuse needs Docker and six services (about 15.5 GiB of RAM at minimum): too heavy for student laptops.
 - `@langfuse/otel` 6.2.0 (the current Langfuse TypeScript SDK package) needs OpenTelemetry 2.x (`@opentelemetry/core` for API below 1.10), which cannot be installed beside this app's OpenTelemetry 3.x and API 1.10 (`npm` stops with an `ERESOLVE` error), and it drops non-GenAI spans by default, so we do not use it. Langfuse accepts plain OTLP (OpenTelemetry Protocol) over HTTP at `<base>/api/public/otel/v1/traces`; we send the same `Authorization: Basic base64(public:secret)` and `x-langfuse-ingestion-version: 4` headers the SDK itself sends (read from its source), so no project id is needed. Verified against langfuse.com/integrations/native/opentelemetry, `/docs/observability/sdk/overview` and `/integrations/native/opentelemetry/migration-to-v4`.
 - OpenTelemetry JavaScript 3.x needs Node 22.15 or later. `@opentelemetry/sdk-trace` replaces `sdk-trace-base` and `sdk-trace-node`, and no longer reads `OTEL_*` variables, so our code reads them. We avoid `sdk-node` (about 25 packages) and auto-instrumentation.
@@ -64,4 +64,4 @@ An injected in-memory exporter checks: the span tree and a single trace id; retr
 
 ## Factory tracing
 
-The milestone 1 factory already records most of this (`factory/run.ts`, `factory/events.ts`); `factory.publish` is still planned (see `factory.md`; the rebuild in `open-factory.md` reuses the same tracing code). One trace per ticket run (`factory.run`, session id `issue-N`) with children `factory.ticket.parse`, `factory.attempt` (a `chat` span for Gemini plus `factory.edits.apply` with refused-edit events and one `factory.gate` per gate with exit code and first error), and `factory.publish`. `factory/events.ts` keeps `events.jsonl` and also adds span events. Gates run with a scrubbed environment; gitleaks gets custom rules for `sk-lf-` and `pk-lf-` keys; CI uses exporter `none`.
+The factory already records most of this (`factory-runtime/run.ts`, `factory-runtime/events.ts`). One trace per ticket run (`factory.run`, session id `issue-N`) with one span per stage and its checks, and an event for each tool call and check result. `factory-runtime/events.ts` keeps `events.jsonl` and also adds span events. Checks run with a scrubbed environment; gitleaks gets custom rules for `sk-lf-` and `pk-lf-` keys; CI uses exporter `none`.

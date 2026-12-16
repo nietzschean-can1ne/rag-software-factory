@@ -77,9 +77,13 @@ describe("GitHub workflows and the self-hosted runner", () => {
 describe("the handoff prompt", () => {
   const handoff = readFileSync(new URL("../factory/stages/handoff.md", import.meta.url), "utf8");
 
-  it("asks for more detail only when triage listed what is missing, and repeats its reasons", () => {
-    expect(handoff).toMatch(/only if triage's answer actually lists what is missing/);
-    expect(handoff).toMatch(/repeat triage's reasons/);
+  it("runs only after success, so it has no needs-more-detail or checks-failed wording", () => {
+    expect(handoff).toMatch(/runs only after every earlier stage and every check passed/);
+    expect(handoff).not.toMatch(/more detail|checks failed/i);
+  });
+
+  it("leaves the facts to the code and labels its own text as not checked", () => {
+    expect(handoff).toMatch(/Summary written by the model \(not checked\)/);
   });
 
   it("never tells a person to write the acceptance test, which is the factory's own job", () => {

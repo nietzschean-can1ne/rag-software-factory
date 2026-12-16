@@ -1,8 +1,8 @@
 # Design: the software factory
 
-> **Status of this file: partly superseded.** The factory is being rebuilt on the **Open Factory Spec** (a published file-based format for software factories); see [`open-factory.md`](open-factory.md), approved 2026-12-14. Its phases 1 and 2 are built: the definition files in `factory/` (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`) and a runtime core in `factory-runtime/` that runs them with `npm run open-factory -- <issue#> --unsandboxed` (for humans only; never run for real). **This file describes the milestone 1 factory** (`npm run factory`), which still works beside the new runtime until phase 4 removes it. Decisions below that the rebuild replaces carry a **Superseded** note; the original text is kept as history.
+> **Status of this file: history.** This file records the design of **milestone 1**, the one-shot factory (`npm run factory`, `factory/run.ts`, `agent.ts`, `llm.ts`, `context.ts`, `prompts/system.md`, SEARCH/REPLACE edits, a form-based ticket). **That factory is deleted.** The factory that exists now is described with the Open Factory Spec (a published file-based format for software factories): see [`open-factory.md`](open-factory.md) for the current design and the README, section 11, for how it works. In short: `factory/` holds only spec files (`factory.yaml`, `stages/`, `workers/`); all code is in `factory-runtime/`; **Ollama** (`qwen2.5-coder:14b`) is the only model provider; routing is triage (ready or needs info), then write-tests, implement, handoff; runs happen on the owner's computer through a self-hosted GitHub Actions runner. Decisions below that no longer hold carry a **Superseded** note; the original text is kept as history, so file names such as `factory/gates.ts` now live in `factory-runtime/` (for example `factory-runtime/gates.ts`).
 
-Status: approved. **Milestones 0 and 1 are built** (the app, and a one-shot local run of the factory). Everything marked **(planned)** is designed but not built yet. Decisions were made by the project owner on 2026-12-12. Model names and free-tier limits change over time; items marked **(verify)** must be checked again before you rely on them.
+Status: approved in 2026-12 and now historical (see above). Everything marked **(planned)** was designed for milestone 1 and may never be built. Decisions were made by the project owner on 2026-12-12. Model names and free-tier limits change over time; items marked **(verify)** must be checked again before you rely on them.
 
 This file is written for students. Every abbreviation is spelled out the first time it appears, and every decision has its own entry with **Decision**, **Why**, **What we gave up (tradeoff)** and **Alternatives considered**.
 
@@ -105,7 +105,7 @@ Everything in steps 2 to 10 is recorded in `.factory/runs/issue-12/events.jsonl`
 | `llm.ts` | The only code that talks to the model: the shared settings (`LLM_PROVIDER`, `LLM_MODEL`, the standard keys) and one call through the provider code in `src/providers/`, with that code's friendly errors. |
 | `agent.ts` | The built-in agent: building the request, parsing SEARCH/REPLACE blocks, applying them all-or-nothing. |
 | `guard.ts` | The path allowlist (`refusePath`) and the final-diff check (`checkDiff`, `guardWorktree`). |
-| `gates.ts` | The gate runner, the scrubbed environment, and the repository's own gates. `npm run verify` runs this file. |
+| `gates.ts` (now `factory-runtime/gates.ts`) | The gate runner, the scrubbed environment, and the repository's own gates. `npm run verify` runs this file. |
 | `events.ts` | Writes `events.jsonl` and adds the same events to the active tracing span. |
 | `prompts/system.md` | The instructions given to the model. Plain text so students can read and change it. |
 
@@ -115,7 +115,7 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 
 ### D1. The factory runs on each student's own computer
 
-> **Superseded in part** by `open-factory.md` (OF3 and OF4): the rebuilt factory is meant to run in GitHub Actions sandboxes (planned, phase 3), because model-written code should not run on a student's computer. Until then `npm run open-factory` also runs locally and needs `--unsandboxed`.
+> **Superseded** by `open-factory.md` (OF3 and OF4): a run still happens on the owner's own computer, but is started by a self-hosted GitHub Actions runner (`.github/workflows/factory.yml`) in its own git worktree. `npm run factory` no longer exists.
 
 - **Decision:** `npm run factory` runs locally. GitHub still hosts the repository, issues, pull requests and CI.
 - **Why:** every student owns their own factory, with their own key and their own GitHub login; nothing needs to be set up in the cloud; it behaves the same on Windows, macOS and Linux.
@@ -139,6 +139,8 @@ The factory reuses `src/telemetry.ts` for tracing, and tests live in `test/facto
 - **Alternatives considered:** Claude Code (paid, a black box for teaching), opencode (extra tool to install), Aider (needs Python), OpenHands (needs Docker), the GitHub Copilot coding agent (paid).
 
 ### D4. Gemini powers the factory; the app also uses Gemini by default
+
+> **Superseded** by `open-factory.md` (OF5): the factory now uses only local Ollama (`qwen2.5-coder:14b`) and needs no key. The app still uses Gemini by default.
 
 > **Note:** the heading used to read "Ollama powers the app". That became false on 2026-12-14, when Gemini became the app's default provider (Ollama is optional). The decision text below is current; the "Why two models" and "Alternatives" lines are the original rationale and are kept as history. `open-factory.md` (OF5) sets `gemini-3.5-flash-lite` as the factory's model too, kept equal to `GEMINI_CHAT_MODEL` in `src/providers/gemini.ts`.
 

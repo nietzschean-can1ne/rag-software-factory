@@ -2,28 +2,28 @@
 
 This is the entry point to `docs/design/`. It is written for students. Every abbreviation is spelled out the first time it appears, and a glossary is at the end. The facts here come from the code and documents on this branch; if the code and this file ever disagree, the code is right and this file has a bug.
 
-> **Which factory is current.** The software factory is being rebuilt on the **Open Factory Spec** (a published, file-based format for software factories; design in [`open-factory.md`](open-factory.md)). Phases 1 and 2 are built: the definition files in `factory/` and a runtime core in `factory-runtime/` that runs them (`npm run open-factory -- <issue#> --unsandboxed`, for humans only; it has never been run for real). The milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) still works beside it. Where this overview says "milestone 1", it describes that older factory.
+> **Which factory is current.** The software factory is described with the **Open Factory Spec** (a published, file-based format for software factories; design in [`open-factory.md`](open-factory.md)). The spec files are in `factory/`, the TypeScript that runs them is in `factory-runtime/`, and `.github/workflows/factory.yml` starts a run on the owner's own computer. The old milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) is deleted; `factory.md` is kept as history.
 
 ## 1. What we are building
 
 **The Moonbeam Bakery Assistant** is a small web app. A customer types a question about a fictional bakery ("How much is a Comet Croissant?"). The app finds the three most relevant passages in the bakery's own documents and asks a language model to answer from those passages only. By default the model is Gemini (Google's hosted model, reached with a free key); Ollama (a program that runs models on your own computer) is the optional offline choice. It shows the answer and the sources it used. This pattern is called **RAG** (retrieval-augmented generation: first retrieve relevant text, then generate an answer from it). Details: [`rag-app.md`](rag-app.md).
 
-**The software factory** is a program that turns a written request into a tested code change. A student or the owner writes a **ticket** (a GitHub issue filled in with a fixed form). In milestone 1 the form includes a ready-made acceptance test; in the Open Factory design tickets are plain language and the factory writes the test. The factory reads the ticket, asks a strong cloud model (Gemini) for edits, applies them under strict rules, and runs the same automatic checks a human's change would face. Milestone 1 runs on each student's own computer; the Open Factory design moves runs into GitHub Actions sandboxes (planned, phase 3). Details: [`factory.md`](factory.md) (milestone 1) and [`open-factory.md`](open-factory.md) (the rebuild).
+**The software factory** is a program that turns a written request into a tested code change. A student or the owner writes a **ticket**: an ordinary GitHub issue in plain words, with no code. The factory triages it (is it ready?), writes an acceptance test that fails today, writes the change until that test passes, runs the same automatic checks a human's change would face, and opens a draft pull request. All model work is done by a local model (Ollama, `qwen2.5-coder:14b`) on the owner's own computer, through a self-hosted GitHub Actions runner. Details: [`open-factory.md`](open-factory.md) (the current design) and [`factory.md`](factory.md) (milestone 1, history).
 
 **Monitoring** is how we watch both programs while they run: tracing spans printed to the terminal today, dashboards later. Details: [`monitoring.md`](monitoring.md).
 
 | Document | What it covers |
 | --- | --- |
 | [`rag-app.md`](rag-app.md) | The bakery assistant: data, retrieval, prompts, tests |
-| [`factory.md`](factory.md) | The milestone 1 software factory: flow, files, 23 decisions with reasons and tradeoffs, roadmap (partly superseded by `open-factory.md`) |
-| [`open-factory.md`](open-factory.md) | The rebuild of the factory on the Open Factory Spec: decisions, supported subset, phases |
+| [`factory.md`](factory.md) | History: the deleted milestone 1 factory: flow, files, 23 decisions with reasons and tradeoffs |
+| [`open-factory.md`](open-factory.md) | The factory on the Open Factory Spec: decisions, what we support, how a run works, history |
 | [`../factory-guide.md`](../factory-guide.md) | Student guide to using the factory: setup, tickets, running, troubleshooting |
 | [`monitoring.md`](monitoring.md) | Tracing and monitoring plan, including the factory's spans |
 | [`../backlog.md`](../backlog.md) | Every planned future feature, in a suggested order, with size, files and dependencies |
 
 ## 2. Decisions so far
 
-Current values only. The reasoning and the alternatives we rejected are in the linked documents (the milestone 1 factory decisions are numbered D1–D23 in `factory.md`, the Open Factory decisions OF1 and later in `open-factory.md`).
+Current values only. The reasoning and the alternatives we rejected are in the linked documents (the milestone 1 decisions, now history, are numbered D1–D23 in `factory.md`; the current decisions OF1 and later are in `open-factory.md`).
 
 | Area | Decision | Why |
 | --- | --- | --- |
@@ -36,11 +36,11 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 | Chunking and retrieval | 500-character pieces, 100 characters of overlap, top **3** pieces | Small enough to embed well and to quote back; overlap stops a fact being cut in half |
 | Settings and secrets | Settings come only from environment variables, usually the gitignored `.env` file (`.env.example` lists them). On GitHub, real secrets live in Actions secrets. **gitleaks** scans every pull request | The same code runs anywhere with different settings; a key pushed to a public repository must be treated as stolen |
 | Testing | **Vitest** with **fake Gemini, OpenAI, Claude and Ollama** servers and a fake model server: the fast suite stays offline. **Playwright** (Chromium only) runs one browser test with real Gemini when `GEMINI_API_KEY` is available, otherwise the fake | The fast suite is fast, free, deterministic and works for forks. The browser test proves the whole app, with the real model; CI can run it on Linux, Windows and macOS and show its screenshots on each pull request, but that is turned off since 2026-12-15 to speed up checks (decision 2026-12-14: the owner dropped the rule that nothing may call real Gemini) |
-| Code checks | One shared list of gates: typecheck, lint (Biome), test (`npm run test:unit`), build. `npm run verify` and the milestone 1 factory both use `factory/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
+| Code checks | One shared list of gates: typecheck, lint (Biome), test (`npm run test:unit`), build. `npm run verify` and the factory both use `factory-runtime/gates.ts` | Humans, the factory and CI can never disagree about "passing" |
 | Where the factory runs | Milestone 1: on the **student's own machine**, `npm run factory -- <issue#>` (`--watch` planned). Open Factory: `npm run open-factory -- <issue#> --unsandboxed` on the same machine today; the `factory` label on an issue runs it in GitHub Actions (phase 3, `.github/workflows/factory.yml`; first run pending) | Each student owns their factory, key and GitHub login; no cloud setup. The rebuild adds isolation, because model-written code should not run on a student's computer |
 | Coding agent | Milestone 1: our own small built-in agent calling **Gemini** with a free key from Google AI Studio. Open Factory: a worker chooses a harness (agent program): `gemini` (default), `claude-code` or `codex` | Milestone 1 is free, transparent, cannot run commands or touch protected files. Writing multi-file code needs a bigger model than a laptop runs. The harnesses are interchangeable per worker |
-| Who may file tickets | Only the repository owner, members and collaborators | In milestone 1 the acceptance test in a ticket runs as code on the student's computer, and the repository is public |
-| Definition of done | Milestone 1: the **owner writes the locked acceptance test** for each ticket; the factory may not edit it. Open Factory (decided 2026-12-14): tickets contain no code, the factory writes the test from the acceptance criteria, and strict rules keep it honest (`open-factory.md`, OF2 and OF6) | A human defines "done" in words; locking the test commit stops a model cheating by editing tests |
+| Who may file tickets | Only the repository owner, members and collaborators | A run executes model-written code on the owner's computer, and the repository may be public |
+| Definition of done | Tickets contain no code: the factory's write-tests stage writes an acceptance test that must fail today, it is locked, and implement must make it pass without changing it. Strict rules keep the test honest (`open-factory.md`, OF6 to OF8) | The owner writes plain-language issues; the test is the judge |
 | Merging | The owner approves the first few factory pull requests; auto-merge comes later | Trust is earned before the factory merges alone |
 | Monitoring | OpenTelemetry spans (a standard way to record what a program does) printed to the console now; **Langfuse** (United States region) as a later ticket; Sentry and Grafana only when the app is hosted | No account needed to start; hosted tools matter only when there is a hosted app |
 | Repository | Public | Free unlimited CI minutes, branch rules, secret scanning, and others can copy it as a template |
@@ -66,8 +66,8 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                 checks on Linux only (Windows, macOS and browser screenshots turned off 2026-12-15 for speed), plus a gitleaks scan
-│       └── factory.yml            the `factory` label on an issue runs the Open Factory runtime and opens a draft pull request
+│       ├── ci.yml                 checks on Ubuntu only (Windows, macOS and browser screenshots are off for now; `ci-full.yml` runs them by hand), plus a gitleaks scan
+│       └── factory.yml            a new issue, the `factory` label or a `/factory` comment runs the factory on the owner's self-hosted runner and opens a draft pull request
 │
 ├── bakery-docs/               the only knowledge the app has (a fictional bakery)
 │   ├── history.md                 the bakery's story
@@ -86,36 +86,29 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 │   ├── factory-guide.md           student guide to using the factory: setup, tickets, running, troubleshooting
 │   └── design/                    the approved designs
 │       ├── README.md                  this overview
-│       ├── factory.md                 the milestone 1 factory specification and its decisions
+│       ├── factory.md                 history: the deleted milestone 1 factory and its decisions
 │       ├── monitoring.md              tracing and monitoring plan
 │       ├── open-factory.md            the rebuild of the factory on the Open Factory Spec
 │       └── rag-app.md                 the bakery assistant design
 │
-├── factory/                   the software factory: milestone 1 TypeScript plus the Open Factory definition files
-│   ├── agent.ts                   milestone 1: the built-in agent: builds the request, parses and applies SEARCH/REPLACE edits
-│   ├── context.ts                 milestone 1: picks which repository files the model sees (only files git tracks), within a token budget
-│   ├── events.ts                  writes events.jsonl and adds the events to the active span
-│   ├── gates.ts                   the gate runner and scrubbed environment; `npm run verify` runs it
-│   ├── guard.ts                   the path allowlist and the final-diff check
-│   ├── llm.ts                     milestone 1: the only code that talks to the factory model (settings and one chat call)
-│   ├── run.ts                     milestone 1: the whole one-shot run, the result summary, the command-line entry
-│   ├── ticket.ts                  milestone 1: reads an issue through gh and validates the ticket with Zod
-│   ├── factory.yaml               Open Factory: the blueprint (stages and edges) and worker defaults
-│   ├── automations/intake/automation.md   Open Factory: the intake automation
-│   ├── prompts/
-│   │   └── system.md                  milestone 1: the instructions given to the model
-│   ├── runners/linux.yaml         Open Factory: the runner definition
-│   ├── stages/                    Open Factory: triage.md, write-tests.md, implement.md, handoff.md
-│   └── workers/                   Open Factory: foreman, test-writer and implementer (each has a worker.md)
+├── factory/                   the software factory's Open Factory Spec files (no code)
+│   ├── factory.yaml               the blueprint (stages and edges) and worker defaults; `x-` keys are our additions
+│   ├── stages/                    triage.md, write-tests.md, implement.md, handoff.md
+│   └── workers/                   foreman, test-writer and implementer (each has a worker.md)
 │
-├── factory-runtime/           Open Factory runtime core: runs the files in factory/
-│   ├── checks.ts                  the x-checks: test written, test real, test fails first, protected paths, locked test unchanged, verify
-│   ├── harness.ts                 starts the Claude Code, Codex or Gemini command line for one worker
-│   ├── run.ts                     the runtime entry: `npm run open-factory -- <issue#> --unsandboxed`
-│   ├── spec.ts                    reads the tree and checks it against the spec's JSON Schemas and cross-file rules
-│   ├── support.ts                 the supported subset of the spec; anything else stops the run
-│   ├── ticket.ts                  plain-language tickets (no code)
-│   └── spec-schemas/0.2.0/        the spec's own JSON Schema files, copied unchanged (never edit)
+├── factory-runtime/           all the factory's TypeScript: runs the files in factory/
+│   ├── run.ts                     the short main path: `npm run open-factory -- <issue#> --unsandboxed`
+│   ├── stage.ts                   runs one stage and its checks
+│   ├── worktree.ts                the git work (worktree, branch, commits)
+│   ├── harness.ts                 starts the agent for one stage with its time limit
+│   ├── agent.ts                   the agent loop that talks to Ollama (temperature 0)
+│   ├── report.ts                  the issue comment (built from facts), the status label, the pull request text
+│   ├── checks.ts, gates.ts, guard.ts   the checks; `npm run verify` runs gates.ts
+│   ├── events.ts, agent-log.ts, usage.ts   events.jsonl, the agent log, token counts
+│   ├── ticket.ts, trigger.ts      plain-language tickets; which GitHub events start a run
+│   ├── spec.ts, support.ts        the spec check against the schemas; the supported subset
+│   ├── spec-schemas/0.2.0/        the spec's own JSON Schema files, copied unchanged (never edit)
+│   └── extensions/                what we added beyond the spec, one file each: token-budget, files-changed, acceptance-test, protected-paths, compile-gate, repeated-call-nudge
 │
 ├── public/
 │   └── index.html             the chat page (plain HTML and JavaScript)
@@ -147,14 +140,13 @@ Current values only. The reasoning and the alternatives we rejected are in the l
 └── test/                      the fast Vitest suite, all offline
     ├── chunk.test.ts              chunking
     ├── e2e.test.ts                the whole ingest and ask flow against a fake server
-    ├── factory-agent.test.ts      edit parsing and applying, protected paths, the guard
-    ├── factory-context.test.ts    which files the model sees (only files git tracks)
     ├── factory-gates.test.ts      gate runner, scrubbed environment, events file
-    ├── factory-guide.test.ts      checks the factory guide's claims against the code
-    ├── factory-run.test.ts        one end-to-end milestone 1 run (fake model, throwaway git repository)
-    ├── factory-runtime.test.ts    the Open Factory runtime with a fake harness
+    ├── factory-guard.test.ts      the protected-path rules
+    ├── factory-report.test.ts     the issue comment and the status labels
+    ├── factory-trigger.test.ts    which GitHub events start a run
+    ├── factory-workflow.test.ts   the workflow files and the stage prompts
+    ├── factory-runtime.test.ts    the factory runtime with a fake Ollama (and the plain-language ticket rules)
     ├── factory-spec.test.ts       the factory/ tree against the spec's schemas
-    ├── factory-ticket.test.ts     ticket parsing and the trusted-author rule
     ├── gemini.test.ts             the Gemini provider against a fake Gemini server
     ├── prompt.test.ts             prompt building and sources
     ├── similarity.test.ts         cosine similarity
@@ -272,76 +264,32 @@ Errors always look like `{ "error": "Please type a question." }`. The status is 
 | `NO_OPEN` | not set (browser opens) | `src/config.ts`: any value stops the browser opening. `CI` does the same |
 | `DOCS_DIR` | `bakery-docs` | `src/ingest.ts` |
 | `DB_PATH` | `data/lancedb` | `src/store.ts` |
-| `OTEL_TRACES_EXPORTER` | `none` in code (`console` in `.env.example`) | `src/telemetry.ts`; also `factory/run.ts` |
+| `OTEL_TRACES_EXPORTER` | `none` in code (`console` in `.env.example`) | `src/telemetry.ts`; also `factory-runtime/run.ts` |
 | `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` (factory: `moonbeam-software-factory`) | `src/telemetry.ts` |
 | `TRACE_CONTENT` | `false` (`true` in `.env.example`) | `setContent`: records question, prompt and answer text on spans |
 | `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Reserved for the later Langfuse ticket; unused today |
-| (factory) | The milestone 1 factory has no settings of its own (decision 2026-12-15): `factory/llm.ts` reads `LLM_PROVIDER`, `LLM_MODEL` and the provider's standard key through `loadSettings` and calls `src/providers/` | `factory/llm.ts` |
+| (factory) | The factory has no settings of its own except `OLLAMA_HOST` (where Ollama runs); the model is `workerDefaults` in `factory/factory.yaml` | `factory-runtime/agent.ts` |
 
-### 4.5 The milestone 1 factory ticket (`factory/ticket.ts`)
+### 4.5 The factory ticket (`factory-runtime/ticket.ts`)
 
-The Open Factory's plain-language ticket has no test field (see `factory-runtime/ticket.ts` and `open-factory.md`).
+A ticket is an ordinary GitHub issue in plain words: any title, any body, no form and no required headings, and no code.
 
 ```ts
-interface Ticket {
+interface PlainTicket {
   number: number;
   title: string;
-  summary: string;           // required
-  usage: string;             // required
-  acceptance: string;        // required, needs Given, When and Then lines
-  acceptanceTest: string;    // required, needs an it(...) or test(...) block
-  files: string[];           // from "Files hint", comma or line separated
-  outOfScope: string;
-  allowDependencies: boolean; // from the checkbox
+  body: string;
 }
 ```
 
-| Field | Type | Meaning | Example |
-| --- | --- | --- | --- |
-| `number`, `title` | number, text | The GitHub issue | `12`, `Show answer confidence` |
-| `summary` | text | What the customer wants | `As a customer I want to see how confident the answer is, so that I know when to double-check.` |
-| `usage` | text | An example of using the feature | `npm run ask "How much is a Comet Croissant?"` |
-| `acceptance` | text | Given/When/Then criteria | `Given a question / When I ask it / Then the answer shows a confidence` |
-| `acceptanceTest` | text (code) | Milestone 1 only (the Open Factory removes this field). Vitest code written by the owner; saved as `test/acceptance/issue-12.test.ts` | `it("shows confidence", ...)` |
-| `files` | list of paths | Files the model should see | `["src/answer.ts"]` |
-| `outOfScope` | text | What not to do | `Do not change the web page` |
-| `allowDependencies` | true/false | Whether a new dependency is allowed | `false` |
+The issue also carries `authorAssociation` (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `NONE` ...); only the first three are accepted, and that trusted-author check is the only thing `ticket.ts` rejects. Whether the ticket is detailed enough is decided by the triage stage, not by code. The acceptance test is written by the write-tests stage (`test/acceptance/issue-N.test.ts`).
 
-The issue also carries `authorAssociation` (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `NONE` ...); only the first three are accepted.
-
-### 4.6 The factory edit (SEARCH/REPLACE)
-
-The model answers with blocks like this one (no code fences, nothing else around them):
-
-```text
-src/answer.ts
-<<<<<<< SEARCH
-  return { answer: text, sources };
-=======
-  return { answer: text, sources, confidence: sources[0]?.score ?? 0 };
->>>>>>> REPLACE
-```
-
-It is parsed into:
-
-```ts
-interface Edit { path: string; search: string; replace: string }
-```
-
-| Field | Type | Meaning | Example |
-| --- | --- | --- | --- |
-| `path` | text | File to change, relative to the repository | `src/answer.ts` |
-| `search` | text | The exact old text; it must appear exactly once. Empty means "create a new file" | `return { answer: text, sources };` |
-| `replace` | text | The new text | `return { answer: text, sources, confidence: ... };` |
-
-At most 20 edits per answer. If any edit is refused or does not match, none is written.
-
-### 4.7 An `events.jsonl` line (milestone 1)
+### 4.7 An `events.jsonl` line
 
 `.factory/runs/issue-12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
 
 ```json
-{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"gemini-3.5-flash-lite"}
+{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"qwen2.5-coder:14b"}
 {"time":"2026-12-12T18:44:09.481Z","type":"model.called","promptTokens":5210,"completionTokens":344,"latencyMs":6102,"messages":2}
 {"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
 ```
@@ -385,84 +333,59 @@ src/answer.ts  answerQuestion  (the one shared path)
 (src/telemetry.ts records a span for each stage)
 ```
 
-### One milestone 1 factory run (`npm run factory -- 12`)
-
-The Open Factory runtime (`npm run open-factory`) follows the stages in `factory/factory.yaml` instead; it needs `GEMINI_API_KEY` (or the key of whichever harness a worker names). See [`open-factory.md`](open-factory.md).
+### One factory run (`npm run open-factory -- 12 --unsandboxed`, or the workflow)
 
 ```text
- 1. factory/llm.ts       load the shared settings; the chosen provider's key is required
- 2. factory/ticket.ts    gh issue view 12 --json ...   (issue text never reaches a shell)
- 3. factory/ticket.ts    trusted author? all sections present? Zod check  -- no: stop, "ticket-rejected"
- 4. factory/run.ts       git worktree .factory/worktrees/issue-12, branch factory/issue-12
- 5. factory/run.ts       write test/acceptance/issue-12.test.ts, format it, commit it (locked)
- 6. factory/context.ts   pick AGENTS.md, hinted files, best-matching files, within the budget; only files git tracks
- 7. factory/agent.ts     build the request (system prompt from factory/prompts/system.md)
-    factory/llm.ts       ONE call to the model
- 8. factory/agent.ts     parse SEARCH/REPLACE blocks; factory/guard.ts allowlist; apply all or nothing
-                                                                        -- refused: stop, "edits-rejected"
- 9. factory/run.ts       biome check --write on the changed files (a fix, not a gate)
-10. factory/gates.ts     scrubbed environment; gates in order, stop at the first failure:
-    factory/guard.ts       guard -> typecheck -> lint -> test -> build   -- failure: "gates-failed"
-11. factory/run.ts       print the summary; leave the worktree for review     -- all pass: "passed"
-    factory/events.ts    every step above is also appended to .factory/runs/issue-12/events.jsonl
-                         and recorded as spans: factory.run > factory.attempt > chat, factory.edits.apply, factory.gate
+ 1. run.ts        check factory/ against the spec's schemas; refuse anything unsupported
+ 2. ticket.ts     gh issue view 12 --json ...   (issue text never reaches a shell); trusted author?
+ 3. worktree.ts   git worktree .factory/worktrees/issue-12, branch factory/issue-12
+ 4. stage.ts      triage (read only)            -- not ready: comment the list, label "needs info", stop
+ 5. stage.ts      write-tests: the model writes test/acceptance/issue-12.test.ts
+                  checks: it compiles, it is a real test, it FAILS today; commit it (locked)
+ 6. stage.ts      implement: the model edits src/**; checks: token budget, files changed,
+                  protected paths, locked test unchanged, verify
+                  a failing check: one more try with the output as feedback; still failing: throw the files away, "failed"
+ 7. stage.ts      handoff (read only, only after success): the model's short summary
+ 8. report.ts     comment.md (facts first, model summary last), result.json (the label), pull-request.md
+ 9. workflow      push factory/issue-12, open a draft pull request, comment, set one label, start ci.yml
+    events.ts     every step above is also appended to .factory/runs/issue-12/events.jsonl
 ```
+
+See [`open-factory.md`](open-factory.md).
 
 ## 6. Status and roadmap
 
-Milestones M0 to M7 are the roadmap of the milestone 1 factory. The Open Factory rebuild has its own phases (details in [`open-factory.md`](open-factory.md), section 6):
+**Built:** the app; CI on Ubuntu (the full three-system checks and browser screenshots run by hand through `ci-full.yml`); the factory on the Open Factory Spec: spec files in `factory/`, the runtime in `factory-runtime/`, the workflow on the owner's self-hosted runner. Ollama (`qwen2.5-coder:14b`) is the factory's only model provider. Details and history: [`open-factory.md`](open-factory.md).
 
-| Open Factory phase | What it adds | Status |
-| --- | --- | --- |
-| 1 | Definition files in `factory/` and a schema check | **Built** |
-| 2 | Runtime core in `factory-runtime/` (`npm run open-factory`) | **Built, never run for real** |
-| 3 | Cloud: dev container, runner image, workflow, automations, secrets, network policy | Planned |
-| 4 | `CONTRIBUTING.md`, rewritten guide; milestone 1 code removed | Planned |
-| 5 | Scorers and benchmarks | Planned |
-
-| Milestone | What it adds | Status |
-| --- | --- | --- |
-| M0 | The app, CI, `AGENTS.md`, the ticket form | **Built** |
-| M1 | One-shot local factory run (this branch) | **Built, never run for real** |
-| M2 | Self-repair (up to 3 attempts), guard also run in CI | Planned |
-| M3 | `--publish` opens a pull request with the student's own `gh` login | Planned |
-| M4 | `--watch` polls GitHub for issues labelled `factory` | Planned |
-| M5 | Auto-merge after the owner approves the first few pull requests | Planned |
-| M6 | Answer-quality evaluation | Planned |
-| M7 | Other agents, a planner, a red-green check | Planned |
+**Planned, not built:** a smarter retry of failed runs (the automatic retry was removed), a dev container, network policy enforcement, auto-merge after the owner has approved the first few pull requests, answer-quality evaluation, scorers and benchmarks, Langfuse tracing of the factory beyond today's spans, Sentry and Grafana when the app is hosted.
 
 Every future app and monitoring feature, with sizes and a suggested order, is in [`docs/backlog.md`](../backlog.md).
-
-Also planned: Langfuse tracing (United States region), Sentry and Grafana when the app is hosted, Docker isolation for the gates.
-
-**Important:** neither factory has been **run for real**. Milestone 1 is verified only by offline tests that use a fake model server and throwaway git repositories. It has not called Gemini, read a real issue with `gh`, or edited the real app. The default model name `gemini-3.5-flash-lite` and Google's free limits must be checked before the first real run. Treat that run as a trial. The Open Factory runtime is likewise verified only with a fake harness.
 
 ## 7. Glossary
 
 | Term | Meaning |
 | --- | --- |
-| **Acceptance test** | Test code in a ticket that fails today and must pass when the feature is done |
+| **Acceptance test** | A test the factory writes first: it fails today and must pass when the feature is done |
 | **Biome** | The formatter and linter (style checker) we use |
 | **Chunk** | A small piece of a document, about 500 characters |
 | **CI** (continuous integration) | Checks GitHub runs automatically on every proposed change |
 | **Cosine similarity** | A number showing how close two vectors point; higher means more similar meaning |
 | **Embedding / vector** | A list of numbers (768 here) that stands for the meaning of a text |
-| **Gate** | An automatic check that must pass: guard, typecheck, lint, test, build |
+| **Gate / check** | An automatic check that must pass: typecheck, lint, test, build (and, in the factory, the guard and the token budget) |
 | **gh** | GitHub's command-line program |
-| **Gemini** | Google's hosted language model, the default for the app and the factory |
+| **Gemini** | Google's hosted language model, the default for the app (the factory uses Ollama) |
 | **gitleaks** | A scanner that finds accidentally committed secrets |
 | **Guard** | The gate that re-checks the final list of changed files against the rules |
 | **Inner loop / outer loop** | Edit-check-repair on the computer / ticket, pull request, CI, merge on GitHub |
 | **JSON** (JavaScript Object Notation) | A text format for data; `.jsonl` means one JSON record per line |
 | **LanceDB** | The local vector database |
 | **Langfuse** | A dashboard for AI application traces (planned) |
-| **Ollama** | A program that runs language models on your own computer; the optional offline choice for the app |
+| **Ollama** | A program that runs language models on your own computer; the factory's only model provider and an optional choice for the app |
 | **OpenTelemetry** | A standard way to record what a program does as traces and spans |
 | **Open Factory Spec** | A published file-based format for describing a software factory (workers, stages, gates, automations); our rebuild follows it (`open-factory.md`) |
 | **Pull request** | A proposed change that people review before it joins the main code |
 | **RAG** (retrieval-augmented generation) | Find relevant text first, then have a model answer from it |
 | **Scrubbed environment** | A reduced set of environment variables given to the gates, with secrets removed |
-| **SEARCH/REPLACE block** | An edit written as file name, exact old text and new text |
 | **Span** | One timed step in a trace |
 | **Token** | A piece of text a model reads or writes, roughly four characters |
 | **Vitest** | The test runner |
