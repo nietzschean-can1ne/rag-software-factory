@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { TRUSTED_AUTHORS } from "./trigger.ts";
 
 const run = promisify(execFile);
 
@@ -50,9 +51,6 @@ export interface PlainTicket {
 
 export type PlainTicketResult =
   { ok: true; ticket: PlainTicket } | { ok: false; problems: string[] };
-
-/** Tickets start work that runs code, so only trusted authors count (decision OF9). */
-export const TRUSTED_AUTHORS = ["OWNER", "MEMBER", "COLLABORATOR"];
 
 export function parsePlainTicket(issue: RawIssue): PlainTicketResult {
   if (!TRUSTED_AUTHORS.includes(issue.authorAssociation)) {

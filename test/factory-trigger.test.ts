@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -130,5 +131,31 @@ describe("which events start the factory", () => {
 
   it("does not start on a push to main: the automatic retry is gone", () => {
     expect(decideTrigger("push", {})).toMatchObject({ start: false });
+  });
+});
+
+describe("the gate job's script", () => {
+  it("runs with no node_modules, as in the workflow job that skips npm ci", () => {
+    // A copy in the temporary folder has no node_modules above it, so any package import fails.
+    const dir = mkdtempSync(join(tmpdir(), "trigger-"));
+    cpSync("factory-runtime", join(dir, "factory-runtime"), { recursive: true });
+    const eventPath = join(dir, "event.json");
+    const outputPath = join(dir, "output.txt");
+    writeFileSync(
+      eventPath,
+      JSON.stringify({
+        action: "labeled",
+        label: { name: "factory" },
+        issue: { number: 7, labels: [] },
+      }),
+    );
+    const env = {
+      ...process.env,
+      GITHUB_EVENT_NAME: "issues",
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_OUTPUT: outputPath,
+    };
+    execFileSync(process.execPath, [join(dir, "factory-runtime", "trigger.ts")], { env });
+    expect(readFileSync(outputPath, "utf8")).toBe("start=true\nissue=7\n");
   });
 });
