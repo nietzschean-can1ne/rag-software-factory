@@ -136,9 +136,7 @@ describe("issue comment built from facts", () => {
 
   it("lists the files a failed stage wrote and the factory threw away, apart from the kept files", () => {
     const comment = issueComment(failedRun());
-    expect(comment).toContain(
-      "**Thrown away (implement checks failed):** src/server.ts, src/answer.ts",
-    );
+    expect(comment).toContain("**Thrown away (implement failed):** src/server.ts, src/answer.ts");
     expect(comment).toContain("**Changed files**");
     const keptSection = comment.slice(comment.indexOf("**Changed files**"));
     expect(keptSection.split("**Thrown away")[0]).not.toContain("src/server.ts");

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  AgentError,
   checkOllama,
   insideRoot,
   ollamaUrl,
@@ -25,7 +26,7 @@ afterEach(() => server?.close());
 async function fakeOllama(models: string[], replies: Reply[]) {
   const chats: {
     messages: { role: string; content: string }[];
-    options: { num_ctx: number };
+    options: { num_ctx: number; temperature?: number };
     tools: { function: { name: string } }[];
   }[] = [];
   server = createServer((req, res) => {
@@ -425,5 +426,56 @@ describe("the final check (compile errors handed back to the model)", () => {
       /still has problems after 2 repairs:\nt\.ts\(1,1\): error TS2307/,
     );
     expect(chats).toHaveLength(3);
+  });
+});
+
+describe("the request sent to Ollama", () => {
+  it("asks at temperature 0 on every chat request", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ tool_calls: [call("read_file", { path: "a.txt" })] }, { content: "done" }],
+    );
+    await runAgent(options(host).options);
+    expect(chats).toHaveLength(2);
+    for (const chat of chats) expect(chat.options.temperature).toBe(0);
+  });
+});
+
+describe("a final check that never passes", () => {
+  it("counts two repairs, then says it gives up, and keeps the tokens and the problems", async () => {
+    const { host } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { content: "one", prompt_eval_count: 100, eval_count: 10 },
+        { content: "two", prompt_eval_count: 200, eval_count: 20 },
+        { content: "three", prompt_eval_count: 300, eval_count: 30 },
+      ],
+    );
+    const { options: opts, lines } = options(host, { finalCheck: async () => "error TS1: bad" });
+    const failure = await runAgent(opts).catch((error: unknown) => error);
+
+    const log = lines.join("\n");
+    expect(log).toContain("repair 1 of 2");
+    expect(log).toContain("repair 2 of 2");
+    expect(log).toContain("giving up");
+    expect(log).not.toContain("repair 3 of 2");
+    expect(failure).toBeInstanceOf(AgentError);
+    const error = failure as AgentError;
+    expect(error.message).toContain("still has problems after 2 repairs");
+    expect(error.problems).toBe("error TS1: bad");
+    expect(error.usage).toEqual({ input: 600, output: 60 });
+  });
+
+  it("keeps the tokens when the model server fails later", async () => {
+    server = createServer((_req, res) => {
+      res.statusCode = 500;
+      res.end("boom");
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    const host = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const failure = await runAgent(options(host).options).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AgentError);
+    expect((failure as AgentError).message).toContain("HTTP 500");
+    expect((failure as AgentError).usage).toEqual({ input: 0, output: 0 });
   });
 });

@@ -103,14 +103,11 @@ function pathLine(result: RunResult): string {
     : "";
 }
 
-/** The files each stage wrote and the factory then threw away, because that stage's checks failed. */
+/** The files each stage wrote and the factory then threw away, because that stage failed (a check failed, or it gave up after its repairs). */
 function thrownAwaySection(result: RunResult): string {
   return result.stages
     .filter((record) => record.thrownAway.length > 0)
-    .map(
-      (record) =>
-        `**Thrown away (${record.stage} checks failed):** ${record.thrownAway.join(", ")}`,
-    )
+    .map((record) => `**Thrown away (${record.stage} failed):** ${record.thrownAway.join(", ")}`)
     .join("\n\n");
 }
 
