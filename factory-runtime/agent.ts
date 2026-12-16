@@ -344,16 +344,32 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
 }
 
-/** Names the first line of old_text that is nowhere in the file (a made-up line), or says nothing. */
+/**
+ * Helps a model that made up a line: names the first line of old_text that is nowhere in the file and
+ * the file line that looks most like it (shares the most pairs of neighbouring characters), so the
+ * model can copy real text. Says nothing when every line of old_text exists.
+ */
 function missingLine(content: string, oldText: string): string {
-  const have = new Set(content.split("\n").map((line) => line.trim()));
+  const fileLines = content.split("\n").map((line) => line.trim());
+  const have = new Set(fileLines);
   const line = oldText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find((l) => l !== "" && !have.has(l));
-  return line === undefined
-    ? ""
-    : ` This line is not in the file: ${JSON.stringify(shorten(line, 100))}.`;
+  if (line === undefined) return "";
+  const pairs = (text: string) => new Set([...text].slice(1).map((c, i) => text[i] + c));
+  const wanted = pairs(line);
+  let closest = "";
+  let best = 0;
+  for (const candidate of fileLines) {
+    const shared = [...pairs(candidate)].filter((p) => wanted.has(p)).length;
+    if (shared > best) [best, closest] = [shared, candidate];
+  }
+  const near =
+    closest === ""
+      ? ""
+      : ` The closest line in the file is: ${JSON.stringify(shorten(closest, 100))}.`;
+  return ` This line is not in the file: ${JSON.stringify(shorten(line, 100))}.${near}`;
 }
 
 /** The whitespace-tolerant fallback of editFile; undefined unless exactly one place matches. */

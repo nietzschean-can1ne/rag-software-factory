@@ -184,12 +184,13 @@ describe("edit_file", () => {
   });
 
   it("names the line of old_text that is not in the file", async () => {
-    const { result } = await runEdit("a\nb\n", {
+    const { result } = await runEdit("a\napp.get('/x');\nb\n", {
       path: "f.ts",
       old_text: "a\n  app.post('/x');",
       new_text: "c",
     });
     expect(result).toContain("This line is not in the file: \"app.post('/x');\"");
+    expect(result).toContain("The closest line in the file is:");
   });
 
   it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
