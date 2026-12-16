@@ -550,6 +550,25 @@ describe("loop guards", () => {
     expect(tools?.[1]).not.toContain("You already did this exact call");
   });
 
+  it("lets the model read a file again after a failed edit", async () => {
+    const bad = { path: "f.ts", old_text: "  x", new_text: "y" };
+    const read = { path: "f.ts" };
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("read_file", read)] },
+        { tool_calls: [call("edit_file", bad)] },
+        { tool_calls: [call("read_file", read)] },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), "abc");
+    await runAgent(made.options);
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[2]).toBe("abc");
+  });
+
   it("lets the same tests run again after a file was written", async () => {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],

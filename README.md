@@ -631,7 +631,7 @@ The spec cannot say everything we need, so we **added** a few things. Each one i
 | `acceptance-test` | Checks the test the model wrote is a real test, only that file was written, and that it fails today |
 | `protected-paths` | The model may change only `src/**` and new files under `test/`; never `factory/`, `.github/`, configuration, existing tests or `docs/` |
 | `compile-gate` | A small model often writes a test that does not compile; this sends the compile errors back for up to two repairs, with a short hint when a value is "possibly undefined" (TS2532 or TS18048, TypeScript error codes): check it first instead of using `!` |
-| `repeated-call-nudge` | If the model repeats an exact tool call that already succeeded and changed nothing, it is not run again and the model is told to finish. A call that failed (for example an `edit_file` whose text did not match) is simply run again |
+| `repeated-call-nudge` | If the model repeats an exact tool call that already succeeded and changed nothing, it is not run again and the model is told to finish. A call that failed (for example an `edit_file` whose text did not match) is not remembered, and it also clears the memory, so the model can read the file again and retry |
 
 So: "this is what the spec asks for" is `factory/`; "this is what we added, and why" is `factory-runtime/extensions/`. Because the factory itself must never edit `factory/`, the spec files cannot be changed by a run.
 

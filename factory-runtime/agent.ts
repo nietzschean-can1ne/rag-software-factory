@@ -540,7 +540,8 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
           failed = true;
         }
-        if (!failed) repeats.record(call);
+        if (failed) repeats.failed();
+        else repeats.record(call);
       }
       options.log(
         `  tool ${call.name}(${shorten(JSON.stringify(call.args))}) -> ${result.length} characters: ${shorten(result.replace(/\s+/g, " "), 300)}`,
