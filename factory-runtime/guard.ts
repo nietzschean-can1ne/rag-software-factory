@@ -9,7 +9,7 @@ const SAFE_PATH = /^[A-Za-z0-9_./-]+$/;
 
 /**
  * Why an edit to `path` is refused, or null when it is allowed.
- * Allowed: any file under src/, and NEW files under test/ (never test/acceptance/).
+ * Allowed: any file under src/ or public/ (the chat page), and NEW files under test/ (never test/acceptance/).
  * Everything else (existing tests, snapshots, factory/, .github/, package.json, configs,
  * docs/, bakery-docs/, eval/ ...) is protected.
  */
@@ -21,11 +21,11 @@ export function refusePath(path: string, fileExists: boolean): string | null {
   }
   const lower = clean.toLowerCase();
   if (lower.startsWith("test/acceptance/")) return "locked acceptance tests cannot be edited";
-  if (clean.startsWith("src/")) return null;
+  if (clean.startsWith("src/") || clean.startsWith("public/")) return null;
   if (clean.startsWith("test/")) {
     return fileExists ? "existing test files are protected" : null;
   }
-  return "protected path (only src/** and new files under test/ may change)";
+  return "protected path (only src/**, public/** and new files under test/ may change)";
 }
 
 export interface ChangedFile {

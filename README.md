@@ -629,7 +629,7 @@ The spec cannot say everything we need, so we **added** a few things. Each one i
 | `token-budget` (`x-token-budget`) | A small model can loop forever; this stops a stage that uses too many input tokens (a token is roughly four characters) |
 | `files-changed` | A stage that finished without changing any file did nothing; this says so instead of passing |
 | `acceptance-test` | Checks the test the model wrote is a real test, only that file was written, and that it fails today |
-| `protected-paths` | The model may change only `src/**` and new files under `test/`; never `factory/`, `.github/`, configuration, existing tests or `docs/` |
+| `protected-paths` | The model may change only `src/**`, `public/**` (the chat page) and new files under `test/`; never `factory/`, `.github/`, configuration, existing tests or `docs/` |
 | `compile-gate` | A small model often writes a test that does not compile; this sends the compile errors back for up to two repairs, with a short hint when a value is "possibly undefined" (TS2532 or TS18048, TypeScript error codes): check it first instead of using `!` |
 | `repeated-call-nudge` | If the model repeats an exact tool call that already succeeded and changed nothing, it is not run again and the model is told to finish. A call that failed (for example an `edit_file` whose text did not match) is not remembered, and it also clears the memory, so the model can read the file again and retry |
 
@@ -698,7 +698,7 @@ Do not put anything private in the bakery documents or in questions while using 
 
 A coding agent that is told "make the tests pass" can cheat by changing the tests. The factory prevents this:
 
-- `protected-paths` accepts edits only to `src/**` and **new** files under `test/`. It refuses existing tests, `test/acceptance/`, snapshots, `factory/`, `.github/`, `package.json`, the lockfile, `tsconfig*.json`, `biome.json`, the Vitest config, `docs/`, `bakery-docs/` and `eval/`. Paths with `..`, absolute paths and unusual characters are refused too. Deleting or renaming files is a violation.
+- `protected-paths` accepts edits only to `src/**`, `public/**` and **new** files under `test/`. It refuses existing tests, `test/acceptance/`, snapshots, `factory/`, `.github/`, `package.json`, the lockfile, `tsconfig*.json`, `biome.json`, the Vitest config, `docs/`, `bakery-docs/` and `eval/`. Paths with `..`, absolute paths and unusual characters are refused too. Deleting or renaming files is a violation.
 - The same check runs again over the final list of changed files after each stage, and once more over the whole branch at the end.
 - The acceptance test is written by the write-tests stage, checked to fail today, committed and locked before implement starts. A check fails the stage if that file changes. The existing test suite is the regression check.
 - `CI=true` is set so snapshot tests cannot rewrite themselves.

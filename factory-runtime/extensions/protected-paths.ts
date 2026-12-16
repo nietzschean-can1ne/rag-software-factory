@@ -2,7 +2,7 @@ import { checkDiff, listChanges } from "../guard.ts";
 
 /**
  * Our own addition to the Open Factory Spec, not part of it: the `protected-paths` check. Only
- * `src/**` and new files under `test/` may change (the rules live in factory-runtime/guard.ts).
+ * `src/**`, `public/**` (the chat page) and new files under `test/` may change (the rules live in factory-runtime/guard.ts).
  */
 export async function protectedPaths(ctx: {
   cwd: string;

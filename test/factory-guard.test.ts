@@ -7,6 +7,7 @@ import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 describe("guard", () => {
   it("allows src/** and new test files, refuses the rest", () => {
     expect(refusePath("src/x.ts", true)).toBeNull();
+    expect(refusePath("public/index.html", true)).toBeNull();
     expect(refusePath("test/new.test.ts", false)).toBeNull();
     expect(refusePath("test/new.test.ts", true)).toMatch(/protected/);
     expect(refusePath("test/acceptance/a.test.ts", false)).toMatch(/locked/);
