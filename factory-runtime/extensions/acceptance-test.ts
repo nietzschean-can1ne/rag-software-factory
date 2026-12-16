@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { listChanges } from "../../factory/guard.ts";
 import type { CheckContext } from "../checks.ts";
+import { listChanges } from "../guard.ts";
 
 /**
  * Our own addition to the Open Factory Spec, not part of it: the checks around the acceptance test,

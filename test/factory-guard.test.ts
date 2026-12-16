@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkDiff, guardWorktree, refusePath } from "../factory/guard.ts";
+import { checkDiff, guardWorktree, refusePath } from "../factory-runtime/guard.ts";
 import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 
 describe("guard", () => {
@@ -21,6 +21,8 @@ describe("guard", () => {
       "bakery-docs/menu.md",
       "eval/g.json",
       "factory/run.ts",
+      "factory-runtime/gates.ts",
+      "factory-runtime/guard.ts",
       ".github/x.yml",
       "src.ts",
     ]) {

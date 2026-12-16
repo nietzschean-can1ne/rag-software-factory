@@ -7,9 +7,9 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { EventLog } from "../factory/events.ts";
-import { listChanges } from "../factory/guard.ts";
+import type { EventLog } from "./events.ts";
 import { acceptancePath } from "./extensions/acceptance-test.ts";
+import { listChanges } from "./guard.ts";
 
 const git = promisify(execFile);
 

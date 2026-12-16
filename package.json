@@ -37,7 +37,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "verify": "node factory/gates.ts",
+    "verify": "node factory-runtime/gates.ts",
     "test:browser": "playwright test",
     "open-factory": "node --env-file-if-exists=.env factory-runtime/run.ts"
   }

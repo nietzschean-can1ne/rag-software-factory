@@ -9,18 +9,17 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createEventLog } from "../factory/events.ts";
-import { scrubbedEnv } from "../factory/gates.ts";
-import { fetchIssue, type RawIssue } from "../factory/ticket.ts";
 import { initTelemetry, withSpan } from "../src/telemetry.ts";
 import { checkOllama, ollamaUrl } from "./agent.ts";
 import { branchProblems, type CommandResult, commandRunner } from "./checks.ts";
+import { createEventLog } from "./events.ts";
+import { scrubbedEnv } from "./gates.ts";
 import { type Harness, type RunHarness, resolveHarness, runHarness } from "./harness.ts";
 import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
 import { type RunContext, runStage, type StageRecord } from "./stage.ts";
 import { unsupportedFeatures } from "./support.ts";
-import { parsePlainTicket } from "./ticket.ts";
+import { fetchIssue, parsePlainTicket, type RawIssue } from "./ticket.ts";
 import { changedFilesSince, createWorktree } from "./worktree.ts";
 
 export type RunStatus =
