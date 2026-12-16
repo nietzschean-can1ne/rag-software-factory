@@ -355,7 +355,7 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
     const edited = editIgnoringIndentation(content, oldText, newText);
     if (edited === undefined) {
       throw new Error(
-        `old_text not found in ${path}; read_file it again and copy the exact lines.${missingLine(content, oldText)}`,
+        `old_text not found in ${path}; read_file it again and copy the exact lines.${missingLine(content, oldText)}${oneLineTip(oldText)}`,
       );
     }
     writeFileSync(file, edited);
@@ -367,6 +367,14 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
   }
   writeFileSync(file, content.slice(0, at) + newText + content.slice(at + oldText.length));
   return `Edited ${path}: replaced ${oldText.length} characters with ${newText.length}.`;
+}
+
+/** Several lines are easy to get wrong; one line from the file is not. */
+function oneLineTip(oldText: string): string {
+  const lines = oldText.split(/\r?\n/).filter((line) => line.trim() !== "");
+  return lines.length > 1
+    ? " Tip: use ONE line of the file as old_text, and put that line plus the lines you want to add in new_text."
+    : "";
 }
 
 /**

@@ -191,6 +191,7 @@ describe("edit_file", () => {
     });
     expect(result).toContain("This line is not in the file: \"app.post('/x');\"");
     expect(result).toContain("The closest line in the file is:");
+    expect(result).toContain("Tip: use ONE line");
   });
 
   it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
