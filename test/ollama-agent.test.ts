@@ -321,3 +321,32 @@ describe("loop guards", () => {
     expect(result).not.toContain("WARN");
   });
 });
+
+describe("the final check (compile errors handed back to the model)", () => {
+  it("gives the problems to the model, which fixes them in the same conversation", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ content: "Wrote it." }, { content: "Fixed it." }],
+    );
+    const problems = ["t.ts(1,1): error TS2307: Cannot find module './x'", null];
+    const { options: opts } = options(host, { finalCheck: async () => problems.shift() ?? null });
+    const result = await runAgent(opts);
+    expect(result.message).toBe("Fixed it.");
+    expect(chats).toHaveLength(2);
+    expect(chats[1]?.messages.at(-1)?.content).toContain("TS2307");
+  });
+
+  it("stops after two repairs with an error that lists the problems", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ content: "a" }, { content: "b" }, { content: "c" }, { content: "d" }],
+    );
+    const { options: opts } = options(host, {
+      finalCheck: async () => "t.ts(1,1): error TS2307: Cannot find module './x'",
+    });
+    await expect(runAgent(opts)).rejects.toThrow(
+      /still has problems after 2 repairs:\nt\.ts\(1,1\): error TS2307/,
+    );
+    expect(chats).toHaveLength(3);
+  });
+});

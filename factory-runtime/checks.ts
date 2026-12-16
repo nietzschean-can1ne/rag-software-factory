@@ -63,11 +63,36 @@ export function commandRunner(cwd: string, env: NodeJS.ProcessEnv) {
   return (command: string) => commandGate("check", command, { cwd, env }).run();
 }
 
+/**
+ * The TypeScript compile errors that belong to one file, or null when it compiles. The whole project
+ * is checked (a file cannot be checked alone: the settings live in tsconfig.json), but only lines
+ * about `path` count, so another file's problem is never blamed on it.
+ */
+export async function compileErrors(
+  path: string,
+  runCommand: (command: string) => Promise<CommandResult>,
+): Promise<string | null> {
+  const result = await runCommand("npx tsc --noEmit --pretty false");
+  if (result.ok) return null;
+  const lines: string[] = [];
+  let inside = false;
+  for (const line of result.output.split("\n")) {
+    if (line.startsWith(path)) inside = true;
+    else if (!/^\s/.test(line)) inside = false;
+    if (inside) lines.push(line);
+  }
+  return lines.length > 0 ? lines.join("\n") : null;
+}
+
 const pass = (output = ""): Omit<CommandResult, "exitCode"> => ({ ok: true, output });
 const fail = (output: string): Omit<CommandResult, "exitCode"> => ({ ok: false, output });
 
 /** Signs of a test that cannot fail: skipped, focused or unfinished tests. */
 const WEAK_TEST = /\b(?:it|test|describe)\s*\.\s*(?:skip|todo|only)\b|\bx(?:it|test|describe)\s*\(/;
+
+/** Signs that a test broke before it could check anything: an import, the app starting, a hook. */
+const SETUP_FAILURE =
+  /Failed to resolve import|Cannot find module|app exited|SyntaxError|Hook timed out|beforeAll|beforeEach/;
 
 const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResult, "exitCode">>> = {
   // The test writer may create exactly one file: the acceptance test.
@@ -106,6 +131,12 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
       );
     }
     if (/No test files found/i.test(result.output)) return fail(result.output);
+    // A test whose setup is broken fails too, but proves nothing about the feature.
+    if (!/AssertionError/.test(result.output) && SETUP_FAILURE.test(result.output)) {
+      return fail(
+        `The acceptance test fails, but not on a failed expect(...), so its setup is probably broken (the app did not start, an import is wrong). It must fail only because the feature is missing. Output:\n${result.output}`,
+      );
+    }
     return pass(result.output);
   },
 

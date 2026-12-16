@@ -13,5 +13,5 @@ Rules:
 - No empty tests, no skipped tests (`it.skip`, `test.todo`), no tests that only check that something exists or "is defined".
 - The test must **fail** today, because the feature does not exist yet. The factory runs it once before implementation starts; a test that already passes is sent back to you.
 - Test behaviour through the app's real entry points (for example `createAppServer` in `src/server.ts` or `answerQuestion` in `src/answer.ts`), not private details of how the feature might be written.
-- Tests run offline. Never call a real model server: use `test/helpers/fakeGemini.ts` when the feature needs the model (`fakeOllama.ts` only for Ollama-specific behavior).
+- Tests run offline. Never call a real model server. Copy the setup of the example test in your prompt exactly (the fake Ollama server, `startApp`, `appEnv`); do not invent settings.
 - Follow `AGENTS.md`: import with the `.ts` extension, use `import type` for types.
