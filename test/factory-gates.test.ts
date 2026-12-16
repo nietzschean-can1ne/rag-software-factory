@@ -87,7 +87,7 @@ describe("compileErrors", () => {
   const out = (output: string) => async () => ({ ok: false, exitCode: 2, output });
 
   it("is null when everything compiles", async () => {
-    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    const { compileErrors } = await import("../factory-runtime/extensions/compile-gate.ts");
     expect(
       await compileErrors("test/acceptance/issue-1.test.ts", async () => ({
         ok: true,
@@ -98,7 +98,7 @@ describe("compileErrors", () => {
   });
 
   it("keeps only the lines about the test file, with their continuation lines", async () => {
-    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    const { compileErrors } = await import("../factory-runtime/extensions/compile-gate.ts");
     const text = [
       "src/other.ts(1,1): error TS1: unrelated",
       "test/acceptance/issue-1.test.ts(2,3): error TS2834: Relative import needs an extension.",
@@ -112,7 +112,7 @@ describe("compileErrors", () => {
   });
 
   it("ignores errors in other files", async () => {
-    const { compileErrors } = await import("../factory-runtime/checks.ts");
+    const { compileErrors } = await import("../factory-runtime/extensions/compile-gate.ts");
     expect(
       await compileErrors("test/acceptance/issue-1.test.ts", out("src/a.ts(1,1): error TS1: x")),
     ).toBeNull();

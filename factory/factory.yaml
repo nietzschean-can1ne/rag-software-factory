@@ -7,13 +7,8 @@ codeForges: [github]
 repositories:
   - owner: nietzschean-can1ne
     name: rag-software-factory
-# Secret NAMES only. The values live in the repository's GitHub Actions secrets. The default harness
-# below (Ollama, a model running on your own computer) needs none; the names are for the other
-# harness types, which a student can still switch to (see the example under workerDefaults).
-secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
 # Outbound network: GitHub and the npm registry. Ollama is on this computer (localhost), so the model
-# needs no outside host. If you switch to a hosted model, add its host (generativelanguage.googleapis.com,
-# api.anthropic.com or api.openai.com).
+# needs no outside host.
 networkPolicy:
   allowedHosts:
     - github.com
@@ -28,16 +23,9 @@ workerDefaults:
   harness:
     type: ollama
     model: qwen2.5-coder:14b
-  # To switch back to free Gemini, replace the harness above with this (and put the key in .env, or in
-  # the GitHub secret FACTORY_GEMINI_API_KEY / GEMINI_API_KEY):
-  #   harness:
-  #     type: gemini
-  #     model: gemini-3.8-flash
-  #     auth: { source: secret, secretName: GEMINI_API_KEY }
-  runner: linux
-# Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them):
-#   x-max-turns        most turns (one model call plus its tool calls) the agent loop may take. For Gemini CLI
-#                      the runtime passes it as model.maxSessionTurns; the other agent programs have no such setting.
+# Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them;
+# the code for each is in factory-runtime/extensions/):
+#   x-max-turns        most turns (one model call plus its tool calls) the agent loop may take.
 #   x-token-budget     most INPUT tokens a stage may use over all its attempts, checked by the
 #                      "token-budget" check. Each turn resends the whole conversation, so input grows fastest.
 #                      Ollama reports it as prompt_eval_count. Local tokens cost nothing, so this is only a guard
@@ -49,7 +37,6 @@ workerDefaults:
 #                      7B one was, so implement gets 60 minutes). 15 when not set.
 #   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
 #                      run_tests, so triage and handoff cannot change files. Off when not set.
-#   x-fallback-model   backup model for when the stage's model is unavailable. Not used here: one model only.
 # Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
 # token-budget is listed first: a stage that is over budget stops there and is not retried.
 # implement reads the most and has a second attempt, so it is the largest. handoff only summarises.

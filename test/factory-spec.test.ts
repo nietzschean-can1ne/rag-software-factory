@@ -60,8 +60,8 @@ describe("the factory/ definition", () => {
     const { tree, problems } = loadFactoryTree(FACTORY_ROOT);
     expect(problems).toEqual([]);
     expect([...tree.workers.keys()]).toEqual(["foreman", "implementer", "test-writer"]);
-    expect([...tree.automations.keys()]).toEqual(["intake"]);
-    expect([...tree.runners.keys()]).toEqual(["linux"]);
+    expect(tree.automations.size).toBe(0);
+    expect(tree.runners.size).toBe(0);
   });
 
   it("tells the test writer never to write a test that passes just to avoid writing a good one", () => {
@@ -71,9 +71,9 @@ describe("the factory/ definition", () => {
     );
   });
 
-  it("names secrets only, never their values", () => {
+  it("lists no secrets: the model runs on this computer and needs no key", () => {
     const { tree } = loadFactoryTree(FACTORY_ROOT);
-    expect(tree.factory.secrets).toEqual(["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
+    expect(tree.factory.secrets).toBeUndefined();
   });
 });
 

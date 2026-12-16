@@ -23,15 +23,16 @@ import {
   tailLines,
 } from "./agent-log.ts";
 import {
-  acceptancePath,
   branchProblems,
   type CheckName,
   type CheckResult,
   type CommandResult,
   commandRunner,
-  compileErrors,
   runChecks,
 } from "./checks.ts";
+import { acceptancePath } from "./extensions/acceptance-test.ts";
+import { compileGate } from "./extensions/compile-gate.ts";
+import { missingNextRepair } from "./extensions/missing-next-repair.ts";
 import {
   DEFAULT_TIMEOUT_MINUTES,
   type Harness,
@@ -144,13 +145,6 @@ function choiceInstructions(edges: Edges): string {
   const options = edges.map((edge) => `- \`${edge.stage}\`: ${edge.when}`).join("\n");
   const names = edges.map((edge) => edge.stage).join(" or ");
   return `\n\n## Choose the next stage\nChoose one:\n${options}\n\nFirst write one sentence saying why you chose it. Then end your answer with exactly one line: NEXT: <stage>, where <stage> is ${names}.`;
-}
-
-/** The short follow-up sent once when an answer names no valid next stage. */
-export function nextStageReminder(edges: Edges): string {
-  if (typeof edges === "string") return "";
-  const names = edges.map((edge) => edge.stage).join(", ");
-  return `End with exactly one line: NEXT: <one of the allowed stages: ${names}>`;
 }
 
 /**
@@ -399,14 +393,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                       mustWriteFile: checks.includes("files-changed"),
                       // The acceptance test must compile before it is judged on failing.
                       ...(checks.includes("acceptance-test-fails")
-                        ? {
-                            finalCheck: async () => {
-                              const path = acceptancePath(issueNumber);
-                              // Same formatting as the repository, or `npm run verify` (lint) could never pass.
-                              await runCommand(`npx biome check --write ${path}`);
-                              return compileErrors(path, runCommand);
-                            },
-                          }
+                        ? { finalCheck: compileGate(acceptancePath(issueNumber), runCommand) }
                         : {}),
                       testCommand: checks.includes("acceptance-test-fails")
                         ? `npx vitest run ${acceptancePath(issueNumber)}`
@@ -414,11 +401,10 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
                       ...(typeof edgesOf(stage) === "string"
                         ? {}
                         : {
-                            repair: {
-                              accepts: (answer: string) =>
-                                nextStage(edgesOf(stage), answer) !== null,
-                              ask: nextStageReminder(edgesOf(stage)),
-                            },
+                            repair: missingNextRepair(
+                              edgesOf(stage),
+                              (answer) => nextStage(edgesOf(stage), answer) !== null,
+                            ),
                           }),
                     });
                     const done: HarnessResult =
