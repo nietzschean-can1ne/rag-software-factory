@@ -141,13 +141,12 @@ function checkStages(stages: Mapping, siblings: Set<string>, out: string[]) {
 }
 
 /** Everything in a valid Factory tree that this runtime cannot honour. Empty means it can run. */
-/** The GitHub events .github/workflows/factory.yml (and factory-retry.yml) start the factory for. */
+/** The GitHub events .github/workflows/factory.yml start the factory for. */
 const GITHUB_EVENTS = [
   "issue_labeled",
   "issue_edited",
   "issue_comment_created",
   "workflow_dispatch",
-  "push",
 ];
 
 export function unsupportedFeatures(tree: FactoryTree): string[] {

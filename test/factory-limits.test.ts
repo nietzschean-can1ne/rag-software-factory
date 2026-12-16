@@ -13,7 +13,6 @@ import {
 } from "../factory-runtime/harness.ts";
 import { runProcess } from "../factory-runtime/process.ts";
 import { issueComment, usageTable, writeReports } from "../factory-runtime/report.ts";
-import { decideRetry, RATE_LIMITED, runMarker } from "../factory-runtime/retry.ts";
 import { runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
@@ -212,22 +211,6 @@ describe("rate limits", () => {
       ),
     ).rejects.toThrow("day");
     expect(calls).toBe(1);
-  });
-
-  it("does not count a rate-limited run as an automatic try", () => {
-    const bot = (body: string) => ({ author: "github-actions[bot]", body });
-    // The second automatic try (auto=2) was stopped by the limit: the next push is try 2 again.
-    const limited = [bot(runMarker(2, "aaa", RATE_LIMITED))];
-    expect(decideRetry(limited, "bbb")).toEqual({ action: "run", auto: 2 });
-    // A third try that failed normally does count, and then the factory waits.
-    expect(decideRetry([bot(runMarker(3, "aaa"))], "bbb")).toMatchObject({ action: "wait" });
-    // The limit on a person-started run (auto=0) leaves the first automatic try for later.
-    expect(decideRetry([bot(runMarker(0, "aaa", RATE_LIMITED))], "bbb")).toEqual({
-      action: "run",
-      auto: 1,
-    });
-    // Still one try per main commit.
-    expect(decideRetry(limited, "aaa")).toMatchObject({ action: "skip" });
   });
 });
 

@@ -13,14 +13,13 @@
 # start it: every way of starting a run below needs write access to the repository (or, for a new
 # issue, an author who is the owner, a member or a collaborator), and ci.yml never uses it.
 #
-# Six things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
+# Five things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
 #   0. a trusted person opens an issue (handled by the `Decide a new issue` step below),
 #   1. the `factory` label is added to an issue,
 #   2. an issue labelled `factory` and `factory: needs info` is edited (fixing the ticket),
 #   3. someone trusted comments exactly `/factory` on an issue labelled `factory` (manual retry),
-#   4. the "Run workflow" button in the Actions tab (workflow_dispatch, with the issue number),
-#   5. a push to main, through factory-retry.yml, which starts this workflow for `factory: failed`
-#      issues (workflow_dispatch again, with auto_attempt set).
+#   4. the "Run workflow" button in the Actions tab (workflow_dispatch, with the issue number).
+# There is no automatic retry: to try again, comment /factory.
 name: Factory
 
 on:
@@ -33,11 +32,6 @@ on:
       issue:
         description: Issue number to build
         required: true
-        type: string
-      auto_attempt:
-        description: Leave at 0. The automatic retry on main sets this to count its tries.
-        required: false
-        default: "0"
         type: string
 
 # Each job asks for what it needs (below). Nothing else.
@@ -64,7 +58,6 @@ jobs:
     outputs:
       start: ${{ steps.decide.outputs.start || steps.decide-new.outputs.start }}
       issue: ${{ steps.decide.outputs.issue || steps.decide-new.outputs.issue }}
-      auto: ${{ steps.decide.outputs.auto || steps.decide-new.outputs.auto }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,7 +85,7 @@ jobs:
           case "${ASSOCIATION}" in
             OWNER|MEMBER|COLLABORATOR)
               echo "Starting a run for the new issue #${ISSUE_NUMBER}"
-              printf 'start=true\nissue=%s\nauto=0\n' "${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+              printf 'start=true\nissue=%s\n' "${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Not starting: the author is not the owner, a member or a collaborator (${ASSOCIATION})"
@@ -132,7 +125,6 @@ jobs:
       cancel-in-progress: false
     env:
       ISSUE: ${{ needs.gate.outputs.issue }}
-      AUTO_ATTEMPT: ${{ needs.gate.outputs.auto }}
       GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -215,16 +207,6 @@ jobs:
             printf '\nDraft pull request: %s\n' "${{ steps.pr.outputs.url }}" >> comment.md
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
-          # The hidden marker the main-push retry reads to count tries (factory-runtime/retry.ts).
-          # A run the model's usage limit stopped says so (reason=rate-limited), and one the model
-          # service being down stopped says reason=model-unavailable. Neither is counted.
-          reason=""
-          if [ -f "${dir}/result.json" ] && [ "$(node -p "Boolean(require('./${dir}/result.json').rateLimited)")" = "true" ]; then
-            reason="rate-limited"
-          elif [ -f "${dir}/result.json" ] && [ "$(node -p "Boolean(require('./${dir}/result.json').modelUnavailable)")" = "true" ]; then
-            reason="model-unavailable"
-          fi
-          printf '\n%s\n' "$(node factory-runtime/retry.ts marker "${AUTO_ATTEMPT}" "${GITHUB_SHA}" "${reason}")" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md
 
       # Exactly one status label: done, needs info (ticket or model problem) or failed (the

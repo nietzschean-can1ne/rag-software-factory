@@ -6,7 +6,6 @@
  * event file GitHub writes, so no issue or comment text goes through a shell command.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { MAX_AUTO_ATTEMPTS } from "./retry.ts";
 import { TRUSTED_AUTHORS } from "./ticket.ts";
 
 /** The parts of GitHub's event payload this file reads. */
@@ -22,11 +21,10 @@ export interface EventPayload {
     pull_request?: unknown;
   };
   comment?: { body: string; author_association: string };
-  inputs?: { issue?: string; auto_attempt?: string };
+  inputs?: { issue?: string };
 }
 
-export type Trigger =
-  { start: true; issue: number; auto: number } | { start: false; reason: string };
+export type Trigger = { start: true; issue: number } | { start: false; reason: string };
 
 /** A comment that asks for a run: exactly `/factory`, ignoring spaces and blank lines around it. */
 export function isFactoryCommand(body: string): boolean {
@@ -43,12 +41,10 @@ export function decideTrigger(eventName: string, payload: EventPayload): Trigger
   const { issue } = payload;
 
   if (eventName === "workflow_dispatch") {
-    // The Run workflow button (people with write access only) and the main-push retry.
+    // The Run workflow button (people with write access only).
     const number = Number(payload.inputs?.issue);
     if (!Number.isInteger(number) || number <= 0) return no("the issue input is not a number");
-    const auto = Number(payload.inputs?.auto_attempt ?? 0);
-    const valid = Number.isInteger(auto) && auto >= 0 && auto <= MAX_AUTO_ATTEMPTS;
-    return { start: true, issue: number, auto: valid ? auto : 0 };
+    return { start: true, issue: number };
   }
 
   if (!issue || issue.pull_request) return no("not an issue");
@@ -56,7 +52,7 @@ export function decideTrigger(eventName: string, payload: EventPayload): Trigger
   if (eventName === "issues" && payload.action === "labeled") {
     // GitHub lets only people with write access add labels.
     if (payload.label?.name !== "factory") return no("not the factory label");
-    return { start: true, issue: issue.number, auto: 0 };
+    return { start: true, issue: issue.number };
   }
 
   if (eventName === "issues" && payload.action === "edited") {
@@ -73,7 +69,7 @@ export function decideTrigger(eventName: string, payload: EventPayload): Trigger
     ) {
       return no("the author is not a trusted person");
     }
-    return { start: true, issue: issue.number, auto: 0 };
+    return { start: true, issue: issue.number };
   }
 
   if (eventName === "issue_comment" && payload.action === "created") {
@@ -82,7 +78,7 @@ export function decideTrigger(eventName: string, payload: EventPayload): Trigger
     if (!TRUSTED_AUTHORS.includes(payload.comment.author_association)) {
       return no("the commenter is not trusted");
     }
-    return { start: true, issue: issue.number, auto: 0 };
+    return { start: true, issue: issue.number };
   }
 
   return no("event not handled");
@@ -103,8 +99,6 @@ if (import.meta.main) {
       ? `Starting a run for issue #${trigger.issue}`
       : `Not starting: ${trigger.reason}`,
   );
-  const lines = trigger.start
-    ? [`start=true`, `issue=${trigger.issue}`, `auto=${trigger.auto}`]
-    : [`start=false`];
+  const lines = trigger.start ? [`start=true`, `issue=${trigger.issue}`] : [`start=false`];
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `${lines.join("\n")}\n`);
 }

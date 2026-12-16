@@ -4,15 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isTemporaryError, retryTemporary } from "../factory-runtime/harness.ts";
 import { STATUS_LABELS, statusLabel, writeReports } from "../factory-runtime/report.ts";
-import {
-  BOT_LOGIN,
-  decideRetry,
-  type IssueComment,
-  MAX_AUTO_ATTEMPTS,
-  parseComments,
-  runMarker,
-  waitingComment,
-} from "../factory-runtime/retry.ts";
 import type { RunResult, RunStatus } from "../factory-runtime/run.ts";
 import { decideTrigger, type EventPayload, isFactoryCommand } from "../factory-runtime/trigger.ts";
 
@@ -50,52 +41,6 @@ describe("status labels", () => {
   });
 });
 
-const bot = (body: string): IssueComment => ({ author: BOT_LOGIN, body });
-const report = (auto: number, main: string) => bot(`**Factory run**\n\n${runMarker(auto, main)}`);
-
-describe("automatic retry decisions", () => {
-  it("starts the first automatic try when the factory has not reported", () => {
-    expect(decideRetry([], "aaa")).toEqual({ action: "run", auto: 1 });
-  });
-
-  it("counts up from the last marker, on a new main commit", () => {
-    expect(decideRetry([report(0, "aaa")], "bbb")).toEqual({ action: "run", auto: 1 });
-    expect(decideRetry([report(1, "aaa"), report(2, "bbb")], "ccc")).toEqual({
-      action: "run",
-      auto: 3,
-    });
-  });
-
-  it("skips when the last attempt already used this main commit", () => {
-    expect(decideRetry([report(1, "aaa")], "aaa")).toMatchObject({ action: "skip" });
-  });
-
-  it("waits for the owner after the maximum number of automatic tries", () => {
-    const decision = decideRetry([report(MAX_AUTO_ATTEMPTS, "aaa")], "bbb");
-    expect(decision).toEqual({ action: "wait", comment: waitingComment() });
-  });
-
-  it("stays quiet once it has said it is waiting, until a person starts a new run", () => {
-    const waiting = bot(waitingComment());
-    expect(decideRetry([report(3, "aaa"), waiting], "bbb")).toMatchObject({ action: "skip" });
-    // A manual run writes auto=0, which resets the count.
-    expect(decideRetry([report(3, "aaa"), waiting, report(0, "bbb")], "ccc")).toEqual({
-      action: "run",
-      auto: 1,
-    });
-  });
-
-  it("ignores markers written by anyone but the bot", () => {
-    const fake: IssueComment = { author: "someone", body: runMarker(3, "aaa") };
-    expect(decideRetry([fake], "bbb")).toEqual({ action: "run", auto: 1 });
-  });
-
-  it("reads comments from the JSON lines gh prints", () => {
-    const lines = `${JSON.stringify(bot("one"))}\n${JSON.stringify(bot("two"))}\n`;
-    expect(parseComments(lines)).toEqual([bot("one"), bot("two")]);
-  });
-});
-
 describe("/factory comment matcher", () => {
   it("matches only the exact command", () => {
     expect(isFactoryCommand("/factory")).toBe(true);
@@ -121,7 +66,7 @@ describe("which events start the factory", () => {
   it("starts on the factory label only", () => {
     const labeled = (name: string) =>
       decideTrigger("issues", { action: "labeled", label: { name }, issue: issue([name]) });
-    expect(labeled("factory")).toEqual({ start: true, issue: 12, auto: 0 });
+    expect(labeled("factory")).toEqual({ start: true, issue: 12 });
     expect(labeled("factory: done")).toMatchObject({ start: false });
   });
 
@@ -129,7 +74,7 @@ describe("which events start the factory", () => {
     const edited = (labels: string[], sender = { login: "author", type: "User" }, extra = {}) =>
       decideTrigger("issues", { action: "edited", sender, issue: issue(labels, extra) });
     const waiting = ["factory", "factory: needs info"];
-    expect(edited(waiting)).toEqual({ start: true, issue: 12, auto: 0 });
+    expect(edited(waiting)).toEqual({ start: true, issue: 12 });
     expect(edited(["factory"])).toMatchObject({ start: false });
     expect(edited(["factory: needs info"])).toMatchObject({ start: false });
     expect(
@@ -147,7 +92,7 @@ describe("which events start the factory", () => {
         comment: { body, author_association: association },
         issue: issue(labels, extra),
       });
-    expect(comment("/factory", "OWNER")).toEqual({ start: true, issue: 12, auto: 0 });
+    expect(comment("/factory", "OWNER")).toEqual({ start: true, issue: 12 });
     expect(comment(" /factory\n", "COLLABORATOR")).toMatchObject({ start: true });
     expect(comment("/factory", "MEMBER")).toMatchObject({ start: true });
     expect(comment("/factory", "NONE")).toMatchObject({ start: false });
@@ -159,21 +104,18 @@ describe("which events start the factory", () => {
     });
   });
 
-  it("starts from the Run workflow button, carrying the automatic try count", () => {
+  it("starts from the Run workflow button with an issue number", () => {
     expect(decideTrigger("workflow_dispatch", { inputs: { issue: "5" } })).toEqual({
       start: true,
       issue: 5,
-      auto: 0,
     });
-    expect(
-      decideTrigger("workflow_dispatch", { inputs: { issue: "5", auto_attempt: "2" } }),
-    ).toEqual({ start: true, issue: 5, auto: 2 });
-    expect(
-      decideTrigger("workflow_dispatch", { inputs: { issue: "5", auto_attempt: "99" } }),
-    ).toMatchObject({ auto: 0 });
     expect(decideTrigger("workflow_dispatch", { inputs: { issue: "five" } })).toMatchObject({
       start: false,
     });
+  });
+
+  it("does not start on a push to main: the automatic retry is gone", () => {
+    expect(decideTrigger("push", {})).toMatchObject({ start: false });
   });
 });
 

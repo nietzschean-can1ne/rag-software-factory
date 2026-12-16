@@ -10,7 +10,6 @@ import {
 } from "../factory-runtime/harness.ts";
 import { runProcess } from "../factory-runtime/process.ts";
 import { issueComment, writeReports } from "../factory-runtime/report.ts";
-import { decideRetry, MODEL_UNAVAILABLE, runMarker } from "../factory-runtime/retry.ts";
 import { runBlueprint } from "../factory-runtime/run.ts";
 import { geminiFactoryRoot } from "./helpers/geminiFactory.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
@@ -133,14 +132,5 @@ describe("model unavailable: the blueprint", () => {
       readFileSync(result.eventsFile.replace("events.jsonl", "result.json"), "utf8"),
     );
     expect(written).toMatchObject({ label: "factory: failed", modelUnavailable: true });
-  });
-
-  it("does not count a model-unavailable run as an automatic try", () => {
-    const bot = (body: string) => ({ author: "github-actions[bot]", body });
-    expect(decideRetry([bot(runMarker(2, "aaa", MODEL_UNAVAILABLE))], "bbb")).toEqual({
-      action: "run",
-      auto: 2,
-    });
-    expect(decideRetry([bot(runMarker(3, "aaa"))], "bbb")).toMatchObject({ action: "wait" });
   });
 });
