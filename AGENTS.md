@@ -7,7 +7,6 @@ Moonbeam Bakery Assistant: a small TypeScript retrieval-augmented generation (RA
 | Command                                                   | What it does                                                    |
 | --------------------------------------------------------- | --------------------------------------------------------------- |
 | `npm run verify`                                          | **Run this before you finish.** typecheck + lint + test + build |
-| `npm run factory -- <issue#>`                             | Software factory, one-shot run (milestone 1; needs a Gemini key; humans only) |
 | `npm run open-factory -- <issue#> --unsandboxed`          | The Open Factory Spec (OFS) runtime on a personal computer (needs the agent program and its key; humans only). Inside GitHub Actions `--unsandboxed` is not needed (`GITHUB_ACTIONS=true`) |
 | `npm test`                                                | `test:unit`, then the browser test and a screenshot gallery (`screenshots/<branch>-<commit>/index.html`, opened locally unless `CI` (continuous integration, the automatic checks on GitHub) or `NO_OPEN` is set); needs `npx playwright install chromium` |
 | `npm run test:unit`                                       | Vitest, fast and offline (fake Gemini and Ollama servers); what `verify` and the CI `check` job run |
@@ -45,7 +44,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 | `src/ask.ts`        | Command-line wrapper around `answerQuestion`                                          |
 | `src/usage.ts`, `src/show-usage.ts` | `usage.ts`: `recordUsage` (called only from `llm.ts`; appends a line to `data/usage.jsonl`, never throws) and the log reader and daily sums; `show-usage.ts` is `npm run usage`. Counts only this app's calls on this computer; factory token counts are separate (`docs/factory-guide.md`) |
 | `src/telemetry.ts`  | OpenTelemetry: `startTelemetry` (from settings), `initTelemetry`, `withSpan`, `setContent`; also sends spans to Langfuse US when both `LANGFUSE_*` keys are set (plain OTLP, no Langfuse package: `docs/design/monitoring.md`) |
-| `factory/`          | Software factory milestone 1: `run.ts` (flow), `ticket.ts`, `context.ts`, `llm.ts` (shared provider settings), `agent.ts`, `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`, `prompts/system.md`; design in `docs/design/factory.md` |
+| `factory/`          | Shared factory helpers still used by `factory-runtime/`: `ticket.ts` (`fetchIssue`), `gates.ts` (= `npm run verify`), `guard.ts`, `events.ts`; design in `docs/design/factory.md` |
 | `public/index.html` | The chat page (plain HTML and JavaScript)                                             |
 | `bakery-docs/`      | The fictional bakery's documents: the only knowledge the app has                      |
 | `browser/`          | Playwright browser test (`app.spec.ts`); the normal CI (`ci.yml`, Ubuntu only) no longer runs it or posts screenshots (off since 2026-12-15 for speed). The full checks (Ubuntu, Windows and macOS plus browser screenshots) are `.github/workflows/ci-full.yml`, started by hand: Actions tab, CI (full), Run workflow, or `gh workflow run ci-full.yml --ref <branch>`; needs `GEMINI_API_KEY` |
@@ -62,7 +61,7 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 
 ## Rules
 
-- The fast Vitest suite (`npm run test:unit`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, `fakeOllama.ts` or `fakeModel.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
+- The fast Vitest suite (`npm run test:unit`) must pass **offline** and stay fast, free and deterministic (it must work for forks without a key): use `test/helpers/fakeGemini.ts`, or `fakeOllama.ts`, never a real service. The browser test and real smoke checks use real Gemini when `GEMINI_API_KEY` is available and fall back to the fake when it is not. Never print, log, screenshot or commit the key.
 - The `screenshots` branch only hosts pull request pictures; never merge it into `main`.
 - Keep `answerQuestion` the single path for answering; the server and the command line must not diverge.
 - Each provider uses its company's standard key name (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`); the factory reads the same settings. Any new key must also be added to the hidden-key test in `test/factory-gates.test.ts`.
@@ -71,5 +70,5 @@ Node 26. TypeScript runs directly with Node's built-in type stripping, so:
 - Keep dependencies minimal. Adding a runtime dependency needs a stated reason in the pull request.
 - Change `bakery-docs/` content only when the ticket asks for it; tests and the README quote it.
 - Do not edit existing tests or `test/acceptance/` to make a failing check pass; fix the code.
-- `factory/` is protected: the factory itself must never edit it, and tests for it use only the fake model (`test/helpers/fakeModel.ts`) and throwaway git repositories. Never run `npm run factory` or `npm run open-factory` in tests or CI.
+- `factory/` is protected: the factory itself must never edit it, and tests for it use only the fake Ollama server and throwaway git repositories. Never run `npm run open-factory` in tests or CI.
 - Keep pull requests small and describe what was verified.
