@@ -1,12 +1,12 @@
 # Design proposal: rebuild the factory on the Open Factory Spec
 
-Status: **approved by the owner (2026-12-14). Phases 1 and 2 are built** (the definition files in `factory/`, their schema check, and the runtime core that runs them on this computer); later phases are not built yet. **Which factory is current:** the factory is being rebuilt on this spec. The new runtime (`npm run open-factory`, in `factory-runtime/`) now runs the spec files, but it is a first core and has never been run for real; the milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) still works beside it. The Open Factory Spec design is the direction.
+Status: **approved by the owner (2026-12-14) and built.** The factory is described by the Open Factory Spec files in `factory/`, run by `factory-runtime/` (`npm run open-factory`), and started on GitHub by `.github/workflows/factory.yml` on the owner's own computer. The old milestone 1 factory (`npm run factory`) is deleted. Sections 2 to 5 below were rewritten to describe what is built; decisions that no longer hold are marked **(replaced)** and say what replaced them.
 
 Like the other design files, this one is written for students. Every abbreviation is spelled out the first time it appears.
 
 ## 1. Why we are doing this
 
-Milestone 1 works, but only for us: its whole flow is hard-coded in TypeScript, it talks to one model provider, it runs on the student's own computer, and every ticket must contain test code. The owner decided to rebuild it on the **Open Factory Spec**, an open, declarative file format for software factories published by Warp under the MIT License.
+Milestone 1 worked, but only for us: its whole flow was hard-coded in TypeScript, it talked to one model provider, and every ticket had to contain test code. The owner decided to rebuild it on the **Open Factory Spec**, an open, declarative file format for software factories published by Warp under the MIT License.
 
 - **Spec repository:** <https://github.com/warpdotdev/open-factory-spec>
 - **Version we target:** `0.2.0`, pinned to commit `cc7327b088b68f45a84b41153f2b9d6882b5b4cd` (14 December 2026). The spec is young and changes often, so we pin a commit and upgrade on purpose.
@@ -14,8 +14,8 @@ Milestone 1 works, but only for us: its whole flow is hard-coded in TypeScript, 
 What we gain:
 
 1. **Portability.** The factory becomes a set of YAML and Markdown files. The same files can be copied into another repository, and any runtime that follows the spec can run them.
-2. **Any model.** Each worker names its harness (the agent program) and model. We support three from the start.
-3. **Isolation.** Work runs in a sandbox in the cloud, not on the student's computer.
+2. **Any model.** Each worker names its harness (the agent program) and model. Today every worker uses our Ollama harness (OF5).
+3. **Isolation.** Work runs in a separate git worktree on its own branch, never in the student's own files.
 4. **A shared vocabulary.** Workers, stages, gates, automations, runners and scorers mean the same thing here as in the wider industry.
 
 ## 2. Decisions
@@ -34,25 +34,23 @@ Each decision lists what we gave up, as in `factory.md`.
 - **Why:** people who file issues do not write code. This matches the spec, where a task is a prompt plus success criteria written in prose.
 - **What we gave up:** the test is no longer written by an independent person. Decision OF6 sets the rules that keep it honest.
 
-### OF3. Codespaces is the recommended way to work on the factory
+### OF3. Runs happen on the owner's own computer **(replaced)**
 
-- **Decision:** the repository gets a dev container definition (`.devcontainer/devcontainer.json`): Node 26, the GitHub command line (`gh`) and the project's dependencies. To write tickets, run and change the factory, students open the repository in **GitHub Codespaces** (a ready-made computer in the browser) and install nothing. Running the bakery app itself stays local (see the Ollama point below). Installing everything locally stays documented as the fallback.
-- **Why:** the fewer things a student downloads, the fewer setups break.
-- **What we gave up:** personal GitHub accounts get about 120 free Codespaces core hours a month (about 60 hours on the smallest machine); organization accounts get none. Students should set a $0 spending limit.
-- **Ollama is optional:** the bakery app now uses Gemini by default; **Ollama** (the local model server) is only needed with `LLM_PROVIDER=ollama`, and is too slow in a small Codespace without a graphics processor. Codespaces is for the factory, which does not need Ollama (section 8).
+- **Decision:** we first planned GitHub Codespaces (a ready-made computer in the browser) and GitHub-hosted runners. Neither was built. A run is started by `.github/workflows/factory.yml` on a **self-hosted runner** (a GitHub Actions program on the owner's own PC), next to a local Ollama.
+- **Why:** a local model needs the local graphics hardware and memory, costs nothing and needs no key; hosted runners cannot reach it.
+- **What we gave up:** the PC must be on with the runner running, and the runner executes workflow files as the owner, so the repository should be private and only trusted people can start a run (OF9). The normal CI (`ci.yml`) stays on GitHub's Ubuntu machines.
 
-### OF4. Runners are GitHub Actions jobs using the same container image
+### OF4. No runner image, no devcontainer **(replaced)**
 
-- **Decision:** the spec's `runners/linux.yaml` names a Docker image. Factory runs execute as **GitHub Actions** jobs inside that image. The image is built from the same dev container definition as Codespaces, so the student's environment and the factory's sandbox are identical.
-- **Why:** GitHub Actions is free for public repositories, already holds our continuous integration (CI), keeps secrets out of files, and gives each run a fresh, throwaway machine.
-- **What we gave up:** runs need GitHub. There is no offline factory any more (tests stay fully offline).
+- **Decision:** the spec's `runners/` and `automations/` folders are not used and their files are deleted. What starts a run is the workflow, `.github/workflows/factory.yml` (a new issue, the `factory` label, or a `/factory` comment, decided by `factory-runtime/trigger.ts`). There is no `.devcontainer` and no custom image.
+- **Why:** the runtime does not honour what it cannot enforce (OF1), and the self-hosted runner makes a runner definition meaningless.
+- **What we gave up:** the factory is less portable than a full spec tree; another runtime would need its own trigger.
 
-### OF5. Three harnesses: Claude Code, Codex and Gemini
+### OF5. One harness: our own Ollama agent loop **(replaced)**
 
-- **Decision:** the runtime supports the spec harness types `claude-code` (Anthropic's Claude Code), `codex` (OpenAI's Codex command line) and `gemini` (Google's Gemini command line). Each runs headless, without a person at the keyboard. The default is `gemini`, because it has a free tier; Claude Code and Codex are optional and are chosen per worker when someone wants them. Each worker may choose its own harness and model, as the spec allows, so plugging in another model later means editing one worker file, not the runtime.
-- **One Gemini model everywhere:** `workerDefaults.harness.model` in `factory/factory.yaml` is the same string as `GEMINI_CHAT_MODEL` in `src/providers/gemini.ts` (currently `gemini-3.5-flash-lite`), so the app and the factory call the same model. A YAML file cannot import a TypeScript constant, so **the two must be changed together** (the milestone 1 default in `factory/llm.ts` and `.env.example` too).
-- **Why:** the factory should work with any model; these three cover the major providers, and all three name `claude-code`, `codex` and `gemini` as example harness types in the spec.
-- **What we gave up:** Claude Code and Codex need a paid key or subscription. A harness the runtime does not know is refused (OF1).
+- **Decision:** we first planned three harnesses (Claude Code, Codex, Gemini). The factory now has **one**: our own agent loop, `factory-runtime/agent.ts`, calling a local **Ollama** with `qwen2.5-coder:14b`. The Gemini, Claude and Codex harness code, the backup model, the quota handling and the process-tree killer are deleted. The model is named once, in `workerDefaults` in `factory/factory.yaml`. Requests use `temperature: 0`, so the same issue gives the same result each run. The RAG app itself can still use Gemini, OpenAI, Claude or Ollama; the factory does not.
+- **Why:** it is free, needs no key, has no daily limit and works offline; far less code to maintain.
+- **What we gave up:** a local 14-billion-parameter model is slower and weaker than a hosted one, so tickets must be small and the checks do the judging.
 
 ### OF6. No approval step for the test; strict rules keep it honest instead
 
@@ -66,7 +64,7 @@ Each decision lists what we gave up, as in `factory.md`.
 
 ### OF7. Our automatic checks stay, and are renamed "checks"
 
-- **Decision:** after implementation, the runtime itself runs typecheck, lint, test and build (`npm run verify`), confirms the locked test was not changed, and enforces the protected-path rules. The model cannot skip these. They are declared in the factory definition under an `x-checks` extension field (the spec allows extra fields that start with `x-`). What milestone 1 called "gates" is renamed **checks**, because "gate" now means a human approval.
+- **Decision:** after implementation, the runtime itself runs typecheck, lint, test and build (`npm run verify`), confirms the locked test was not changed, and enforces the protected-path rules. The model cannot skip these. They are declared in the factory definition under an `x-checks` extension field (the spec allows extra fields that start with `x-`); the code for each is one small file in `factory-runtime/extensions/` (`token-budget`, `files-changed`, `acceptance-test`, `protected-paths`, `compile-gate`, plus `repeated-call-nudge` for the agent loop). What milestone 1 called "gates" is renamed **checks**, because "gate" now means a human approval.
 - **Why:** the spec mostly trusts the agent to run tests. Fixed checks are what make the result trustworthy, and they are the part of milestone 1 worth keeping.
 - **What we gave up:** another runtime that reads our files would ignore `x-checks` (that is how extensions work), so on that runtime the checks would have to live in the agent's instructions.
 
@@ -78,132 +76,129 @@ Each decision lists what we gave up, as in `factory.md`.
 
 ### OF9. Security rules
 
-- **Trusted authors only.** Runs start only for issues by the owner, organization members or collaborators, as today. The sandbox limits damage, but untrusted instructions are still untrusted.
-- **Secrets by name.** `factory.yaml` lists secret **names** (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`); the values live in the repository's GitHub Actions secrets. GitHub does not give these secrets to workflows started from forks.
+- **Trusted authors only.** Runs start only for issues by the owner, organization members or collaborators, as today. A separate worktree limits damage, but untrusted instructions are still untrusted.
+- **No secrets.** The factory needs no API key: its model is local. Checks run in a scrubbed environment (only a short allowed list of variables), so nothing secret reaches code the model wrote.
 - **Narrow tokens.** The GitHub token in a run may only write issues, pull requests and branches named `factory/*`.
-- **Network policy.** Each worker's `networkPolicy` allows only the hosts it needs (its model provider, GitHub, the npm registry). This limits what a tricked agent (prompt injection through issue text) could send out.
+- **Network policy.** `factory.yaml` lists the hosts a run needs (GitHub and the npm registry; Ollama is on localhost). The runtime does not enforce it yet, so it is documentation, not protection.
 - **MCP servers.** MCP (Model Context Protocol) servers give an agent extra tools. None are enabled at first; each one added later goes only to the worker that needs it.
 
 ## 3. How a run works
 
 ```text
-Issue written in plain words and labelled `factory`
-  └─ label "factory" added by a trusted person
-       └─ automation: GitHub Actions job starts in the runner image
-            └─ foreman: blueprint begins
-                 1. triage       is the ticket complete and in scope? (else: comment and stop)
-                 2. write-tests  test writer turns Given/When/Then into test/acceptance/issue-N.test.ts
-                                 runtime: the test must FAIL today (OF8)
-                                 the test is committed and locked
-                 3. implement    implementer edits src/ (and may add new tests)
-                                 runtime checks: verify + locked test unchanged + protected paths (OF7)
-                 4. handoff      draft pull request "Closes #N", summary comment on the issue
+Issue written in plain words (opened by a trusted person, labelled `factory`, or commented `/factory`)
+  └─ GitHub Actions job on the owner's self-hosted runner
+       └─ factory-runtime/run.ts: check the spec files, read the ticket, make a worktree
+            1. triage       ready, or needs info? (needs info: comment the list and stop)
+            2. write-tests  test writer turns the description into test/acceptance/issue-N.test.ts
+                            runtime: the test must FAIL today (OF8); it is committed and locked
+            3. implement    implementer edits src/ (and may add new tests)
+                            checks: token budget, files changed, protected paths,
+                            locked test unchanged, verify (OF7)
+            4. handoff      runs only after success: the model's short summary
+       └─ workflow: push `factory/issue-N`, open a draft pull request ("Closes #N") only if the run
+          finished, comment on the issue, set one status label, start `ci.yml` on the branch
 ```
 
-One GitHub Actions job runs the whole blueprint. Nothing is stored outside Git and GitHub: the locked test is committed on the branch `factory/issue-N`, and the issue holds the conversation. A failed check or a refusal becomes a comment on the issue, so a run is always visible on GitHub (milestone 1 left no trace there).
+**Routing is simple.** Triage decides only ready or needs info. Ready goes write-tests, implement, handoff, always in that order. There is no `NEXT:` line in the model's answer and no `x-on-check-failure`: a stage fails when its checks still fail after the second try, or when the agent's own final compile check still finds problems after 2 repairs ("giving up"). Whenever any stage fails, the run ends as *failed* and that stage's files are thrown away. Handoff is never reached after a failure, so its prompt never has to talk about failure.
+
+**The issue comment is built in code from facts**, not written by the model: a Result line, a Path line, a table of the stages, the checks, the changed files, any thrown-away files ("Thrown away (<stage> failed): <files>"; a failed stage keeps its token counts and lists its checks, including a failed `compile` check), "No pull request was opened" unless the run finished, and last a section headed "Summary written by the model (not checked)".
+
+**Labels:** `factory: done` (a pull request was opened), `factory: needs info` (only when triage says the ticket is not ready), `factory: failed` (checks failed, the factory crashed, or it refused something). Setting one removes the others.
+
+**No automatic retry.** The `factory-retry.yml` workflow and `retry.ts` were removed. A run starts only from a new issue, the `factory` label, a `/factory` comment, an edit of a `needs info` issue, or the *Run workflow* button.
+
+Nothing is stored outside Git and GitHub: the locked test is committed on the branch `factory/issue-N`, and the issue holds the conversation.
 
 ## 4. The files
 
-The spec tree lives in `factory/` (the definition: what the factory is). The code that runs it moves to `factory-runtime/` (the runtime: how any spec tree is run), so the runtime could later be reused in other repositories.
+`factory/` holds **only** what the Open Factory Spec asks for. `factory-runtime/` holds all the TypeScript that runs it, so the runtime could later be reused in other repositories. What we added beyond the spec lives in `factory-runtime/extensions/`, one file each, and is switched on in `factory.yaml` with `x-` keys (the spec ignores them).
 
 ```text
 factory/
-  factory.yaml                      schemaVersion, repository, workerDefaults, secrets, blueprint
+  factory.yaml                      schemaVersion, repository, workerDefaults, blueprint
   stages/triage.md                  stage prompts
   stages/write-tests.md
   stages/implement.md
   stages/handoff.md
-  workers/foreman/worker.md         coordinates the blueprint
-  workers/test-writer/worker.md     writes the acceptance test from the criteria
+  workers/foreman/worker.md         coordinates the blueprint (triage and handoff)
+  workers/test-writer/worker.md     writes the acceptance test
   workers/implementer/worker.md     writes the feature
-  automations/intake/automation.md  trigger: issue labelled "factory"
-  runners/linux.yaml                the Docker image built from .devcontainer/
-factory-runtime/                    our runtime (TypeScript), reused from milestone 1 where possible
-.devcontainer/devcontainer.json     Codespaces and runner image
-.github/workflows/factory.yml       runs factory-runtime for the two automations
+factory-runtime/
+  run.ts        the short main path       stage.ts      runs one stage and its checks
+  worktree.ts   the git work             harness.ts    starts the agent for a stage
+  agent.ts      the Ollama agent loop     report.ts     comment, labels, pull request text
+  checks.ts, gates.ts, guard.ts, events.ts, ticket.ts, trigger.ts, usage.ts, agent-log.ts
+  spec.ts, support.ts, spec-schemas/0.2.0/   the spec check (schemas copied unchanged, never edited)
+  extensions/   token-budget, files-changed, acceptance-test, protected-paths,
+                compile-gate, repeated-call-nudge   (our additions; each file says why)
+.github/workflows/factory.yml       runs factory-runtime on the self-hosted runner
 ```
 
-A first draft of the blueprint in `factory.yaml`:
+The blueprint in `factory/factory.yaml` (shortened; the file holds the real limits and comments):
 
 ```yaml
 schemaVersion: "0.2.0"
 name: moonbeam-factory
-repositories:
-  - owner: nietzschean-can1ne
-    name: rag-software-factory
-codeForges: [github]
-secrets: [GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY]
 workerDefaults:
-  harness:
-    type: gemini
-    model: gemini-3.5-flash-lite
-    auth: { source: secret, secretName: GEMINI_API_KEY }
-  runner: linux
+  harness: { type: ollama, model: qwen2.5-coder:14b }
 blueprint:
   worker: foreman
-  start:
-    to: triage
+  start: { to: triage }
   stages:
     triage:
       worker: foreman
       prompt: { file: stages/triage.md }
-      outputs: "'ready' or a list of what the ticket is missing."
+      x-read-only: true
       to:
         - stage: write-tests
           when: The ticket is ready.
-        - stage: handoff
+        - stage: end
           when: The ticket is incomplete or out of scope.
     write-tests:
       worker: test-writer
       prompt: { file: stages/write-tests.md }
-      outputs: The locked acceptance test file.
       to: implement
     implement:
       worker: implementer
       prompt: { file: stages/implement.md }
-      outputs: The changed files and the check results.
-      x-checks: [verify, locked-test-unchanged, protected-paths]
+      x-checks: [token-budget, files-changed, protected-paths, locked-test-unchanged, verify]
       to: handoff
     handoff:
       worker: foreman
       prompt: { file: stages/handoff.md }
+      x-read-only: true
       to: end
 ```
 
-This draft validates against the pinned `factory.schema.json` (checked with Ajv while writing this document). Worker, automation and runner files are drafted and validated in phase 1.
+Read `factory/factory.yaml` itself for the exact current shape.
 
-## 5. What we support, and when
+## 5. What we support
 
-| Spec part | Plan | Phase |
-| --- | --- | --- |
-| `factory.yaml`, workers, stages, blueprint | supported | 1-2 |
-| Blueprint `gates` (human approval) | supported by the runtime, not used by our blueprint (OF6) | 2 |
-| Harness types `claude-code`, `codex`, `gemini` | supported; other types refused | 2 |
-| Automations: GitHub `issue_labeled` | supported; other providers and cron refused | 3 |
-| Runners: Linux with `dockerImage` | supported (GitHub Actions); macOS and Windows refused | 3 |
-| Secrets by name, `networkPolicy` | supported | 3 |
-| MCP servers | refused at first; added per worker when needed | later |
-| Hooks | refused at first (our checks are `x-checks`) | later |
-| Webhooks | refused | later |
-| Scorers (a model grades finished runs) | planned | 5 |
-| Benchmarks (replay tasks at fixed commits) | planned | 5 |
+| Spec part | Status |
+| --- | --- |
+| `factory.yaml`, workers, stages, blueprint | supported |
+| Blueprint `gates` (human approval) | supported by the runtime, not used by our blueprint (OF6) |
+| Harness type | one: our own `ollama`; other types refused |
+| Automations and runners | not used (OF4); files deleted |
+| `networkPolicy` | written down, not enforced |
+| MCP servers, hooks, webhooks | refused |
+| Scorers (a model grades finished runs) and benchmarks (replay tasks at fixed commits) | planned, not built |
 
-## 6. Phases (one pull request each, `main` keeps working)
+## 6. History (one pull request each)
 
-0. **This design**, approved by the owner. Also: close PR #5 and carry its useful parts (blank issues off, `CONTRIBUTING.md`, the guide link) into phase 4.
-1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas. Nothing runs them yet. **Built:** `factory/factory.yaml`, `stages/`, `workers/` (foreman, test-writer, implementer), `automations/intake/`, `runners/linux.yaml`; `factory-runtime/spec.ts` checks them with Ajv and the spec's cross-file rules; `test/factory-spec.test.ts`.
-2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks, call the three harnesses. Tested offline with a fake harness, as today. **Built:** `support.ts` (the supported subset; anything else stops the run), `ticket.ts` (plain-language tickets), `harness.ts` (Claude Code, Codex and Gemini command lines and keys), `checks.ts` (the `x-checks`: test written, test real, test fails first, protected paths, locked test unchanged, verify), `run.ts` (`npm run open-factory -- <issue> --unsandboxed`). Each stage with checks gets one more attempt with the failure as feedback; when it still fails, `x-on-check-failure` names the stage to go to (handoff). An agent that names its next stage ends its answer with `NEXT: <stage>`. Until phase 3, runs are on the person's computer: runners and `networkPolicy` are not enforced, which is why the command needs `--unsandboxed`.
-3. **Cloud (status: workflow built, first run pending):** `.github/workflows/factory.yml` starts when the `factory` label is added to an issue, and runs `factory-runtime/run.ts` on a GitHub-hosted `ubuntu-latest` machine (a fresh virtual machine per run, which is the sandbox; the runtime does not need `--unsandboxed` when `GITHUB_ACTIONS=true`). It then pushes `factory/issue-N`, opens a draft pull request ("Closes #N" plus the handoff report), comments the result on the issue (also when triage hands back or checks fail, with no pull request in those cases), and uploads `.factory/runs/issue-N/` as an artifact. Retries and status (built with this phase): after each run the workflow sets one label, `factory: done`, `factory: needs info` or `factory: failed` (`statusLabel` in `report.ts`, written to `.factory/runs/issue-N/result.json`). Besides the label, the workflow starts on an edit of a `factory` + `factory: needs info` issue, a `/factory` comment by a trusted person (`trigger.ts` decides), the *Run workflow* button, and, through `factory-retry.yml`, on every push to `main` for `factory: failed` issues (at most 3 automatic tries, counted by a hidden marker in the factory's own issue comment, `retry.ts`). `harness.ts` retries model calls that fail with HTTP 429 or a network error twice. Because pull requests opened with `GITHUB_TOKEN` do not start `pull_request` workflows, the workflow starts `ci.yml` on the new branch with `workflow_dispatch` (the checks then show on the pull request, same commit). Safeguards: `branchProblems` in `checks.ts` checks every file the whole run committed (stages without checks, such as handoff, included) before the run can count as finished, and dispatched CI runs get no `GEMINI_API_KEY`, so model-written branch code never runs with the key. Secrets: `GEMINI_API_KEY` required, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` optional. Not done yet: the dev container, a custom runner image, and `networkPolicy` enforcement (the runner is a plain GitHub-hosted machine, so outbound network is not restricted).
-4. **Guide and contribution docs**, `CONTRIBUTING.md`, rewritten guide and README section 11, AGENTS.md. Milestone 1 code is removed here.
-5. **Scorers and benchmarks.**
+0. **This design**, approved by the owner.
+1. **Definition files** in `factory/` plus a test that validates them against the pinned spec schemas.
+2. **Runtime core** in `factory-runtime/`: read the tree, refuse unsupported fields, run the blueprint stage by stage, run the checks.
+3. **GitHub Actions workflow** (`factory.yml`) on a self-hosted runner, with status labels, `/factory` comments and `ci.yml` started on the new branch with `workflow_dispatch` (pull requests opened with `GITHUB_TOKEN` start no workflows). `branchProblems` in `checks.ts` checks every file the whole run committed before the run can count as finished.
+4. **Simplification (pull requests 41 to 47):** milestone 1 deleted; Ollama as the only provider; routing reduced to ready or needs info; the comment built from facts; our additions moved to `factory-runtime/extensions/`; spec files kept apart from TypeScript; automatic retry removed for now.
+5. **Later:** scorers and benchmarks.
 
-## 7. What happens to milestone 1
+## 7. What happened to milestone 1
 
-Reused, moved into `factory-runtime/`: ticket parsing (without the test field), the protected-path guard, the checks (today's gates), the event log, tracing spans, the offline fake model. Replaced: the fixed flow in `run.ts`, the single model call in `agent.ts` and `llm.ts` (now harnesses), and running on the student's computer.
+Reused, moved into `factory-runtime/`: ticket parsing (without the test field), the protected-path guard, the checks (today's gates), the event log, tracing spans, the offline fake model. Deleted: the fixed flow, the single model call and its SEARCH/REPLACE format, the issue form and the `npm run factory` command.
 
 ## 8. Decided by the owner
 
-- **Folder layout:** `factory/` is the spec's Factory root, laid out exactly as the spec's directory tree (`factory.yaml`, `stages/`, `workers/`, `automations/`, `runners/`, and later `skills/`, `webhooks/`, `scorers/`, `benchmarks/`). It holds only spec files. The TypeScript that runs it lives in `factory-runtime/`.
-- **Ollama and Codespaces:** the bakery app uses Gemini by default; Ollama is optional and runs **locally** if a student chooses it. Codespaces is the recommended place to work on and run the **factory**, which never needs Ollama (its tests use a fake Gemini server, `test/helpers/fakeGemini.ts`). The dev container therefore does not install Ollama.
-- **Schema checking:** **Ajv**, as a development-only dependency, validates every file in `factory/` against the spec's own pinned JSON Schema files. Zod cannot read them (Zod 4.6's `z.fromJSONSchema` does not support the if/then rules the spec uses). Zod still checks our own data: tickets and model replies.
-
+- **Folder layout:** `factory/` holds only spec files; the TypeScript lives in `factory-runtime/`.
+- **Ollama:** it is the factory's only model provider. The bakery app may still use Gemini (its default), but its tests and the factory's tests use fake servers (`test/helpers/fakeGemini.ts`, `fakeOllama.ts`), never a real model.
+- **Schema checking:** **Ajv**, as a development-only dependency, validates every file in `factory/` against the spec's own pinned JSON Schema files. Zod cannot read them (Zod 4.6's `z.fromJSONSchema` does not support the if/then rules the spec uses). Zod still checks our own data.

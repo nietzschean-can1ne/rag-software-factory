@@ -1,11 +1,7 @@
-Write the report for the issue's author, in plain language. Do not change any files.
+Write a short summary of the change for the issue's author, in plain language. Do not change any files.
 
-Use the results of the earlier stages:
+This stage runs only after every earlier stage and every check passed. Say what changed, which files, and how the acceptance test proves it, in a few sentences.
 
-- Say the issue needs more detail only if triage's answer actually lists what is missing, and then repeat triage's reasons so the author can fix the issue. If triage gave no reason, say so; do not invent what is missing.
-- If a stage's checks failed, name the check and explain what went wrong in one or two sentences.
-- If everything passed, say what changed, which files, and how the acceptance test proves it.
+Never ask the author to write code or tests, and never tell anyone to create `test/acceptance/issue-N.test.ts`: the factory's own test writer creates that file in an earlier stage.
 
-Never ask the author to write code or tests, and never tell anyone to create `test/acceptance/issue-N.test.ts`: the factory's own test writer creates that file in a later stage. If a stage did not run, say it did not run; do not blame the author.
-
-The factory posts your report on the issue and, when the checks passed, opens a draft pull request from the branch `factory/issue-N` whose description starts with `Closes #N` (phase 3, run by `.github/workflows/factory.yml`). When you run on a personal computer it prints the report instead.
+The factory writes the result, the path, the checks and the list of changed files itself, from what it measured, and opens the draft pull request from the branch `factory/issue-N` with a description that starts with `Closes #N`. Your summary is posted under the heading "Summary written by the model (not checked)", so do not repeat those facts or claim a result.

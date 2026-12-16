@@ -6,9 +6,9 @@ Where the ideas come from:
 
 - App and search features: the section "Future tickets for the factory" in [`docs/design/rag-app.md`](design/rag-app.md).
 - Monitoring features: the section "Later tickets" in [`docs/design/monitoring.md`](design/monitoring.md) (items T1 to T6).
-- The factory's own roadmap (milestones M2 to M7, Docker isolation, sending factory traces to Langfuse) is **not repeated here**. It is in section 7 of [`docs/design/factory.md`](design/factory.md).
+- The factory's own plans (a smarter retry, network policy, auto-merge, scorers, sending factory traces to Langfuse) are **not repeated here**. They are in [`docs/design/open-factory.md`](design/open-factory.md) and section 6 of [`docs/design/README.md`](design/README.md).
 
-The factory that builds these tickets today is the milestone 1 factory; it is being rebuilt on the Open Factory Spec (see [`docs/design/open-factory.md`](design/open-factory.md)). Tickets are written the same way for both.
+The factory that builds these tickets is described with the Open Factory Spec (see [`docs/design/open-factory.md`](design/open-factory.md)). Tickets are plain-language GitHub issues.
 
 Abbreviations are spelled out the first time they appear in this file. For the words used in the design documents, see the glossary in [`docs/design/README.md`](design/README.md).
 
@@ -21,12 +21,12 @@ Abbreviations are spelled out the first time they appear in this file. For the w
 | **Size** | **Small**: one file or two, about an hour. **Medium**: several files and several new tests. **Large**: many files, a design decision, or a new kind of data. These are rough guesses made by reading `src/`, not measurements. |
 | **Files it likely touches** | Names from the map in `AGENTS.md`. `public/index.html` is the chat page (an HTML, HyperText Markup Language, file). |
 | **New dependency?** | Whether it probably needs a new package (a library from the internet). Adding one needs a stated reason in the pull request. |
-| **Factory fit** | Whether milestone 1 of the factory can build it alone. See the next section. |
+| **Factory fit** | Whether the factory can build it alone. See the next section. |
 | **Acceptance test idea** | One line. The owner writes the real test; it must fail today and pass when the feature is done. |
 
 ### What "factory fit" means
 
-The factory in milestone 1 follows strict rules (see [`docs/design/factory.md`](design/factory.md) and section 11 of the [README](../README.md)):
+The factory follows strict rules (see [`docs/design/open-factory.md`](design/open-factory.md) and section 11 of the [README](../README.md)):
 
 - It may edit only `src/**` and add **new** test files under `test/`.
 - It may **not** edit `package.json` or the lockfile, so it cannot add a dependency.
@@ -37,14 +37,14 @@ So each feature gets one of these labels:
 
 - **Fits**: only `src/**` and new tests; no new dependency.
 - **Partly**: most of the work fits, but a piece needs a human (for example the chat page, a new setting documented in `.env.example`, or a design decision). The owner either does that piece by hand or splits the ticket.
-- **Needs a dependency**: a human must add the package first (or a later factory milestone must allow it).
+- **Needs a dependency**: a human must add the package first (or the factory's rules must change to allow it).
 - **Not yet**: depends on something outside the factory's reach (a hosted account, a secret key, a decision).
 
 A pull request can still be made by a person for anything marked "Partly" or "Needs a dependency"; the label only says whether the factory can do it on its own today.
 
 ## App features
 
-What a customer sees on the chat page. Most of these change `public/index.html`, which the factory cannot edit in milestone 1, so they are **Partly**.
+What a customer sees on the chat page. Most of these change `public/index.html`, which the factory cannot edit, so they are **Partly**.
 
 | ID | Feature | What you would see | Size | Files it likely touches | New dependency? | Factory fit | Acceptance test idea |
 | --- | --- | --- | --- | --- | --- | --- | --- |
