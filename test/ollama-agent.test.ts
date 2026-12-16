@@ -223,6 +223,39 @@ describe("edit_file", () => {
     expect(result).toContain("syntax error");
   });
 
+  it("refuses a second copy of a function and lets the model change the one it has", async () => {
+    const file =
+      'export function serve(path: string): string {\n  if (path === "/a") {\n    return "a";\n  }\n  return "none";\n}\n';
+    const newVersion =
+      'export function serve(path: string): string {\n  if (path === "/b") {\n    return "b";\n  }\n  if (path === "/a") {\n    return "a";\n  }\n  return "none";\n}';
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        // What run 11 did: the new version added at the end, next to the old one.
+        { tool_calls: [call("edit_file", { path: "f.ts", old_text: "", new_text: newVersion })] },
+        // What the message then asks for: the first line as old_text, the whole new version.
+        {
+          tool_calls: [
+            call("edit_file", {
+              path: "f.ts",
+              old_text: "export function serve(path: string): string {",
+              new_text: newVersion,
+            }),
+          ],
+        },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), file);
+    await runAgent(made.options);
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[0]).toContain("has already been declared");
+    expect(tools?.[0]).toContain("Do not add a second copy");
+    expect(tools?.[1]).toContain("restates the block");
+    expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe(`${newVersion}\n`);
+  });
+
   it("lets an edit through when the file did not parse before (it may be a repair)", async () => {
     const { cwd } = await runEdit("const a = {\n", {
       path: "f.ts",
