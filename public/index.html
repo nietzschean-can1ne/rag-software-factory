@@ -46,7 +46,12 @@
         list.className = "sources";
         sources.forEach((s, i) => {
           const item = document.createElement("li");
-          item.textContent = `[${i + 1}] ${s.id} (score ${s.score.toFixed(3)})`;
+          const link = document.createElement('a');
+link.href = s.url;
+link.target = '_blank';
+link.rel = 'noopener';
+link.textContent = `[${i + 1}] ${s.id} (score ${s.score.toFixed(3)})`;
+item.appendChild(link);
           list.appendChild(item);
         });
         box.appendChild(list);
