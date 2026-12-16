@@ -560,6 +560,26 @@ describe("loop guards", () => {
     expect(tools?.[1]).not.toContain("You already did this exact call");
   });
 
+  it("takes back an edit that brings a file back to how it was and says so", async () => {
+    const a = { path: "f.ts", old_text: "one", new_text: "two" };
+    const b = { path: "f.ts", old_text: "two", new_text: "one" };
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("edit_file", a)] },
+        { tool_calls: [call("edit_file", b)] },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), "one");
+    await runAgent(made.options);
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[1]).toContain("undoing each other");
+    // The undoing edit was not kept.
+    expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe("two");
+  });
+
   it("lets the model read a file again after a failed edit", async () => {
     const bad = { path: "f.ts", old_text: "  x", new_text: "y" };
     const read = { path: "f.ts" };

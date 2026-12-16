@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
+import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
 import { REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
@@ -272,6 +273,30 @@ export interface AgentOptions {
   mustWriteFile?: boolean;
 }
 
+/**
+ * Runs a tool; for write_file and edit_file, takes the change back (and throws) when it would bring
+ * the file back to a content it had earlier in this stage. See extensions/edit-cycle-guard.ts.
+ */
+async function runWithCycleGuard(
+  call: ToolCall,
+  options: AgentOptions,
+  cycles: ReturnType<typeof editCycleGuard>,
+): Promise<string> {
+  if (call.name !== "write_file" && call.name !== "edit_file") return runTool(call, options);
+  const path = stringArg(call.args, "path");
+  const file = insideRoot(options.cwd, path);
+  const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  if (before !== undefined) cycles.remember(path, before);
+  const result = await runTool(call, options);
+  const after = readFileSync(file, "utf8");
+  if (before !== undefined && after !== before && cycles.isBack(path, after)) {
+    writeFileSync(file, before);
+    throw new Error(editCycleMessage(path));
+  }
+  cycles.remember(path, after);
+  return result;
+}
+
 function runTool(call: ToolCall, options: AgentOptions): Promise<string> | string {
   if (options.readOnly && !READ_ONLY_TOOLS.includes(call.name)) {
     throw new Error(
@@ -457,6 +482,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
   let savedAFile = false;
   let askedToSave = false;
   const repeats = repeatedCallGuard();
+  const cycles = editCycleGuard();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -562,7 +588,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       } else {
         let failed = false;
         try {
-          result = await runTool(call, options);
+          result = await runWithCycleGuard(call, options, cycles);
           if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;
