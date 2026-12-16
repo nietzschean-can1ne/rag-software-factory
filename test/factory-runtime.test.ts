@@ -153,7 +153,13 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
       "Factory stage write-tests for issue #11",
       "Factory stage implement for issue #11",
     ]);
-    expect(commands).toEqual(["npx vitest run test/acceptance/issue-11.test.ts", "npm run verify"]);
+    // Each stage that writes files is formatted (extensions/auto-format.ts) before its checks run.
+    expect(commands).toEqual([
+      "npm run format",
+      "npx vitest run test/acceptance/issue-11.test.ts",
+      "npm run format",
+      "npm run verify",
+    ]);
     // The person's own checkout is untouched.
     expect(existsSync(join(repoRoot, "src/health.ts"))).toBe(false);
 

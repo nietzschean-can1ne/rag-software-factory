@@ -60,6 +60,8 @@ export interface HarnessCall {
   logFile?: string;
   /** What the `run_tests` tool runs. */
   testCommand?: string;
+  /** Run before `testCommand` (extensions/auto-format.ts). */
+  formatCommand?: string;
   /** The stage may only look at files (no write_file, no run_tests). */
   readOnly?: boolean;
   /** For the ollama loop: the stage must save a file (see AgentOptions.mustWriteFile). */
@@ -103,6 +105,7 @@ const runOllama: RunHarness = async (call) => {
       repair: call.repair,
       finalCheck: call.finalCheck,
       testCommand: call.testCommand,
+      formatCommand: call.formatCommand,
       readOnly: call.readOnly,
       mustWriteFile: call.mustWriteFile,
     });

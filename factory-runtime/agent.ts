@@ -9,11 +9,17 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { commandRunner } from "./checks.ts";
+import { formatWorktree } from "./extensions/auto-format.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
 import { FAILED_AGAIN, REPEAT_NUDGE, repeatedCallGuard } from "./extensions/repeated-call-nudge.ts";
-import { syntaxMessage, syntaxProblem } from "./extensions/syntax-gate.ts";
+import {
+  restatedBlockEnds,
+  restatedMessage,
+  syntaxMessage,
+  syntaxProblem,
+} from "./extensions/syntax-gate.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
 /**
@@ -276,6 +282,8 @@ export interface AgentOptions {
   finalCheck?: () => Promise<string | null>;
   /** The command `run_tests` runs. */
   testCommand?: string;
+  /** Run before `testCommand`, so the tests do not fail on layout (extensions/auto-format.ts). */
+  formatCommand?: string;
   /** Only list_files and read_file work: the stage may not write files or run the tests. */
   readOnly?: boolean;
   /** The stage must save at least one file: a final answer with no write_file or edit_file call gets one repair turn. */
@@ -287,7 +295,7 @@ export interface AgentOptions {
  * the file back to a content it had earlier in this stage (extensions/edit-cycle-guard.ts) or leaves a
  * .ts file that does not parse (extensions/syntax-gate.ts).
  */
-async function runWithCycleGuard(
+async function runWithGuards(
   call: ToolCall,
   options: AgentOptions,
   cycles: ReturnType<typeof editCycleGuard>,
@@ -297,14 +305,23 @@ async function runWithCycleGuard(
   const file = insideRoot(options.cwd, path);
   const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
   if (before !== undefined) cycles.remember(path, before);
-  const result = await runTool(call, options);
-  const after = readFileSync(file, "utf8");
+  let result = await runTool(call, options);
+  let after = readFileSync(file, "utf8");
   // A .ts file that parsed before must still parse (see extensions/syntax-gate.ts).
   const broken = path.endsWith(".ts") ? syntaxProblem(after) : undefined;
   if (broken !== undefined && (before === undefined || syntaxProblem(before) === undefined)) {
-    if (before === undefined) unlinkSync(file);
-    else writeFileSync(file, before);
-    throw new Error(syntaxMessage(path, broken));
+    const restated =
+      call.name === "edit_file" && before !== undefined
+        ? restatedBlockEdit(before, call.args)
+        : undefined;
+    if (restated === undefined) {
+      if (before === undefined) unlinkSync(file);
+      else writeFileSync(file, before);
+      throw new Error(syntaxMessage(path, broken));
+    }
+    writeFileSync(file, restated);
+    after = restated;
+    result = restatedMessage(path);
   }
   if (before !== undefined && after !== before && cycles.isBack(path, after)) {
     writeFileSync(file, before);
@@ -446,32 +463,68 @@ function editIgnoringIndentation(
   oldText: string,
   newText: string,
 ): string | undefined {
+  const lines = content.split("\n");
+  const found = findLines(lines, oldText);
+  return found && replaceLines(lines, found.start, found.count, newText);
+}
+
+/** Where old_text's lines are, ignoring the spaces at both ends of each line; only when unique. */
+function findLines(
+  lines: readonly string[],
+  oldText: string,
+): { start: number; count: number } | undefined {
   const wanted = oldText.split(/\r?\n/).map((line) => line.trim());
   while (wanted.length > 0 && wanted[0] === "") wanted.shift();
   while (wanted.length > 0 && wanted[wanted.length - 1] === "") wanted.pop();
   if (wanted.length === 0) return undefined;
-  const lines = content.split("\n");
   const starts: number[] = [];
   for (let i = 0; i + wanted.length <= lines.length; i++) {
     if (wanted.every((line, k) => (lines[i + k] ?? "").trim() === line)) starts.push(i);
   }
   const start = starts[0];
-  if (starts.length !== 1 || start === undefined) return undefined;
+  return starts.length === 1 && start !== undefined ? { start, count: wanted.length } : undefined;
+}
+
+/**
+ * The file with `count` lines from `start` replaced by newText. newText is re-indented to the first
+ * replaced line's indentation when its own first line has less.
+ */
+function replaceLines(
+  lines: readonly string[],
+  start: number,
+  count: number,
+  newText: string,
+): string {
   const indentOf = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? "";
   const fileIndent = indentOf(lines[start] ?? "");
   const replacement = newText.replace(/\r?\n$/, "").split(/\r?\n/);
   const newIndent = indentOf(replacement[0] ?? "");
   const added = newIndent.length < fileIndent.length ? fileIndent.slice(newIndent.length) : "";
   const shifted = replacement.map((line) => (line.trim() === "" ? line : added + line));
-  lines.splice(start, wanted.length, ...shifted);
-  return lines.join("\n");
+  return [...lines.slice(0, start), ...shifted, ...lines.slice(start + count)].join("\n");
+}
+
+/**
+ * The syntax gate's second reading of an edit_file call whose literal result does not parse: old_text
+ * was only the first line of a block that new_text restates (see restatedBlockEnds). Undefined when
+ * no such reading parses.
+ */
+function restatedBlockEdit(before: string, args: Record<string, unknown>): string | undefined {
+  const lines = before.split("\n");
+  const newText = stringArg(args, "new_text");
+  const found = findLines(lines, stringArg(args, "old_text"));
+  if (!found) return undefined;
+  for (const extra of restatedBlockEnds(lines, found.start + found.count, newText)) {
+    const edited = replaceLines(lines, found.start, found.count + extra, newText);
+    if (syntaxProblem(edited) === undefined) return edited;
+  }
+  return undefined;
 }
 
 async function runTests(options: AgentOptions): Promise<string> {
-  const result = await commandRunner(
-    options.cwd,
-    options.env,
-  )(options.testCommand ?? "npm run test:unit");
+  const run = commandRunner(options.cwd, options.env);
+  if (options.formatCommand) await formatWorktree(run, options.formatCommand);
+  const result = await run(options.testCommand ?? "npm run test:unit");
   // Drop log noise (warnings, blank lines) so the failing test names and first errors fit.
   const lines = result.output
     .split(/\r?\n/)
@@ -631,7 +684,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       } else {
         let failed = false;
         try {
-          result = await runWithCycleGuard(call, options, cycles);
+          result = await runWithGuards(call, options, cycles);
           if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;

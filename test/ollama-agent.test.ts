@@ -195,6 +195,34 @@ describe("edit_file", () => {
     expect(bad.result).toContain("3 > ");
   });
 
+  it("reads new_text that restates a whole block as replacing that block", async () => {
+    // The model gives only a block's first line as old_text and writes the whole block, changed.
+    const { cwd, result } = await runEdit(
+      "export interface A {\n  id: string;\n  score: number;\n}\n\nexport interface B {\n  x: string;\n}\n",
+      {
+        path: "f.ts",
+        old_text: "export interface A {",
+        new_text: "export interface A {\n  id: string;\n  score: number;\n  url: string;\n}",
+      },
+    );
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(
+      "export interface A {\n  id: string;\n  score: number;\n  url: string;\n}\n\nexport interface B {\n  x: string;\n}\n",
+    );
+    expect(result).toContain("restates the block");
+  });
+
+  it("does not read an edit as a restated block when that would drop lines new_text lacks", async () => {
+    // `score` is in the file but not in new_text, so replacing down to the `}` would lose it.
+    const text = "export interface A {\n  id: string;\n  score: number;\n}\n";
+    const { cwd, result } = await runEdit(text, {
+      path: "f.ts",
+      old_text: "export interface A {",
+      new_text: "export interface A {\n  id: string;\n  url: string;\n}",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(text);
+    expect(result).toContain("syntax error");
+  });
+
   it("lets an edit through when the file did not parse before (it may be a repair)", async () => {
     const { cwd } = await runEdit("const a = {\n", {
       path: "f.ts",
@@ -663,6 +691,22 @@ describe("loop guards", () => {
     expect(result).toContain("FAIL issue-22 shows hours");
     expect(result).toContain("AssertionError");
     expect(result).not.toContain("WARN");
+  });
+
+  it("formats the worktree before run_tests when the stage asks for it", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ tool_calls: [call("run_tests", {})] }, { content: "Done." }],
+    );
+    // The "formatter" writes a file; the "tests" pass only when that file is already there.
+    const { options: opts } = options(host, {
+      formatCommand: "node -e \"require('node:fs').writeFileSync('formatted.txt', 'yes')\"",
+      testCommand:
+        "node -e \"process.exit(require('node:fs').existsSync('formatted.txt') ? 0 : 1)\"",
+    });
+    await runAgent(opts);
+    const result = chats[1]?.messages.find((m) => m.role === "tool")?.content ?? "";
+    expect(result).toContain("Tests passed.");
   });
 });
 

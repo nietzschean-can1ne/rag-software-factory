@@ -19,6 +19,7 @@ import {
 import { type CheckName, type CheckResult, type CommandResult, runChecks } from "./checks.ts";
 import type { EventLog } from "./events.ts";
 import { acceptancePath } from "./extensions/acceptance-test.ts";
+import { FORMAT_COMMAND, formatWorktree } from "./extensions/auto-format.ts";
 import { compileGate } from "./extensions/compile-gate.ts";
 import { installedPackagesLine } from "./extensions/installed-packages.ts";
 import { DEFAULT_TIMEOUT_MINUTES, type Harness, type RunHarness } from "./harness.ts";
@@ -135,6 +136,7 @@ export async function runStage(
   const worker = run.workerOf(stage);
   const harness = run.harnesses.get(worker) as Harness;
   const checks = (stage["x-checks"] ?? []) as CheckName[];
+  const writes = stage["x-read-only"] !== true;
   const record: StageRecord = {
     stage: name,
     worker,
@@ -180,7 +182,7 @@ export async function runStage(
         ticket: run.ticket,
         earlier,
         feedback,
-        packagesLine: stage["x-read-only"] === true ? "" : installedPackagesLine(worktree),
+        packagesLine: writes ? installedPackagesLine(worktree) : "",
       });
       const answer = await withSpan(
         "factory.stage",
@@ -209,6 +211,7 @@ export async function runStage(
                 testCommand: checks.includes("acceptance-test-fails")
                   ? `npx vitest run ${acceptancePath(issueNumber)}`
                   : "npm run verify",
+                ...(writes ? { formatCommand: FORMAT_COMMAND } : {}),
               });
               const done: HarnessResult =
                 typeof raw === "string" ? { message: raw, usage: null } : raw;
@@ -236,6 +239,7 @@ export async function runStage(
         await throwAwayEdits(worktree, before);
         throw new Error(`The ${worker} worker made a git commit, which is not allowed.`);
       }
+      if (writes) await formatWorktree(run.runCommand);
       record.checks = await runChecks(checks, checkContext(), log);
       const failed = record.checks.find((check) => !check.ok);
       if (!failed) {
