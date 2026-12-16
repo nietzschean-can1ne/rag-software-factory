@@ -119,6 +119,20 @@ describe("compileErrors", () => {
   });
 });
 
+describe("compileRepairMessage", () => {
+  it("adds the check-first hint only for possibly-undefined errors", async () => {
+    const { compileRepairMessage } = await import("../factory-runtime/extensions/compile-gate.ts");
+    const undefinedError = "t.ts(3,1): error TS2532: Object is possibly 'undefined'.";
+    expect(compileRepairMessage(undefinedError)).toContain("Check it first");
+    expect(
+      compileRepairMessage("t.ts(3,1): error TS18048: 'x' is possibly 'undefined'."),
+    ).toContain("Check it first");
+    expect(compileRepairMessage("t.ts(3,1): error TS2304: Cannot find name 'x'.")).not.toContain(
+      "Check it first",
+    );
+  });
+});
+
 describe("acceptance-test-fails (broken setup)", () => {
   const ctx = (output: string) => ({
     cwd: ".",

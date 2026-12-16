@@ -39,5 +39,9 @@ describe("POST /api/ask", () => {
     const data = (await response.json()) as { answer: string; sources: { id: string }[] };
     expect(response.status).toBe(200);
     expect(data.sources.length).toBe(3);
+    // Strict TypeScript: a list item may be undefined. Check it before you use it.
+    const first = data.sources[0];
+    if (!first) throw new Error("expected a source");
+    expect(first.id).not.toBe("");
   });
 });
