@@ -75,7 +75,7 @@ const TOOLS = [
       old_text: {
         type: "string",
         description:
-          "Lines to replace, copied exactly from read_file, with enough context to be unique",
+          "Lines to replace, copied exactly from read_file, with enough context to be unique. Empty: add new_text at the end of the file",
       },
       new_text: { type: "string", description: "What to put there instead" },
     },
@@ -350,7 +350,15 @@ function editFile(cwd: string, args: Record<string, unknown>): string {
     throw new Error(`No such file: ${path}. To create a new file use write_file.`);
   }
   const content = readFileSync(file, "utf8");
-  const at = oldText === "" ? -1 : content.indexOf(oldText);
+  // An empty old_text means "add at the end of the file" (a small model asks for this a lot).
+  if (oldText === "") {
+    writeFileSync(
+      file,
+      `${content}${content === "" || content.endsWith("\n") ? "" : "\n"}${newText}`,
+    );
+    return `Edited ${path}: added ${newText.length} characters at the end.`;
+  }
+  const at = content.indexOf(oldText);
   if (at === -1) {
     const edited = editIgnoringIndentation(content, oldText, newText);
     if (edited === undefined) {

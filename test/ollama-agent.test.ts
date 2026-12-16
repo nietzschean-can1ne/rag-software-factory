@@ -183,6 +183,11 @@ describe("edit_file", () => {
     expect(result).toContain("old_text not found in f.ts");
   });
 
+  it("adds new_text at the end of the file when old_text is empty", async () => {
+    const { cwd } = await runEdit("a\nb", { path: "f.ts", old_text: "", new_text: "c\n" });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\nb\nc\n");
+  });
+
   it("names the line of old_text that is not in the file", async () => {
     const { result } = await runEdit("a\napp.get('/x');\nb\n", {
       path: "f.ts",
