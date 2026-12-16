@@ -183,6 +183,88 @@ describe("edit_file", () => {
     expect(result).toContain("old_text not found in f.ts");
   });
 
+  it("takes back an edit that leaves a .ts file with a syntax error and shows the line", async () => {
+    const bad = await runEdit("const a = {\n  b: 1,\n};\n", {
+      path: "f.ts",
+      old_text: "b: 1,",
+      new_text: "b: 1\n  c: 2",
+    });
+    expect(readFileSync(join(bad.cwd, "f.ts"), "utf8")).toBe("const a = {\n  b: 1,\n};\n");
+    expect(bad.result).toContain("syntax error");
+    expect(bad.result).toContain("line 3");
+    expect(bad.result).toContain("3 > ");
+  });
+
+  it("reads new_text that restates a whole block as replacing that block", async () => {
+    // The model gives only a block's first line as old_text and writes the whole block, changed.
+    const { cwd, result } = await runEdit(
+      "export interface A {\n  id: string;\n  score: number;\n}\n\nexport interface B {\n  x: string;\n}\n",
+      {
+        path: "f.ts",
+        old_text: "export interface A {",
+        new_text: "export interface A {\n  id: string;\n  score: number;\n  url: string;\n}",
+      },
+    );
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(
+      "export interface A {\n  id: string;\n  score: number;\n  url: string;\n}\n\nexport interface B {\n  x: string;\n}\n",
+    );
+    expect(result).toContain("restates the block");
+  });
+
+  it("does not read an edit as a restated block when that would drop lines new_text lacks", async () => {
+    // `score` is in the file but not in new_text, so replacing down to the `}` would lose it.
+    const text = "export interface A {\n  id: string;\n  score: number;\n}\n";
+    const { cwd, result } = await runEdit(text, {
+      path: "f.ts",
+      old_text: "export interface A {",
+      new_text: "export interface A {\n  id: string;\n  url: string;\n}",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe(text);
+    expect(result).toContain("syntax error");
+  });
+
+  it("refuses a second copy of a function and lets the model change the one it has", async () => {
+    const file =
+      'export function serve(path: string): string {\n  if (path === "/a") {\n    return "a";\n  }\n  return "none";\n}\n';
+    const newVersion =
+      'export function serve(path: string): string {\n  if (path === "/b") {\n    return "b";\n  }\n  if (path === "/a") {\n    return "a";\n  }\n  return "none";\n}';
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        // What run 11 did: the new version added at the end, next to the old one.
+        { tool_calls: [call("edit_file", { path: "f.ts", old_text: "", new_text: newVersion })] },
+        // What the message then asks for: the first line as old_text, the whole new version.
+        {
+          tool_calls: [
+            call("edit_file", {
+              path: "f.ts",
+              old_text: "export function serve(path: string): string {",
+              new_text: newVersion,
+            }),
+          ],
+        },
+        { content: "Done." },
+      ],
+    );
+    const made = options(host);
+    writeFileSync(join(made.cwd, "f.ts"), file);
+    await runAgent(made.options);
+    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[0]).toContain("has already been declared");
+    expect(tools?.[0]).toContain("Do not add a second copy");
+    expect(tools?.[1]).toContain("restates the block");
+    expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe(`${newVersion}\n`);
+  });
+
+  it("lets an edit through when the file did not parse before (it may be a repair)", async () => {
+    const { cwd } = await runEdit("const a = {\n", {
+      path: "f.ts",
+      old_text: "{\n",
+      new_text: "{\n" + "  b: 1,\n",
+    });
+    expect(readFileSync(join(cwd, "f.ts"), "utf8")).toContain("b: 1");
+  });
+
   it("adds new_text at the end of the file when old_text is empty", async () => {
     const { cwd } = await runEdit("a\nb", { path: "f.ts", old_text: "", new_text: "c\n" });
     expect(readFileSync(join(cwd, "f.ts"), "utf8")).toBe("a\nb\nc\n");
@@ -195,8 +277,11 @@ describe("edit_file", () => {
       new_text: "c",
     });
     expect(result).toContain("This line is not in the file: \"app.post('/x');\"");
-    expect(result).toContain("The closest line in the file is:");
+    expect(result).toContain("The closest place in the file is:\na\napp.get('/x');\nb");
     expect(result).toContain("Tip: use ONE line");
+    expect(result).toContain(
+      "Try this as old_text (one line, copied from the file): \"app.get('/x');\"",
+    );
   });
 
   it("refuses paths outside the folder and inside .git, and does not count them as saved", async () => {
@@ -548,6 +633,26 @@ describe("loop guards", () => {
     expect(lines.join("\n")).toContain("You already did this exact call");
   });
 
+  it("runs failing tests again instead of telling the model to finish", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [
+        { tool_calls: [call("run_tests", {})] },
+        { tool_calls: [call("read_file", { path: "a.txt" })] },
+        { tool_calls: [call("run_tests", {})] },
+        { content: "Done." },
+      ],
+    );
+    const { options: opts } = options(host, {
+      testCommand: "node -e \"console.log('error TS2304: x');process.exit(1)\"",
+    });
+    await runAgent(opts);
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[2]).toContain("error TS2304");
+    expect(tools?.[2]).not.toContain("Finish now");
+    expect(tools?.[2]).toContain("Fix the errors above with edit_file first");
+  });
+
   it("runs a call again when the earlier identical call failed", async () => {
     const bad = { path: "f.ts", old_text: "  x", new_text: "y" };
     const { host, chats } = await fakeOllama(
@@ -564,6 +669,9 @@ describe("loop guards", () => {
     const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
     expect(tools?.[1]).toContain("old_text not found");
     expect(tools?.[1]).not.toContain("You already did this exact call");
+    // The first failure is plain; the identical second one says it failed the same way before.
+    expect(tools?.[0]).not.toContain("failed the same way");
+    expect(tools?.[1]).toContain("failed the same way");
   });
 
   it("takes back an edit that brings a file back to how it was and says so", async () => {
@@ -636,6 +744,22 @@ describe("loop guards", () => {
     expect(result).toContain("FAIL issue-22 shows hours");
     expect(result).toContain("AssertionError");
     expect(result).not.toContain("WARN");
+  });
+
+  it("formats the worktree before run_tests when the stage asks for it", async () => {
+    const { host, chats } = await fakeOllama(
+      ["qwen2.5-coder:14b"],
+      [{ tool_calls: [call("run_tests", {})] }, { content: "Done." }],
+    );
+    // The "formatter" writes a file; the "tests" pass only when that file is already there.
+    const { options: opts } = options(host, {
+      formatCommand: "node -e \"require('node:fs').writeFileSync('formatted.txt', 'yes')\"",
+      testCommand:
+        "node -e \"process.exit(require('node:fs').existsSync('formatted.txt') ? 0 : 1)\"",
+    });
+    await runAgent(opts);
+    const result = chats[1]?.messages.find((m) => m.role === "tool")?.content ?? "";
+    expect(result).toContain("Tests passed.");
   });
 });
 

@@ -19,8 +19,10 @@ import {
 import { type CheckName, type CheckResult, type CommandResult, runChecks } from "./checks.ts";
 import type { EventLog } from "./events.ts";
 import { acceptancePath } from "./extensions/acceptance-test.ts";
+import { FORMAT_COMMAND, formatWorktree } from "./extensions/auto-format.ts";
 import { compileGate } from "./extensions/compile-gate.ts";
 import { installedPackagesLine } from "./extensions/installed-packages.ts";
+import { VERIFY_COMMAND, verifyGate } from "./extensions/verify-gate.ts";
 import { DEFAULT_TIMEOUT_MINUTES, type Harness, type RunHarness } from "./harness.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import { type PlainTicket, ticketText } from "./ticket.ts";
@@ -135,6 +137,14 @@ export async function runStage(
   const worker = run.workerOf(stage);
   const harness = run.harnesses.get(worker) as Harness;
   const checks = (stage["x-checks"] ?? []) as CheckName[];
+  const writes = stage["x-read-only"] !== true;
+  // The agent loop's final check: the acceptance test must compile before it is judged on failing
+  // (compile-gate.ts); an implementation must pass verify before the model may stop (verify-gate.ts).
+  const gate = checks.includes("acceptance-test-fails")
+    ? { name: "compile" as const, check: compileGate(acceptancePath(issueNumber), run.runCommand) }
+    : checks.includes("verify")
+      ? { name: "verify" as const, check: verifyGate(run.runCommand) }
+      : undefined;
   const record: StageRecord = {
     stage: name,
     worker,
@@ -180,7 +190,7 @@ export async function runStage(
         ticket: run.ticket,
         earlier,
         feedback,
-        packagesLine: stage["x-read-only"] === true ? "" : installedPackagesLine(worktree),
+        packagesLine: writes ? installedPackagesLine(worktree) : "",
       });
       const answer = await withSpan(
         "factory.stage",
@@ -202,13 +212,11 @@ export async function runStage(
                 logFile,
                 readOnly: stage["x-read-only"] === true,
                 mustWriteFile: checks.includes("files-changed"),
-                // The acceptance test must compile before it is judged on failing.
-                ...(checks.includes("acceptance-test-fails")
-                  ? { finalCheck: compileGate(acceptancePath(issueNumber), run.runCommand) }
-                  : {}),
+                ...(gate ? { finalCheck: gate.check } : {}),
                 testCommand: checks.includes("acceptance-test-fails")
                   ? `npx vitest run ${acceptancePath(issueNumber)}`
-                  : "npm run verify",
+                  : VERIFY_COMMAND,
+                ...(writes ? { formatCommand: FORMAT_COMMAND } : {}),
               });
               const done: HarnessResult =
                 typeof raw === "string" ? { message: raw, usage: null } : raw;
@@ -236,6 +244,7 @@ export async function runStage(
         await throwAwayEdits(worktree, before);
         throw new Error(`The ${worker} worker made a git commit, which is not allowed.`);
       }
+      if (writes) await formatWorktree(run.runCommand);
       record.checks = await runChecks(checks, checkContext(), log);
       const failed = record.checks.find((check) => !check.ok);
       if (!failed) {
@@ -261,7 +270,7 @@ export async function runStage(
       record.checks = [];
       if (error.problems !== undefined) {
         record.checks.push({
-          name: "compile",
+          name: gate?.name ?? "compile",
           ok: false,
           durationMs: 0,
           output: error.problems,

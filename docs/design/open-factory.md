@@ -130,7 +130,8 @@ factory-runtime/
   checks.ts, gates.ts, guard.ts, events.ts, ticket.ts, trigger.ts, usage.ts, agent-log.ts
   spec.ts, support.ts, spec-schemas/0.2.0/   the spec check (schemas copied unchanged, never edited)
   extensions/   token-budget, files-changed, acceptance-test, protected-paths,
-                compile-gate, repeated-call-nudge   (our additions; each file says why)
+                compile-gate, verify-gate, edit-cycle-guard, installed-packages,
+                syntax-gate, auto-format, repeated-call-nudge   (our additions; each file says why)
 .github/workflows/factory.yml       runs factory-runtime on the self-hosted runner
 ```
 
