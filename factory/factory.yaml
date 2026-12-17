@@ -60,7 +60,7 @@ blueprint:
       x-read-only: true
       x-token-budget: 60000
       x-timeout-minutes: 10
-      x-checks: [token-budget]
+      x-checks: [token-budget, spec-matches-ticket]
       to:
         - stage: write-tests
           when: The ticket is ready.

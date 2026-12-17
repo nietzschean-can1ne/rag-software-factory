@@ -136,6 +136,19 @@ function testBlocks(code: string): { name: string; body: string }[] {
   }));
 }
 
+/**
+ * True when a test body has `expect(fn(...)...).toEqual(...)` (or another exact check) in one
+ * statement. A function that is merely called in a test that also checks something else is not pinned.
+ */
+function checksExactOutputOf(name: string, body: string): boolean {
+  const start = new RegExp(`expect\\(\\s*(?:await\\s+)?${name}\\s*\\(`, "g");
+  for (const match of body.matchAll(start)) {
+    const statement = body.slice(match.index, body.indexOf(";", match.index) + 1 || undefined);
+    if (EXACT_CHECK.test(statement)) return true;
+  }
+  return false;
+}
+
 /** Tests (outside test/acceptance/) that call an exported function and check its output exactly. */
 export function pinnedTests(
   root: string,
@@ -149,8 +162,7 @@ export function pinnedTests(
     const blocks = testBlocks(readFileSync(join(root, testFile), "utf8"));
     for (const file of files) {
       for (const fn of file.functions) {
-        const call = new RegExp(`\\b${fn.name}\\s*\\(`);
-        const block = blocks.find((b) => call.test(b.body) && EXACT_CHECK.test(b.body));
+        const block = blocks.find((b) => checksExactOutputOf(fn.name, b.body));
         if (block) {
           pinned.push({ functionName: fn.name, file: file.path, testFile, testName: block.name });
         }
@@ -218,7 +230,7 @@ export function factsForPrompt(facts: CodeFacts): string {
     .join("\n\n");
   return [
     "## Facts the factory found in the code (built by code, not by a model: they are correct)",
-    "### Source files and their exported functions\n" + boundedSignatures(facts.files),
+    `### Source files and their exported functions\n${boundedSignatures(facts.files)}`,
     `### Existing tests that check exact output\n${pinnedText(facts.pinned)}`,
     full ? `### Full content of the files this ticket most likely changes\n${full}` : "",
   ]
