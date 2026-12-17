@@ -51,7 +51,7 @@ type Agent = (stage: string, call: HarnessCall, attempt: number) => string;
 function setup(number: number, agent: Agent, options: { testAlwaysPasses?: boolean } = {}) {
   const repoRoot = makeTempRepo({
     "package.json": "{}\n",
-    "src/server.ts": "export const routes = ['/api/ask'];\n",
+    "src/server.ts": "export function createAppServer(): string[] {\n  return ['/api/ask'];\n}\n",
   });
   const calls: HarnessCall[] = [];
   const counts = new Map<string, number>();
@@ -95,7 +95,7 @@ const SPEC = `## Spec
 ### Behavior 1: health address
 - Input: GET /api/health
 - Expected result: status 200 and {"status":"ok"}
-- Where to change it: src/server.ts, the function that handles requests`;
+- Where to change it: src/server.ts, \`createAppServer\``;
 
 const GOOD_TEST = `import { expect, it } from "vitest";
 import { health } from "../../src/health.ts";
@@ -583,6 +583,35 @@ describe("the spec stage (triage)", () => {
     expect(result.status).toBe("checks-failed");
     expect(result.stages[1]?.checks.at(-1)?.name).toBe("acceptance-test-matches-spec");
     expect(calls[2]?.prompt).toContain("Missing source id");
+  });
+});
+
+describe("spec repair and the comment", () => {
+  const BAD = `ready\n## Spec\n### Behavior 1: health\n- Input: GET /api/health\n- Expected result: status 200\n- Where to change it: the function that handles requests\n### Do not change\n- \`chunkText\` copied by the model`;
+
+  it("sends one repair turn with the exact problem and uses the repaired spec", async () => {
+    const { deps, calls } = setup(44, (stage, call, attempt) =>
+      stage === "triage" && attempt === 1 ? BAD : goodAgent(stage, call, attempt),
+    );
+    const result = await runBlueprint(44, deps);
+    expect(result.status, result.message).toBe("finished");
+    expect(calls[1]?.prompt).toContain("names no file");
+    expect(result.stages[0]?.attempts).toBe(2);
+    expect(result.stages[0]?.spec).toBe(SPEC);
+    expect(result.stages[0]?.specNotes).toBeUndefined();
+  });
+
+  it("goes on with a spec that is still wrong, says so in the comment, and shows the do-not-change list once", async () => {
+    const { deps } = setup(45, (stage, call, attempt) =>
+      stage === "triage" ? BAD : goodAgent(stage, call, attempt),
+    );
+    const result = await runBlueprint(45, deps);
+    expect(result.status, result.message).toBe("finished");
+    expect(result.stages[0]?.attempts).toBe(2);
+    const comment = issueComment(result);
+    expect(comment).toContain("still found problems in this spec");
+    expect(comment).not.toContain("copied by the model");
+    expect(comment.match(/Do not change/g)?.length ?? 0).toBeLessThanOrEqual(1);
   });
 });
 

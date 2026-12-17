@@ -73,7 +73,12 @@ export interface StageRecord {
   codeFacts?: ReportFacts;
   /** The spec stage only: the spec the model wrote (its answer after "ready"). Passed to the later stages. */
   spec?: string;
+  /** The spec stage only: problems code still found in the spec after its repair try (the run went on). */
+  specNotes?: string[];
 }
+
+/** Checks that ask for one repair try but never fail the stage on their own. */
+const SOFT_CHECKS: ReadonlySet<string> = new Set(["spec-aim"]);
 
 /** What every stage of one run shares. */
 export interface RunContext {
@@ -210,7 +215,8 @@ export async function runStage(
     tokenUsage: usage,
     tokenBudget,
     ticketText: `${run.ticket.title}\n${run.ticket.body}`,
-    spec: run.stages.find((entry) => entry.spec)?.spec ?? "",
+    spec: record.spec ?? run.stages.find((entry) => entry.spec)?.spec ?? "",
+    facts,
   });
 
   try {
@@ -300,8 +306,14 @@ export async function runStage(
       }
       if (writes) await formatWorktree(run.runCommand);
       record.checks = await runChecks(checks, checkContext(), log);
-      const failed = record.checks.find((check) => !check.ok);
+      // A soft check gets its repair try; if the second try is still wrong the stage goes on.
+      const lastTry = attempt === MAX_ATTEMPTS;
+      const notes = record.checks.filter((check) => !check.ok && SOFT_CHECKS.has(check.name));
+      const failed = record.checks.find(
+        (check) => !check.ok && !(lastTry && SOFT_CHECKS.has(check.name)),
+      );
       if (!failed) {
+        if (notes.length > 0) record.specNotes = notes.map((check) => check.output);
         record.outcome = "passed";
         record.thrownAway = [];
         break;

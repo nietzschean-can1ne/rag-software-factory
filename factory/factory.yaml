@@ -69,7 +69,7 @@ blueprint:
       x-token-budget: 60000
       x-claude-token-budget: 600000
       x-timeout-minutes: 10
-      x-checks: [token-budget]
+      x-checks: [token-budget, spec-aim]
       to:
         - stage: write-tests
           when: The ticket is ready.

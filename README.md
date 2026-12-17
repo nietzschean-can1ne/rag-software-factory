@@ -395,7 +395,8 @@ The Open Factory Spec has no place for what a small local model needs: it loops,
 | `files-changed` | A stage that "finishes" without changing any file |
 | `acceptance-test` | A test that does not compile, tests nothing, already passes, or touches other files |
 | `code-facts` | A small model that cannot explore the code. With no model involved, code lists the files in `src/` and `public/` with their exported functions, copies in full the files the ticket's words point at, and finds the existing tests that check a function's exact output. The triage model writes its spec from these facts, so it cannot invent files or libraries |
-| `acceptance-matches-spec` | A test that asserts an exact message or status code that is in neither the issue nor the spec (invented). The stage gets one more try with the text named, then fails |
+| `acceptance-matches-spec` | A test that asserts an exact message or status code that is in neither the issue nor the spec (invented). The stage gets one more try; the message names each invented text and gives the line to write instead (a status check or `toBeDefined()`, or the strings the issue does state), then it fails |
+| `spec-aim` | A spec whose "Where to change it" line names no file and function, points at a function a test pins to its exact output, or misses a place the issue names (the chat page, the route, the database lookup). Triage gets one repair turn with the exact problem; if the spec is still wrong the run goes on and the comment says so (it never fails the run alone) |
 | `compile-gate` | An acceptance test that does not even compile |
 | `protected-paths` | Edits outside `src/**`, `public/**` and new test files |
 | `syntax-gate` | A `.ts` file left unparseable after an edit |

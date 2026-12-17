@@ -13,6 +13,7 @@ import {
   factsForPrompt,
   gatherCodeFacts,
 } from "../factory-runtime/extensions/code-facts.ts";
+import { specAimProblems } from "../factory-runtime/extensions/spec-aim.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
 
 const SERVER = `import { chunkText } from "./chunk.ts";
@@ -62,7 +63,7 @@ describe("code facts (gathered by code, not by the model)", () => {
   });
 
   it("finds the test that checks a function's exact output, and not one that checks less", () => {
-    const facts = gatherCodeFacts(project(), "Make the server answer questions");
+    const facts = gatherCodeFacts(project(), "Make chunkText keep short text whole");
     expect(facts.pinned).toEqual([
       {
         functionName: "chunkText",
@@ -164,5 +165,110 @@ it("calls both but pins one", () => {
 `,
     });
     expect(gatherCodeFacts(root, "x").pinned.map((p) => p.functionName)).toEqual(["chunkText"]);
+  });
+});
+
+describe("the check names the exact replacement", () => {
+  const TEST = `expect(res.status).toBe(405);
+expect(body.error).toBe("Method not allowed");
+`;
+  const ctx = (ticket: string, spec: string) => {
+    const root = makeTempRepo({ "package.json": "{}\n" });
+    const path = join(root, "test/acceptance/issue-8.test.ts");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, TEST);
+    return { cwd: root, issueNumber: 8, ticketText: ticket, spec } as CheckContext;
+  };
+
+  it("gives a line to copy for a status code and for a string when the issue states none", async () => {
+    const result = await acceptanceMatchesSpec(ctx("Other methods get an error.", ""));
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("appear in neither the issue nor the spec");
+    expect(result.output).toContain("expect(res.status).toBeGreaterThanOrEqual(400);");
+    expect(result.output).toContain("expect(body.error).toBeDefined();");
+  });
+
+  it("lists the strings the issue or the spec does state", async () => {
+    const result = await acceptanceMatchesSpec(
+      ctx('The error says "Use GET." for a wrong method.', ""),
+    );
+    expect(result.output).toContain(
+      'exactly one of the strings the issue or spec states: "Use GET."',
+    );
+  });
+});
+
+describe("facts are deduplicated and aimed at the ticket", () => {
+  it("lists a pinned function once and leaves out files the ticket does not point at", () => {
+    const root = makeTempRepo({
+      "package.json": "{}\n",
+      "src/config.ts": "export function loadSettings(): number {\n  return 1;\n}\n",
+      "src/chunk.ts": CHUNK,
+      "test/a.test.ts": 'it("a", () => { expect(loadSettings()).toEqual(1); });\n',
+      "test/b.test.ts": 'it("b", () => { expect(loadSettings()).toEqual(1); });\n',
+    });
+    const facts = gatherCodeFacts(root, "Change how loadSettings reads the port");
+    expect(facts.pinned.filter((p) => p.functionName === "loadSettings")).toHaveLength(1);
+    const text = factsForPrompt(facts);
+    expect(text.match(/Do not change the output of `loadSettings`/g)).toHaveLength(1);
+    expect(text).toContain("export function loadSettings(): number");
+    expect(text).not.toContain("export function chunkText");
+    expect(text).toContain("- src/chunk.ts");
+  });
+});
+
+describe("spec-aim looks for a badly aimed spec", () => {
+  const facts = (extra: Partial<ReturnType<typeof gatherCodeFacts>> = {}) => ({
+    files: [
+      {
+        path: "src/server.ts",
+        functions: [{ name: "createAppServer", signature: "export function createAppServer()" }],
+      },
+      {
+        path: "src/prompt.ts",
+        functions: [{ name: "toSourceRefs", signature: "export function toSourceRefs()" }],
+      },
+      { path: "public/index.html", functions: [] },
+    ],
+    fullFiles: [],
+    relevant: [],
+    pinned: [
+      {
+        functionName: "toSourceRefs",
+        file: "src/prompt.ts",
+        testFile: "test/prompt.test.ts",
+        testName: "rounds",
+      },
+    ],
+    ...extra,
+  });
+  const good =
+    "- Where to change it: src/server.ts, `createAppServer`\n- Where to change it: public/index.html, the sources list";
+
+  it("accepts a spec with file and function, no pinned target, and every named surface", () => {
+    expect(
+      specAimProblems(good, "Make each source a link on the chat page, with a new route.", facts()),
+    ).toEqual([]);
+  });
+
+  it("rejects a line with no file or function, and a pinned function", () => {
+    const problems = specAimProblems(
+      "- Where to change it: the function that handles requests\n- Where to change it: src/prompt.ts, `toSourceRefs`\n- Where to change it: src/server.ts",
+      "x",
+      facts(),
+    );
+    expect(problems[0]).toContain("names no file");
+    expect(problems[1]).toContain("test/prompt.test.ts");
+    expect(problems[2]).toContain("no function");
+  });
+
+  it("rejects a spec that leaves out the chat page the issue names", () => {
+    const problems = specAimProblems(
+      "- Where to change it: src/server.ts, `createAppServer`",
+      "Each source becomes a link on the chat page.",
+      facts(),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("the chat page");
   });
 });

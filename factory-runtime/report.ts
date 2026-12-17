@@ -157,8 +157,20 @@ function codeFactsSection(result: RunResult): string {
 
 /** The spec the model wrote, labelled so nobody mistakes it for a result. Empty when there is none. */
 function specSection(result: RunResult): string {
-  const spec = result.stages.find((record) => record.spec)?.spec;
-  return spec ? `### Spec written by the model (not checked)\n\n${spec}` : "";
+  const record = result.stages.find((entry) => entry.spec);
+  if (!record?.spec) return "";
+  // The code-built facts already list what tests pin, so the model's own copy is left out here.
+  const spec = record.spec
+    .replace(/^#{2,4}\s*Do not change[^\n]*\n[\s\S]*?(?=^#{2,4}\s|(?![\s\S]))/im, "")
+    .trim();
+  const notes = (record.specNotes ?? []).map(
+    (note) =>
+      `> Note: the factory's code still found problems in this spec after one repair try, and went on with it as it is.\n${note
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n")}`,
+  );
+  return [`### Spec written by the model (not checked)\n\n${spec}`, ...notes].join("\n\n");
 }
 
 /** The comment for the issue: the run and its result (said once), then the facts, then the model's summary under its own heading. */
