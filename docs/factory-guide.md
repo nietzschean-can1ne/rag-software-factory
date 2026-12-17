@@ -55,6 +55,10 @@ The runner is like a game client talking to a game server: it holds a connection
    - **Needs info:** triage (a first read of the ticket) decided the ticket is not ready and lists what is missing. Edit the issue; the factory runs again by itself.
    - **Failed:** a check failed, the factory crashed, or it refused something. The comment names the check and what went wrong. No pull request is opened. The run's event log, attached to the run on the Actions page (artifact `factory-issue-N`), has the details.
 
+### What the factory adds to your ticket: facts and a spec
+
+You never name files or functions. Before triage answers, the factory reads the code itself (source files, their functions, and which existing tests pin exact output). Triage then either asks you **plain questions** (label `factory: needs info`; answer them in the issue and the factory runs again) or writes a **spec**. The comment on your issue shows the facts the code found, then the spec, marked "written by the model, not checked". If the test writer later asserts a message or status code that is in neither your issue nor the spec, the `acceptance-test-matches-spec` check fails it. So if you care about an exact message or status code, say it in the issue; if you do not, the spec will not invent one. Why this exists and the data flow: README, "The spec stage".
+
 ### Status labels and running again
 
 After every run the issue has exactly one status label (the others are removed):
@@ -196,7 +200,8 @@ If something else goes wrong, open the Factory run in the Actions tab and read t
 
 - **Runner:** the small GitHub program on your computer that takes jobs from GitHub.
 - **Ollama:** the program that runs the model on your computer.
-- **Stage:** one step of a run: triage, write-tests, implement, handoff.
+- **Stage:** one step of a run: triage (which also writes the spec), write-tests, implement, handoff.
+- **Spec:** the plain plan the triage stage writes for a ready ticket: for each behavior the input, the expected result and where in the code to change it. The factory reads the code to help (the "facts") and passes the spec to write-tests and implement.
 - **Check:** an automatic test of a stage's work. A failed check gives the model one more try; when any stage fails, its files are thrown away.
 - **Acceptance test:** the test the factory writes first. It fails today and must pass when the feature is built. It is locked: no later stage may change it.
 - **Token:** a small piece of text (about three quarters of a word) that a model reads or writes.

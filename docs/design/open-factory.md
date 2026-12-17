@@ -88,7 +88,7 @@ Each decision lists what we gave up, as in `factory.md`.
 Issue written in plain words (opened by a trusted person, labelled `factory`, or commented `/factory`)
   └─ GitHub Actions job on the owner's self-hosted runner
        └─ factory-runtime/run.ts: check the spec files, read the ticket, make a worktree
-            1. triage       ready, or needs info? (needs info: comment the list and stop)
+            1. triage       ready (and write the spec), or needs info? (needs info: comment the questions and stop)
             2. write-tests  test writer turns the description into test/acceptance/issue-N.test.ts
                             runtime: the test must FAIL today (OF8); it is committed and locked
             3. implement    implementer edits src/ (and may add new tests)
@@ -98,6 +98,8 @@ Issue written in plain words (opened by a trusted person, labelled `factory`, or
        └─ workflow: push `factory/issue-N`, open a draft pull request ("Closes #N") only if the run
           finished, comment on the issue, set one status label, start `ci.yml` on the branch
 ```
+
+**The spec stage (decision, extends triage).** Triage is also the spec stage, so one stage decides "needs info". Reason: the 14B model cannot plan or explore; run 13 (plain issue plus a hand-written "Where to change it" section) passed every stage, run 14 (plain issue only) failed because the model never read `src/server.ts`, assumed Express and invented functions, and the test writer invented exact strings. A separate `spec` stage would have meant two places that can say "needs info". Flow: code gathers the facts (`extensions/code-facts.ts`, `x-code-facts: true`: source files with exported signatures, the files the ticket points at in full, which tests pin exact output), the model writes the spec (`stages/triage.md`) or asks plain questions, the spec is added to the prompts of write-tests and implement, the comment shows facts then spec (labelled as model-written), and `extensions/acceptance-matches-spec.ts` (check `acceptance-test-matches-spec`) fails a test that asserts an exact string or status code found in neither the issue nor the spec. The filer is never asked about code.
 
 **Routing is simple.** Triage decides only ready or needs info. Ready goes write-tests, implement, handoff, always in that order. There is no `NEXT:` line in the model's answer and no `x-on-check-failure`: a stage fails when its checks still fail after the second try, or when the agent's own final compile check still finds problems after 2 repairs ("giving up"). Whenever any stage fails, the run ends as *failed* and that stage's files are thrown away. Handoff is never reached after a failure, so its prompt never has to talk about failure.
 
@@ -150,6 +152,7 @@ blueprint:
     triage:
       worker: foreman
       prompt: { file: stages/triage.md }
+      x-code-facts: true
       x-read-only: true
       to:
         - stage: write-tests

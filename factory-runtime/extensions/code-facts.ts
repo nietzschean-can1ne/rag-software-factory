@@ -1,0 +1,239 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+
+/**
+ * Our own addition to the Open Factory Spec, not part of it: the facts the factory finds in the code
+ * itself, before the spec stage (the first stage, "triage") writes the plain spec. The 14B model
+ * writes correct code when it is told where to change it, but it cannot explore a project, so this
+ * file (code, not the model) gathers three things:
+ *   1. every source file with its exported functions and their signatures;
+ *   2. the full content of the files the ticket most likely touches (what fits the window; the rest
+ *      are shown as signatures only);
+ *   3. for each exported function, the tests in test/ that check its exact output (toEqual and the
+ *      like), so the spec can warn "do not change X: test Y checks its exact output".
+ *
+ * The model's window is 16,384 tokens, about 4 characters each, and the ticket, the prompts and the
+ * agent's tool calls share it, so the facts are capped by FACTS_CHAR_BUDGET.
+ */
+
+/** About 6,000 tokens: the signatures, the pinned list and the full files together. */
+export const FACTS_CHAR_BUDGET = 24_000;
+/** The signatures of every file always go in; they are the cheap map of the project. */
+const SIGNATURES_CHAR_BUDGET = 6_000;
+
+export interface FunctionFact {
+  name: string;
+  /** The declaration line(s), without the body, for example `export function chunkText(text: string): string[]`. */
+  signature: string;
+}
+
+export interface PinnedFact {
+  /** The exported function whose exact output a test checks. */
+  functionName: string;
+  /** The file that exports it. */
+  file: string;
+  testFile: string;
+  testName: string;
+}
+
+export interface CodeFacts {
+  files: { path: string; functions: FunctionFact[] }[];
+  /** Files whose full content is in the prompt, most relevant first. */
+  fullFiles: { path: string; content: string }[];
+  pinned: PinnedFact[];
+}
+
+const SOURCE_DIRS = ["src", "public"];
+const SKIPPED = new Set(["node_modules", ".git", "dist"]);
+
+function listFiles(root: string, dir: string): string[] {
+  const start = join(root, dir);
+  if (!existsSync(start)) return [];
+  const found: string[] = [];
+  const walk = (folder: string) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (SKIPPED.has(entry.name)) continue;
+      const full = join(folder, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else found.push(relative(root, full).replaceAll("\\", "/"));
+    }
+  };
+  walk(start);
+  return found.sort();
+}
+
+/** The declaration of every `export function`, `export const x = (...) =>` and `export class` in a file. */
+export function exportedFunctions(code: string): FunctionFact[] {
+  const lines = code.split(/\r?\n/);
+  const found: FunctionFact[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    const named =
+      /^export\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)/.exec(line) ??
+      /^export\s+(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\(|\w+\s*=>|function)/.exec(
+        line,
+      ) ??
+      /^export\s+(?:abstract\s+)?class\s+(\w+)/.exec(line);
+    if (!named) continue;
+    // A signature may run over several lines: read until the line that opens the body.
+    let signature = line.trim();
+    for (let j = i + 1; j < lines.length && j < i + 12 && !/(\{|=>|;)\s*$/.test(signature); j++) {
+      signature += ` ${(lines[j] as string).trim()}`;
+    }
+    signature = signature
+      .replace(/(\)(?:\s*:\s*[^={]+?)?)\s*=>.*$/, "$1")
+      .replace(/\s*\{\s*$/, "")
+      .replace(/\(\s+/g, "(")
+      .replace(/,?\s+\)/g, ")");
+    found.push({ name: named[1] as string, signature });
+  }
+  return found;
+}
+
+/** The words of a text that can point at code: names and route paths, lower case, a trailing "s" cut. */
+function wordsOf(text: string): Set<string> {
+  const words = new Set<string>();
+  for (const word of text.toLowerCase().match(/[a-z][a-z0-9_]{3,}|\/[a-z0-9/_-]+/g) ?? []) {
+    words.add(word.replace(/s$/, ""));
+  }
+  return words;
+}
+
+/**
+ * Which files the ticket probably touches: a word shared with a file counts more the fewer files
+ * contain it, so "sources" (everywhere) counts little and "/api/ask" (one file) counts a lot.
+ */
+export function rankFiles(files: Map<string, string>, ticket: string): string[] {
+  const wanted = wordsOf(ticket);
+  const inFile = new Map<string, Set<string>>();
+  const containing = new Map<string, number>();
+  for (const [path, code] of files) {
+    const shared = new Set([...wordsOf(code)].filter((word) => wanted.has(word)));
+    inFile.set(path, shared);
+    for (const word of shared) containing.set(word, (containing.get(word) ?? 0) + 1);
+  }
+  const score = (path: string): number =>
+    [...(inFile.get(path) as Set<string>)].reduce(
+      (total, word) => total + 1 / (containing.get(word) as number),
+      0,
+    );
+  return [...files.keys()]
+    .map((path) => ({ path, score: score(path) }))
+    .filter((entry) => entry.score > 0)
+    .sort((x, y) => y.score - x.score || x.path.localeCompare(y.path))
+    .map((entry) => entry.path);
+}
+
+const EXACT_CHECK =
+  /\.\s*(?:toEqual|toStrictEqual|toBe|toMatchInlineSnapshot|toMatchSnapshot)\s*\(/;
+
+/** The it(...) / test(...) blocks of a test file: its title and its text up to the next block. */
+function testBlocks(code: string): { name: string; body: string }[] {
+  const starts = [...code.matchAll(/\b(?:it|test)\s*\(\s*(["'`])(.+?)\1/g)];
+  return starts.map((match, index) => ({
+    name: match[2] as string,
+    body: code.slice(match.index, starts[index + 1]?.index ?? code.length),
+  }));
+}
+
+/** Tests (outside test/acceptance/) that call an exported function and check its output exactly. */
+export function pinnedTests(
+  root: string,
+  files: { path: string; functions: FunctionFact[] }[],
+): PinnedFact[] {
+  const testFiles = listFiles(root, "test").filter(
+    (path) => path.endsWith(".test.ts") && !path.startsWith("test/acceptance/"),
+  );
+  const pinned: PinnedFact[] = [];
+  for (const testFile of testFiles) {
+    const blocks = testBlocks(readFileSync(join(root, testFile), "utf8"));
+    for (const file of files) {
+      for (const fn of file.functions) {
+        const call = new RegExp(`\\b${fn.name}\\s*\\(`);
+        const block = blocks.find((b) => call.test(b.body) && EXACT_CHECK.test(b.body));
+        if (block) {
+          pinned.push({ functionName: fn.name, file: file.path, testFile, testName: block.name });
+        }
+      }
+    }
+  }
+  return pinned;
+}
+
+/** Reads the project at `root` and gathers the facts for one ticket's text. */
+export function gatherCodeFacts(root: string, ticket: string): CodeFacts {
+  const contents = new Map<string, string>();
+  for (const dir of SOURCE_DIRS) {
+    for (const path of listFiles(root, dir))
+      contents.set(path, readFileSync(join(root, path), "utf8"));
+  }
+  const files = [...contents.entries()]
+    .filter(([path]) => path.endsWith(".ts"))
+    .map(([path, code]) => ({ path, functions: exportedFunctions(code) }));
+
+  // Full files, most relevant first, while they fit after the signatures.
+  const fullFiles: CodeFacts["fullFiles"] = [];
+  let room = FACTS_CHAR_BUDGET - Math.min(signatureText(files).length, SIGNATURES_CHAR_BUDGET);
+  for (const path of rankFiles(contents, ticket)) {
+    const content = contents.get(path) as string;
+    if (content.length > room) continue;
+    fullFiles.push({ path, content });
+    room -= content.length;
+  }
+  return { files, fullFiles, pinned: pinnedTests(root, files) };
+}
+
+function signatureText(files: CodeFacts["files"]): string {
+  return files
+    .map((file) =>
+      file.functions.length > 0
+        ? `- ${file.path}\n${file.functions.map((fn) => `    ${fn.signature}`).join("\n")}`
+        : `- ${file.path} (no exported functions)`,
+    )
+    .join("\n");
+}
+
+/** The signatures, cut to their budget (a project with very many functions is cut, not overflowed). */
+function boundedSignatures(files: CodeFacts["files"]): string {
+  const text = signatureText(files);
+  return text.length <= SIGNATURES_CHAR_BUDGET
+    ? text
+    : `${text.slice(0, SIGNATURES_CHAR_BUDGET)}\n    ... (cut: the list is too long)`;
+}
+
+function pinnedText(pinned: PinnedFact[]): string {
+  if (pinned.length === 0) return "- None found.";
+  return pinned
+    .map(
+      (p) =>
+        `- Do not change the output of \`${p.functionName}\` (${p.file}): test ${p.testFile} "${p.testName}" checks its exact output.`,
+    )
+    .join("\n");
+}
+
+/** The facts as the spec stage's prompt shows them: the map, the warnings and the files themselves. */
+export function factsForPrompt(facts: CodeFacts): string {
+  const full = facts.fullFiles
+    .map((file) => `#### ${file.path}\n\`\`\`\n${file.content.trimEnd()}\n\`\`\``)
+    .join("\n\n");
+  return [
+    "## Facts the factory found in the code (built by code, not by a model: they are correct)",
+    "### Source files and their exported functions\n" + boundedSignatures(facts.files),
+    `### Existing tests that check exact output\n${pinnedText(facts.pinned)}`,
+    full ? `### Full content of the files this ticket most likely changes\n${full}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The facts as the issue comment shows them: no file contents, they are in the repository. */
+export function factsForReport(facts: CodeFacts): string {
+  const listed = facts.fullFiles.map((file) => `\`${file.path}\``).join(", ");
+  return [
+    "**Facts the factory found in the code** (built by the factory, not by the model)",
+    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures(facts.files)}\n\n${pinnedText(facts.pinned)}\n\n</details>`,
+    listed ? `Files given to the spec stage in full: ${listed}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

@@ -132,6 +132,17 @@ function modelSummary(result: RunResult): string {
   return text ? `### Summary written by the model (not checked)\n\n${text}` : "";
 }
 
+/** What the factory found in the code (built by code), shown with the other facts. */
+function codeFactsSection(result: RunResult): string {
+  return result.stages.find((record) => record.factsReport)?.factsReport ?? "";
+}
+
+/** The spec the model wrote, labelled so nobody mistakes it for a result. Empty when there is none. */
+function specSection(result: RunResult): string {
+  const spec = result.stages.find((record) => record.spec)?.spec;
+  return spec ? `### Spec written by the model (not checked)\n\n${spec}` : "";
+}
+
 /** The comment for the issue: the headline, then the facts, then the model's summary under its own heading. */
 export function issueComment(result: RunResult): string {
   return `${[
@@ -139,6 +150,8 @@ export function issueComment(result: RunResult): string {
     `**Result:** ${result.message}`,
     pathLine(result),
     facts(result),
+    codeFactsSection(result),
+    specSection(result),
     modelSummary(result),
   ]
     .filter(Boolean)

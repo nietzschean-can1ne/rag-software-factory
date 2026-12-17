@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { withSpan } from "../src/telemetry.ts";
 import type { EventLog } from "./events.ts";
+import { acceptanceMatchesSpec } from "./extensions/acceptance-matches-spec.ts";
 import {
   acceptancePath,
   acceptanceTestFails,
@@ -26,6 +27,7 @@ export const CHECK_NAMES = [
   "files-changed",
   "acceptance-test-only",
   "acceptance-test-is-real",
+  "acceptance-test-matches-spec",
   "acceptance-test-fails",
   "protected-paths",
   "locked-test-unchanged",
@@ -46,6 +48,9 @@ export interface CheckContext {
   issueNumber: number;
   /** The commit that locked the acceptance test, once it exists. */
   lockCommit?: string;
+  /** The ticket text and the spec the first stage wrote: what "acceptance-test-matches-spec" compares the test with. */
+  ticketText?: string;
+  spec?: string;
   /** The stage's name, for messages. */
   stage?: string;
   /** What the stage's agent calls have used so far (all attempts); null when the program did not say. */
@@ -77,6 +82,7 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
   "files-changed": filesChanged,
   "acceptance-test-only": acceptanceTestOnly,
   "acceptance-test-is-real": acceptanceTestIsReal,
+  "acceptance-test-matches-spec": acceptanceMatchesSpec,
   "acceptance-test-fails": acceptanceTestFails,
   "protected-paths": protectedPaths,
   "locked-test-unchanged": lockedTestUnchanged,

@@ -339,9 +339,10 @@ src/answer.ts  answerQuestion  (the one shared path)
  1. run.ts        check factory/ against the spec's schemas; refuse anything unsupported
  2. ticket.ts     gh issue view 12 --json ...   (issue text never reaches a shell); trusted author?
  3. worktree.ts   git worktree .factory/worktrees/issue-12, branch factory/issue-12
- 4. stage.ts      triage (read only)            -- not ready: comment the list, label "needs info", stop
+ 4. stage.ts      triage + spec (read only)     -- code gathers facts; not ready: comment the questions,
+                  label "needs info", stop; ready: the model writes the spec (passed on to stages 5, 6)
  5. stage.ts      write-tests: the model writes test/acceptance/issue-12.test.ts
-                  checks: it compiles, it is a real test, it FAILS today; commit it (locked)
+                  checks: it matches the spec (no invented strings or codes), it compiles, it is a real test, it FAILS today; commit it (locked)
  6. stage.ts      implement: the model edits src/**; checks: token budget, files changed,
                   protected paths, locked test unchanged, verify
                   a failing check: one more try with the output as feedback; still failing (or the compile check gave up

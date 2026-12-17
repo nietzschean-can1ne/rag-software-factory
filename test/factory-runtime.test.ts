@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AgentError } from "../factory-runtime/agent.ts";
 import type { CommandResult } from "../factory-runtime/checks.ts";
 import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
-import { issueComment } from "../factory-runtime/report.ts";
+import { issueComment, statusLabel } from "../factory-runtime/report.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
@@ -86,6 +86,12 @@ function setup(number: number, agent: Agent, options: { testAlwaysPasses?: boole
   return { repoRoot, deps, calls, commands };
 }
 
+const SPEC = `## Spec
+### Behavior 1: health address
+- Input: GET /api/health
+- Expected result: status 200 and {"status":"ok"}
+- Where to change it: src/server.ts, the function that handles requests`;
+
 const GOOD_TEST = `import { expect, it } from "vitest";
 import { health } from "../../src/health.ts";
 it("answers ok", () => {
@@ -95,7 +101,7 @@ it("answers ok", () => {
 
 /** An agent that does each stage's job properly. */
 const goodAgent: Agent = (stage, call) => {
-  if (stage === "triage") return "ready\nNEXT: write-tests";
+  if (stage === "triage") return `ready\n${SPEC}`;
   if (stage === "write-tests") {
     const n = /Issue number N = (\d+)/.exec(call.prompt)?.[1];
     writeFileSync(join(call.cwd, `test/acceptance/issue-${n}.test.ts`), GOOD_TEST);
@@ -169,8 +175,16 @@ describe("runBlueprint (real factory/ definition, fake harness, throwaway repo)"
       "Never write a test that passes in order to avoid writing a good test",
     );
     expect(writeTests).toContain('<ticket number="11">');
-    expect(writeTests).toContain("### triage (foreman)");
-    expect(calls[0]?.prompt).not.toContain("NEXT:");
+    // The spec is passed on under its own heading, not as one more earlier result, to write-tests and implement.
+    expect(writeTests).toContain("## The spec (written by the spec stage");
+    expect(writeTests).toContain("- Where to change it: src/server.ts");
+    expect(writeTests).not.toContain("### triage (foreman)");
+    expect(calls[2]?.prompt).toContain("- Where to change it: src/server.ts");
+    // The spec stage itself sees the facts the code found, and no spec yet.
+    expect(calls[0]?.prompt).toContain("## Facts the factory found in the code");
+    expect(calls[0]?.prompt).toContain("src/server.ts");
+    expect(calls[0]?.prompt).not.toContain("## The spec (written");
+    expect(calls[1]?.prompt).not.toContain("## Facts the factory found in the code");
 
     // The ollama harness needs no key, so no secret at all reaches the agent.
     for (const call of calls) {
@@ -485,6 +499,57 @@ describe("harnesses", () => {
     expect(nextStage(edges, "- What should the page show?")).toBe("end");
     expect(nextStage(edges, "Not ready: no detail.")).toBe("end");
     expect(nextStage(edges, "")).toBe("end");
+  });
+});
+
+describe("the spec stage (triage)", () => {
+  it("shows the facts built in code, then the spec marked as written by the model", async () => {
+    const { deps } = setup(41, goodAgent);
+    const result = await runBlueprint(41, deps);
+    expect(result.status, result.message).toBe("finished");
+    expect(result.stages[0]?.spec).toBe(SPEC);
+    const comment = issueComment(result);
+    const factsAt = comment.indexOf("**Facts the factory found in the code**");
+    const specAt = comment.indexOf("### Spec written by the model (not checked)");
+    expect(factsAt).toBeGreaterThan(0);
+    expect(specAt).toBeGreaterThan(factsAt);
+    expect(comment).toContain("src/server.ts");
+    expect(comment).toContain("Where to change it: src/server.ts");
+  });
+
+  it("ends as needs info, with plain questions in the comment and the needs-info label", async () => {
+    const questions =
+      "- What should the page show when someone asks for a document that does not exist?\n- Should the address need a password?";
+    const { deps, calls } = setup(42, (stage) => (stage === "triage" ? questions : "unused"));
+    const result = await runBlueprint(42, deps);
+    expect(result.status).toBe("not-built");
+    expect(statusLabel(result.status)).toBe("factory: needs info");
+    expect(result.stages.map((s) => s.stage)).toEqual(["triage"]);
+    expect(calls).toHaveLength(1);
+    // Questions are not a spec, so nothing is passed on.
+    expect(result.stages[0]?.spec).toBeUndefined();
+    const comment = issueComment(result);
+    expect(comment).toContain("What should the page show when someone asks for a document");
+    expect(comment).not.toContain("### Spec written by the model");
+  });
+
+  it("fails write-tests when the test asserts text neither the ticket nor the spec states", async () => {
+    const invented = GOOD_TEST.replace(
+      "});\n",
+      `  expect("Missing source id").toBe("Missing source id");\n});\n`,
+    );
+    const { deps, calls } = setup(43, (stage, call, attempt) => {
+      if (stage === "write-tests") {
+        const n = /Issue number N = (\d+)/.exec(call.prompt)?.[1];
+        writeFileSync(join(call.cwd, `test/acceptance/issue-${n}.test.ts`), invented);
+        return "Wrote the test.";
+      }
+      return goodAgent(stage, call, attempt);
+    });
+    const result = await runBlueprint(43, deps);
+    expect(result.status).toBe("checks-failed");
+    expect(result.stages[1]?.checks.at(-1)?.name).toBe("acceptance-test-matches-spec");
+    expect(calls[2]?.prompt).toContain("Missing source id");
   });
 });
 
