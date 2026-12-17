@@ -1,28 +1,27 @@
 # Design overview
 
-This is the entry point to `docs/design/`. It is written for students. Every abbreviation is spelled out the first time it appears, and a glossary is at the end. The facts here come from the code and documents on this branch; if the code and this file ever disagree, the code is right and this file has a bug.
+The entry point to `docs/design/`. It is written for students: each abbreviation is spelled out where it first appears, and a glossary closes the file. Where the code and these documents disagree, the code is right and the document needs fixing.
 
-> **Which factory is current.** The software factory is described with the **Open Factory Spec** (a published, file-based format for software factories; design in [`open-factory.md`](open-factory.md)). The spec files are in `factory/`, the TypeScript that runs them is in `factory-runtime/`, and `.github/workflows/factory.yml` starts a run on the owner's own computer. The old milestone 1 factory (`npm run factory`, described in [`factory.md`](factory.md)) is deleted; `factory.md` is kept as history.
+## What is here
 
-## 1. What we are building
+The repository holds two things:
 
-**The Moonbeam Bakery Assistant** is a small web app. A customer types a question about a fictional bakery ("How much is a Comet Croissant?"). The app finds the three most relevant passages in the bakery's own documents and asks a language model to answer from those passages only. By default the model is Gemini (Google's hosted model, reached with a free key); Ollama (a program that runs models on your own computer) is the optional offline choice. It shows the answer and the sources it used. This pattern is called **RAG** (retrieval-augmented generation: first retrieve relevant text, then generate an answer from it). Details: [`rag-app.md`](rag-app.md).
+1. **The Moonbeam Bakery Assistant**, a small retrieval-augmented generation (RAG) web app: a customer asks a question, the app finds the best passages in `bakery-docs/` and a model answers from only those, with its sources. Design: [`rag-app.md`](rag-app.md).
+2. **The software factory**, a program that turns a plain-language GitHub issue into a tested change and a draft pull request, using a local model (Ollama, `qwen2.5-coder:14b`). Design: [`factory.md`](factory.md) (how it works, checks, extensions, workflows, what it can do today) and [`open-factory.md`](open-factory.md) (the Open Factory Spec and our decisions).
 
-**The software factory** is a program that turns a written request into a tested code change. A student or the owner writes a **ticket**: an ordinary GitHub issue in plain words, with no code. The factory triages it (is it ready?), writes an acceptance test that fails today, writes the change until that test passes, runs the same automatic checks a human's change would face, and opens a draft pull request. All model work is done by a local model (Ollama, `qwen2.5-coder:14b`) on the owner's own computer, through a self-hosted GitHub Actions runner. Details: [`open-factory.md`](open-factory.md) (the current design) and [`factory.md`](factory.md) (milestone 1, history).
-
-**Monitoring** is how we watch both programs while they run: tracing spans printed to the terminal today, dashboards later. Details: [`monitoring.md`](monitoring.md).
-
-| Document | What it covers |
+| Document | Read it for |
 | --- | --- |
-| [`rag-app.md`](rag-app.md) | The bakery assistant: data, retrieval, prompts, tests |
-| [`factory.md`](factory.md) | History: the deleted milestone 1 factory: flow, files, 23 decisions with reasons and tradeoffs |
-| [`open-factory.md`](open-factory.md) | The factory on the Open Factory Spec: decisions, what we support, how a run works, history |
-| [`../factory-guide.md`](../factory-guide.md) | Student guide to using the factory: setup, tickets, running, troubleshooting |
-| [`monitoring.md`](monitoring.md) | Tracing and monitoring plan, including the factory's spans |
-| [`../backlog.md`](../backlog.md) | Every planned future feature, in a suggested order, with size, files and dependencies |
+| [`rag-app.md`](rag-app.md) | App flow, files, decisions, tests |
+| [`monitoring.md`](monitoring.md) | Traces (OpenTelemetry, Langfuse), the token log, the factory's event log |
+| [`factory.md`](factory.md) | One factory run, stages, workers, checks, extensions, workflows, automatic retry, limits |
+| [`open-factory.md`](open-factory.md) | Why the spec, what we support and refuse, decisions OF1 to OF10 |
+| [`../factory-guide.md`](../factory-guide.md) | Using the factory: setup, writing a ticket, reading a result, troubleshooting |
+| [`../backlog.md`](../backlog.md) | What is still open |
+| `../../README.md`, `../../AGENTS.md` | The concepts for students; the quick map for coding agents |
 
-## 2. Decisions so far
+## Layout
 
+<<<<<<< HEAD
 Current values only. The reasoning and the alternatives we rejected are in the linked documents (the milestone 1 decisions, now history, are numbered D1–D23 in `factory.md`; the current decisions OF1 and later are in `open-factory.md`).
 
 | Area | Decision | Why |
@@ -159,237 +158,54 @@ Current values only. The reasoning and the alternatives we rejected are in the l
         ├── run.ts                     helper that starts the real app as a child process in tests, with a clean environment
         ├── tempRepo.ts                makes throwaway git repositories
         └── ticketBody.ts              a valid example ticket body
+=======
+```
+bakery-docs/        the documents the app knows (the only knowledge it has)
+src/                the app (TypeScript, run directly by Node)
+public/index.html   the chat page
+test/               Vitest tests; test/helpers has fake model servers; test/acceptance is written by the factory
+browser/            Playwright browser test and screenshot gallery
+factory/            Open Factory Spec files only: factory.yaml, stages/, workers/
+factory-runtime/    the TypeScript that runs factory/: run.ts, stage.ts, agent.ts, checks.ts ...; extensions/; spec-schemas/
+.github/workflows/  ci.yml, ci-full.yml, factory.yml, factory-retry.yml
+docs/               these documents, the guide and the backlog
+>>>>>>> 73f30aa (Rewrite docs to match the code)
 ```
 
-Folders created while running, all ignored by git: `node_modules/` (installed packages), `dist/` (built output), `data/lancedb/` (the vector database), `.factory/` (factory worktrees and run logs), `screenshots/` (browser test pictures) and `test-results/` (Playwright output).
+## Data shapes
 
-### Which file owns what in the app's data flow
+**Chunk** (`src/types.ts`): `{ id: "menu.md#2", source: "menu.md", index: 2, text }`. A **scored chunk** adds `score` (cosine similarity). A **source reference** is `{ id, source, score }`.
 
-| Step | File | Owns |
-| --- | --- | --- |
-| Settings | `src/config.ts` | Constants and environment variables |
-| Cut documents | `src/chunk.ts` | Chunking |
-| Talk to the LLM | `src/llm.ts`, then the chosen file in `src/providers/` | Turning text into vectors and generating answers |
-| Store and search | `src/store.ts` | The LanceDB table |
-| Score | `src/similarity.ts` | Turning distance into a similarity score |
-| Build the prompt | `src/prompt.ts` | Numbered passages, instructions, the refusal sentence, source references |
-| Answer | `src/answer.ts` | The whole question flow |
-| Load documents | `src/ingest.ts` | Read, chunk, embed, store |
-| Serve | `src/server.ts`, `src/start.ts`, `public/index.html` | The web server, startup, the page |
-| Command line | `src/ask.ts` | The same answer path without a browser |
-| Record | `src/telemetry.ts` | Spans |
+**The stored row** (LanceDB table `chunks`, `src/store.ts`): the chunk fields plus `vector`, 768 numbers. The table also remembers which provider and model made the vectors; the app refuses to search it after the embedding model changes until `npm run ingest` is run again.
 
-## 4. Data
+**`POST /api/ask`** (`src/server.ts`): body `{ "question": "..." }` (JSON, at most 500 characters). Answer `{ "answer": "...", "sources": [{ "id", "source", "score", "url" }] }`, where `url` is `/api/passage?id=<id>`. `sources` is empty when the answer is the refusal sentence. Errors are `{ "error": "..." }` with status 400, 403, 405, 413, 415 or 500, the message safe to show.
 
-### 4.1 Chunk, scored chunk, source reference and answer (`src/types.ts`)
+**Settings** are environment variables only, read by `loadSettings` in `src/config.ts`; `.env.example` lists every one with its default:
 
-```ts
-export interface Chunk {
-  id: string;      // "<file>#<index>"
-  source: string;  // file name inside bakery-docs/
-  index: number;
-  text: string;
-}
-export interface ScoredChunk extends Chunk { score: number }
-export interface SourceRef { id: string; source: string; score: number }
-export interface Answer { answer: string; sources: SourceRef[] }
-```
-
-| Field | Type | Meaning | Example from the bakery |
-| --- | --- | --- | --- |
-| `id` | text | The chunk's name: file name, `#`, position | `menu.md#1` |
-| `source` | text | The document the chunk came from | `menu.md` |
-| `index` | whole number | Position of the chunk in that document, from 0 | `1` |
-| `text` | text | The passage itself (about 500 characters) | `- **Sourdough Boule** - $8.00. Baked daily with our 5-year-old starter...` |
-| `score` | number | Similarity to the question (higher is closer; computed from cosine distance) | `0.82` |
-| `answer` | text | The model's reply, or the refusal sentence | `A Comet Croissant costs $4.50. [1]` |
-| `sources` | list of `SourceRef` | The chunks the answer was built from; empty when the model refuses | see 4.3 |
-
-### 4.2 The stored row (the LanceDB table `chunks`)
-
-```ts
-export interface StoredChunk extends Chunk {
-  vector: number[]; // 768 numbers from the embed provider: gemini-embedding-001, text-embedding-3-small (asked for 768) or nomic-embed-text
-}
-```
-
-| Field | Type | Meaning | Example from the bakery |
-| --- | --- | --- | --- |
-| `id`, `source`, `index`, `text` | as above | The chunk | `menu.md#1`, `menu.md`, `1`, `"- **Sourdough Boule** - $8.00..."` |
-| `vector` | list of 768 numbers | The meaning of the text as numbers; similar meanings give nearby vectors | `[0.013, -0.071, 0.042, ... 765 more]` |
-
-The table is replaced completely on every ingest. Searches use cosine distance and return `_distance`, which `src/similarity.ts` turns into `score`. With Ollama the stored text is embedded with the prefix `search_document: ` and questions with `search_query: `, as `nomic-embed-text` expects. With Gemini the same split is made with the task types `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY`. The database folder also holds `embedder.json` (provider, model, dimensions); asking with a different provider or model is refused until `npm run ingest` is run again.
-
-### 4.3 The `/api/ask` request and response
-
-Request (`POST /api/ask`, JSON, question at most 500 characters):
-
-```json
-{ "question": "How much is a Comet Croissant?" }
-```
-
-Response, status 200:
-
-```json
-{
-  "answer": "A Comet Croissant costs $4.50. It is a buttery croissant laminated with cardamom sugar. [1]",
-  "sources": [
-    { "id": "menu.md#0", "source": "menu.md", "score": 0.83 }
-  ]
-}
-```
-
-Response when the documents do not say, status 200 (note the empty sources):
-
-```json
-{ "answer": "I don't know based on the provided documents.", "sources": [] }
-```
-
-Errors always look like `{ "error": "Please type a question." }`. The status is 400 (bad input), 403 (wrong host name), 405 or 415 (wrong method or content type), 413 (request body over 10 KB), 503 (documents not ingested yet or ingested with another embed provider, the provider's key missing or rejected, rate limit (status 429) reached or prepaid credits used up, a provider unreachable, or an Ollama model missing), 502 (another provider error) or 500 (anything unexpected).
-
-### 4.4 Settings and environment variables
-
-| Name | Default | Used by |
-| --- | --- | --- |
-| `LLM_PROVIDER` | `gemini` (or `openai`, `anthropic`, `ollama`) | `src/config.ts` (the old name `MODEL_PROVIDER` now stops with a message to rename it). Decision 2026-12-14: Gemini is the default (one free key, no download); Ollama is optional and offline |
-| `GEMINI_API_KEY` | not set (required when `gemini` answers or embeds) | `src/config.ts`, then `src/providers/gemini.ts`; sent only in the `x-goog-api-key` header |
-| `OPENAI_API_KEY` | not set (required when `openai` answers or embeds; prepaid credits) | `src/config.ts`, then `src/providers/openai.ts`; sent only as a bearer `authorization` header |
-| `ANTHROPIC_API_KEY` | not set (required when `LLM_PROVIDER=anthropic`; prepaid credits) | `src/config.ts`, then `src/providers/anthropic.ts`; sent only in the `x-api-key` header |
-| `EMBED_PROVIDER` | same as `LLM_PROVIDER` | `src/config.ts`, `src/llm.ts`. `gemini`, `openai` or `ollama`. **Required when `LLM_PROVIDER=anthropic`**: Claude has no embedding model, and `loadSettings` stops with a clear message |
-| `LLM_MODEL`, `LLM_EMBED_MODEL` | the provider's default | `src/config.ts`, then the provider file; optional overrides of the answer and embedding models |
-| `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | each company's address | `src/config.ts`; overridden by tests to point at the fake servers |
-| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | `src/config.ts`; overridden by tests to point at the fake Gemini |
-| `OLLAMA_HOST` | `http://localhost:11434` | `src/config.ts`, then `src/providers/ollama.ts` (only when the provider is `ollama`) |
-| `PORT` | `2253` | `src/start.ts`, `src/server.ts` |
-| `NO_OPEN` | not set (browser opens) | `src/config.ts`: any value stops the browser opening. `CI` does the same |
-| `DOCS_DIR` | `bakery-docs` | `src/ingest.ts` |
-| `DB_PATH` | `data/lancedb` | `src/store.ts` |
-| `OTEL_TRACES_EXPORTER` | `none` in code (`console` in `.env.example`) | `src/telemetry.ts`; also `factory-runtime/run.ts` |
-| `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` (factory: `moonbeam-software-factory`) | `src/telemetry.ts` |
-| `TRACE_CONTENT` | `false` (`true` in `.env.example`) | `setContent`: records question, prompt and answer text on spans |
-| `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Reserved for the later Langfuse ticket; unused today |
-| (factory) | The factory has no settings of its own except `OLLAMA_HOST` (where Ollama runs); the model is `workerDefaults` in `factory/factory.yaml` | `factory-runtime/agent.ts` |
-
-### 4.5 The factory ticket (`factory-runtime/ticket.ts`)
-
-A ticket is an ordinary GitHub issue in plain words: any title, any body, no form and no required headings, and no code.
-
-```ts
-interface PlainTicket {
-  number: number;
-  title: string;
-  body: string;
-}
-```
-
-The issue also carries `authorAssociation` (`OWNER`, `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `NONE` ...); only the first three are accepted, and that trusted-author check is the only thing `ticket.ts` rejects. Whether the ticket is detailed enough is decided by the triage stage, not by code. The acceptance test is written by the write-tests stage (`test/acceptance/issue-N.test.ts`).
-
-### 4.7 An `events.jsonl` line
-
-`.factory/runs/issue-12/events.jsonl` holds one JSON object per line. Every line has `time` and `type`; the rest depends on the type.
-
-```json
-{"time":"2026-12-12T18:44:03.120Z","type":"run.started","issue":12,"model":"qwen2.5-coder:14b"}
-{"time":"2026-12-12T18:44:09.481Z","type":"model.called","promptTokens":5210,"completionTokens":344,"latencyMs":6102,"messages":2}
-{"time":"2026-12-12T18:44:41.002Z","type":"gate.failed","gate":"typecheck","exitCode":2,"durationMs":8120,"error":"src/answer.ts(41,3): error TS2322: ..."}
-```
-
-Event types today: `run.started`, `ticket.accepted`, `ticket.rejected`, `worktree.created`, `context.picked`, `context.skipped`, `model.called`, `edit.refused`, `edits.applied`, `gate.passed`, `gate.failed`, `run.finished`. These examples show the shape; no real run has produced them yet.
-
-## 5. Data flow diagrams
-
-### Ingest (`npm run ingest`, or automatically on first `npm start`)
-
-```text
-bakery-docs/*.md, *.txt
-  |  src/ingest.ts      list files in a stable order, read each one
-  v
-chunks (500 characters, 100 overlap)
-  |  src/chunk.ts       chunkText
-  v
-vectors (768 numbers each)
-  |  src/llm.ts         embed via the embed provider: Gemini (gemini-embedding-001), OpenAI (text-embedding-3-small, 768 numbers) or Ollama (nomic-embed-text, "search_document: " prefix)
-  v
-table "chunks" in data/lancedb
-     src/store.ts      writeChunks (replaces the whole table)
-```
-
-### Ask (web page or `npm run ask "question"`)
-
-```text
-question
-  |  public/index.html (browser) -> src/server.ts: POST /api/ask, checks the input
-  |  or src/ask.ts (command line)
-  v
-src/answer.ts  answerQuestion  (the one shared path)
-  |  src/llm.ts         embed the question (RETRIEVAL_QUERY with Gemini, "search_query: " prefix with Ollama)
-  |  src/store.ts       searchChunks: the 3 closest chunks by cosine similarity
-  |  src/similarity.ts  distance -> score
-  |  src/prompt.ts      buildPrompt: numbered passages + "answer only from these"
-  |  src/llm.ts         generate with the answer provider: gemini-3.5-flash-lite, gpt-6-luna, claude-haiku-5-5 or llama3.2 (temperature 0 only where the provider accepts it: Gemini and Ollama)
-  |  src/prompt.ts      refusal? then no sources; otherwise toSourceRefs
-  v
-{ answer, sources }  ->  shown by the page or printed by src/ask.ts
-(src/telemetry.ts records a span for each stage)
-```
-
-### One factory run (`npm run open-factory -- 12 --unsandboxed`, or the workflow)
-
-```text
- 1. run.ts        check factory/ against the spec's schemas; refuse anything unsupported
- 2. ticket.ts     gh issue view 12 --json ...   (issue text never reaches a shell); trusted author?
- 3. worktree.ts   git worktree .factory/worktrees/issue-12, branch factory/issue-12
- 4. stage.ts      triage + spec (read only)     -- code gathers facts; not ready: comment the questions,
-                  label "needs info", stop; ready: the model writes the spec (passed on to stages 5, 6)
- 5. stage.ts      write-tests: the model writes test/acceptance/issue-12.test.ts
-                  checks: it matches the spec (no invented strings or codes), it compiles, it is a real test, it FAILS today; commit it (locked)
- 6. stage.ts      implement: the model edits src/**; checks: token budget, files changed,
-                  protected paths, locked test unchanged, verify
-                  a failing check: one more try with the output as feedback; still failing (or the compile check gave up
-                  after 2 repairs): throw the files away, "failed"
- 7. stage.ts      handoff (read only, only after success): the model's short summary
- 8. report.ts     comment.md (facts first, model summary last), result.json (the label), pull-request.md
- 9. workflow      push factory/issue-12, open a draft pull request, comment, set one label, start ci.yml
-    events.ts     every step above is also appended to .factory/runs/issue-12/events.jsonl
-```
-
-See [`open-factory.md`](open-factory.md).
-
-## 6. Status and roadmap
-
-**Built:** the app; CI on Ubuntu (the full three-system checks and browser screenshots run by hand through `ci-full.yml`); the factory on the Open Factory Spec: spec files in `factory/`, the runtime in `factory-runtime/`, the workflow on the owner's self-hosted runner. Ollama (`qwen2.5-coder:14b`) is the factory's only model provider. Details and history: [`open-factory.md`](open-factory.md).
-
-**Planned, not built:** a smarter retry of failed runs (the automatic retry was removed), a dev container, network policy enforcement, auto-merge after the owner has approved the first few pull requests, answer-quality evaluation, scorers and benchmarks, Langfuse tracing of the factory beyond today's spans, Sentry and Grafana when the app is hosted.
-
-Every future app and monitoring feature, with sizes and a suggested order, is in [`docs/backlog.md`](../backlog.md).
-
-## 7. Glossary
-
-| Term | Meaning |
+| Setting | Meaning |
 | --- | --- |
-| **Acceptance test** | A test the factory writes first: it fails today and must pass when the feature is done |
-| **Biome** | The formatter and linter (style checker) we use |
-| **Chunk** | A small piece of a document, about 500 characters |
-| **CI** (continuous integration) | Checks GitHub runs automatically on every proposed change |
-| **Cosine similarity** | A number showing how close two vectors point; higher means more similar meaning |
-| **Embedding / vector** | A list of numbers (768 here) that stands for the meaning of a text |
-| **Gate / check** | An automatic check that must pass: typecheck, lint, test, build (and, in the factory, the guard and the token budget) |
-| **gh** | GitHub's command-line program |
-| **Gemini** | Google's hosted language model, the default for the app (the factory uses Ollama) |
-| **gitleaks** | A scanner that finds accidentally committed secrets |
-| **Guard** | The gate that re-checks the final list of changed files against the rules |
-| **Inner loop / outer loop** | Edit-check-repair on the computer / ticket, pull request, CI, merge on GitHub |
-| **JSON** (JavaScript Object Notation) | A text format for data; `.jsonl` means one JSON record per line |
-| **LanceDB** | The local vector database |
-| **Langfuse** | A dashboard for AI application traces (planned) |
-| **Ollama** | A program that runs language models on your own computer; the factory's only model provider and an optional choice for the app |
-| **OpenTelemetry** | A standard way to record what a program does as traces and spans |
-| **Open Factory Spec** | A published file-based format for describing a software factory (workers, stages, gates, automations); our rebuild follows it (`open-factory.md`) |
-| **Pull request** | A proposed change that people review before it joins the main code |
-| **RAG** (retrieval-augmented generation) | Find relevant text first, then have a model answer from it |
-| **Scrubbed environment** | A reduced set of environment variables given to the gates, with secrets removed |
-| **Span** | One timed step in a trace |
-| **Token** | A piece of text a model reads or writes, roughly four characters |
-| **Vitest** | The test runner |
-| **Worktree** | A second working folder of one git repository, on its own branch |
-| **Zod** | A library that checks data has the expected shape |
+| `LLM_PROVIDER` | `gemini` (default), `openai`, `anthropic` or `ollama`: who writes answers |
+| `EMBED_PROVIDER` | Who makes vectors; defaults to `LLM_PROVIDER`; required with `anthropic` |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Keys, each sent only to its own company |
+| `LLM_MODEL`, `LLM_EMBED_MODEL` | Override the default models |
+| `GEMINI_BASE_URL`, `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`, `OLLAMA_HOST` | Server addresses; tests point them at fake servers |
+| `PORT` (2253), `NO_OPEN`, `DOCS_DIR`, `DB_PATH` | Server and storage |
+| `OTEL_TRACES_EXPORTER`, `OTEL_SERVICE_NAME`, `TRACE_CONTENT`, `LANGFUSE_*`, `OTEL_EXPORTER_OTLP_*` | Tracing; see [`monitoring.md`](monitoring.md) |
+
+The factory has no settings of its own except `OLLAMA_HOST`; its model is in `factory/factory.yaml`.
+
+**The factory's files** per run, in `.factory/runs/issue-N/`: `events.jsonl` (one JSON line per event: stage started and finished, check passed or failed, and so on), agent logs, `comment.md` (the issue comment), `pull-request.md` (only when the run finished) and `result.json` (the status label). The worktree is `.factory/worktrees/issue-N` on the branch `factory/issue-N`. All are ignored by git.
+
+## Glossary
+
+- **RAG (retrieval-augmented generation):** find relevant passages first, then have a model answer from them.
+- **Embedding:** a list of numbers that stands for the meaning of a text; similar texts get similar lists.
+- **Chunk:** a 500-character piece of a document (100 characters overlap the next).
+- **Cosine similarity:** how close two embeddings are, from -1 to 1.
+- **LanceDB:** the small database file that stores the chunks and their vectors.
+- **Provider:** a company or program that supplies a model (Gemini, OpenAI, Anthropic, Ollama).
+- **Ollama:** a program that runs models on your own computer.
+- **OTel (OpenTelemetry), trace, span:** an open standard for recording what a program did; a trace is one request, a span is one step of it.
+- **Factory, stage, worker, check:** see [`factory.md`](factory.md).
+- **OFS (Open Factory Spec):** the file format that describes the factory; see [`open-factory.md`](open-factory.md).
+- **Token:** a small piece of text, about three quarters of a word, that a model reads or writes.
