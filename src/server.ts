@@ -4,6 +4,7 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import { answerQuestion } from "./answer.ts";
 import { HOST, MAX_QUESTION_LENGTH, type Settings } from "./config.ts";
 import { AppError } from "./errors.ts";
+import { getChunk } from "./store.ts";
 import { withSpan } from "./telemetry.ts";
 
 const MAX_BODY_BYTES = 10_000;
@@ -55,7 +56,12 @@ async function handleAsk(settings: Settings, req: IncomingMessage, res: ServerRe
       let status = 200;
       try {
         const question = parseQuestion(await readBody(req));
-        sendJson(res, 200, await answerQuestion(settings, question));
+        const answer = await answerQuestion(settings, question);
+        const sourcesWithUrl = answer.sources.map((s) => ({
+          ...s,
+          url: `/api/passage?id=${encodeURIComponent(s.id)}`,
+        }));
+        sendJson(res, 200, { ...answer, sources: sourcesWithUrl });
       } catch (error) {
         if (error instanceof AppError) {
           status = error.status;
@@ -101,6 +107,10 @@ export function createAppServer(settings: Settings): Server {
       if (req.method !== "GET") return sendJson(res, 405, { error: "Use GET." });
       return sendJson(res, 200, { status: "ok" });
     }
+    if (path === "/api/passage") {
+      if (req.method !== "GET") return sendJson(res, 405, { error: "Use GET." });
+      return void handlePassage(settings, req, res);
+    }
     if (path === "/api/ask") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
       // A cross-site page cannot send JSON without a CORS preflight, which this server never approves.
@@ -111,6 +121,42 @@ export function createAppServer(settings: Settings): Server {
     }
     sendJson(res, 404, { error: "Not found." });
   });
+}
+
+async function handlePassage(settings: Settings, req: IncomingMessage, res: ServerResponse) {
+  await withSpan(
+    "GET /api/passage",
+    { "http.request.method": "GET", "http.route": "/api/passage" },
+    async (span) => {
+      let status = 200;
+      try {
+        const id = new URL(req.url ?? "/", "http://localhost").searchParams.get("id");
+        if (!id) {
+          status = 400;
+          sendJson(res, status, { error: "Missing id." });
+          return;
+        }
+        const chunk = await getChunk(settings.dbPath, id);
+        if (!chunk) {
+          status = 404;
+          sendJson(res, status, { error: "Passage not found." });
+          return;
+        }
+        sendJson(res, 200, { id: chunk.id, source: chunk.source, text: chunk.text });
+      } catch (error) {
+        if (error instanceof AppError) {
+          status = error.status;
+          sendJson(res, status, { error: error.message });
+        } else {
+          status = 500;
+          console.error(error);
+          sendJson(res, status, { error: "Something went wrong. Please try again." });
+        }
+      }
+      span.setAttribute("http.response.status_code", status);
+      if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
+    },
+  );
 }
 
 /** Starts listening on 127.0.0.1 (this computer only). Rejects with a readable message if the port is taken. */

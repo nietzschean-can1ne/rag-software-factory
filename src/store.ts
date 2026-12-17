@@ -87,3 +87,16 @@ export async function assertIndexMatches(settings: Settings): Promise<void> {
     503,
   );
 }
+export async function getChunk(dbPath: string, id: string): Promise<Chunk | undefined> {
+  const db = await lancedb.connect(dbPath);
+  if (!(await db.tableNames()).includes(TABLE)) {
+    throw new AppError("The bakery documents have not been loaded yet. Run: npm run ingest", 503);
+  }
+  const table = await db.openTable(TABLE);
+  const rows = await table
+    .query()
+    .where(`id = '${id.replaceAll("'", "''")}'`)
+    .limit(1)
+    .toArray();
+  return rows.length > 0 ? (rows[0] as Chunk) : undefined;
+}
