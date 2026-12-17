@@ -13,10 +13,6 @@ import {
   factsForPrompt,
   gatherCodeFacts,
 } from "../factory-runtime/extensions/code-facts.ts";
-import {
-  specMatchesTicket,
-  statusCodes,
-} from "../factory-runtime/extensions/spec-matches-ticket.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
 
 const SERVER = `import { chunkText } from "./chunk.ts";
@@ -149,34 +145,6 @@ expect(body).toEqual({ ok: true });
     expect(failed.output).toContain('"Source not found"');
     expect(failed.output).not.toContain('"404"');
     expect((await acceptanceMatchesSpec(ctx('The error says "Source not found".'))).ok).toBe(true);
-  });
-});
-
-describe("the spec must match the ticket", () => {
-  const ctx = (spec: string, ticket: string) => ({ spec, ticketText: ticket }) as CheckContext;
-
-  it("rejects a status code in the spec that the ticket never states", async () => {
-    const result = await specMatchesTicket(
-      ctx(
-        "- Expected: 404 for an unknown id. Other methods return 405.",
-        "A missing id gives 404.",
-      ),
-    );
-    expect(result.ok).toBe(false);
-    expect(result.output).toContain("405");
-    expect(result.output).not.toContain("404,");
-  });
-
-  it("accepts codes the ticket states, a spec without codes, and an answer with no spec", async () => {
-    expect((await specMatchesTicket(ctx("Returns status 200, or 404.", "200 and 404"))).ok).toBe(
-      true,
-    );
-    expect((await specMatchesTicket(ctx("An error status with a short message.", ""))).ok).toBe(
-      true,
-    );
-    expect((await specMatchesTicket(ctx("", "anything"))).ok).toBe(true);
-    // Numbers that are not status codes (768 dimensions, 500 characters) are not read as codes.
-    expect([...statusCodes("500-character windows, 768 numbers")]).toEqual([]);
   });
 });
 

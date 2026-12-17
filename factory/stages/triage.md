@@ -23,5 +23,5 @@ Write `ready` on the first line alone. Then write the spec, in this form, in pla
 
 Rules for the spec:
 - Use only file and function names that appear in the facts. Never invent a library, a function or a file.
-- Never invent an exact message or status code. The factory rejects a spec with a status code the ticket does not state. If the ticket does not state one, write what the result must mean (for example "an error status in the 400s with a short message"), or ask a question instead.
+- Never invent an exact message or status code. If the ticket does not state one, write what the result must mean (for example "an error status in the 400s with a short message"), or ask a question instead.
 - One behavior per thing the ticket asks for; keep every line short.

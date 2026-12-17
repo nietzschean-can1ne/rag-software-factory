@@ -196,7 +196,7 @@ export async function runStage(
     tokenUsage: usage,
     tokenBudget,
     ticketText: `${run.ticket.title}\n${run.ticket.body}`,
-    spec: run.stages.find((entry) => entry.spec)?.spec ?? record.spec ?? "",
+    spec: run.stages.find((entry) => entry.spec)?.spec ?? "",
   });
 
   try {

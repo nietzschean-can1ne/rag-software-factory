@@ -12,7 +12,6 @@ import {
 } from "./extensions/acceptance-test.ts";
 import { filesChanged } from "./extensions/files-changed.ts";
 import { protectedPaths } from "./extensions/protected-paths.ts";
-import { specMatchesTicket } from "./extensions/spec-matches-ticket.ts";
 import { tokenBudget } from "./extensions/token-budget.ts";
 import { commandGate, trimOutput } from "./gates.ts";
 import { type ChangedFile, checkDiff } from "./guard.ts";
@@ -29,7 +28,6 @@ export const CHECK_NAMES = [
   "acceptance-test-only",
   "acceptance-test-is-real",
   "acceptance-test-matches-spec",
-  "spec-matches-ticket",
   "acceptance-test-fails",
   "protected-paths",
   "locked-test-unchanged",
@@ -85,7 +83,6 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
   "acceptance-test-only": acceptanceTestOnly,
   "acceptance-test-is-real": acceptanceTestIsReal,
   "acceptance-test-matches-spec": acceptanceMatchesSpec,
-  "spec-matches-ticket": specMatchesTicket,
   "acceptance-test-fails": acceptanceTestFails,
   "protected-paths": protectedPaths,
   "locked-test-unchanged": lockedTestUnchanged,
