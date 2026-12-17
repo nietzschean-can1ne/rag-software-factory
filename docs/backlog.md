@@ -73,7 +73,7 @@ From [`design/monitoring.md`](design/monitoring.md). Never put vectors, keys or 
 
 | ID | Item | Why | Notes |
 | --- | --- | --- | --- |
-| F1 | Show that the spec stage lets a plain multi-file ticket pass | Issue 22 passed only with a code-like "Where to change it" section; the spec stage (pull request 61) is meant to write that section itself, but has not been measured | The main open problem: run issue 22 again with its plain text |
+| F1 | Make a plain multi-file ticket pass the spec stage | Issue 22 passed only with a code-like "Where to change it" section. With the spec stage (pull request 61), plain issue 50 passes, but plain issue 22 fails at write-tests: the test writer asserts error messages the issue never states ("Passage not found", "Missing id parameter", "Method not allowed"), which `acceptance-test-matches-spec` catches, so implement never runs. The spec is also vague about where to change the code and leaves out the chat page and the database lookup | The main open problem: a better spec (all files involved, and no invented messages), then run issue 22 again with its plain text |
 | F2 | Enforce the `networkPolicy` | `factory.yaml` lists hosts but nothing blocks others | Needs a design |
 | F3 | Scorers and benchmarks from the spec | Grade finished runs, replay tasks at fixed commits, to measure the factory | Refused today (`support.ts`) |
 | F4 | Factory traces in Langfuse | The run trace is already recorded; sending it needs the same keys as the app | Small |
