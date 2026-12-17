@@ -580,11 +580,23 @@ If your computer has less than 16 GB of RAM, the factory may be very slow or may
 
 ### How the write-tests stage keeps its test honest
 
-The factory works in four stages: **triage** (is the ticket ready?), **write-tests** (write the acceptance test, a test that describes the new feature and must fail today), **implement** (write the code until that test passes) and **handoff** (report on the issue). Everything depends on the test from write-tests: the implement stage may not change it. A small model often writes a test that cannot even compile (be turned into runnable code, which the `npm run typecheck` command checks), and then nothing can be built. So write-tests has three safeguards:
+The factory works in four stages: **triage and spec** (is the ticket ready? if so, what must change and where? see below), **write-tests** (write the acceptance test, a test that describes the new feature and must fail today), **implement** (write the code until that test passes) and **handoff** (report on the issue). Everything depends on the test from write-tests: the implement stage may not change it. A small model often writes a test that cannot even compile (be turned into runnable code, which the `npm run typecheck` command checks), and then nothing can be built. So write-tests has three safeguards:
 
 1. **An example test in the prompt.** The prompt contains one short, real test, [`test/acceptance/example.test.ts`](test/acceptance/example.test.ts). It shows the correct imports (with the `.ts` ending), how to start the app and a fake model server, how to call the app, and how to give the answer a type. The model copies its shape, which is much easier than inventing it. A test in the repository checks that the prompt always matches this file, so the example itself is always compiled and run.
 2. **A compile check with up to two repairs.** When the model says it is finished, the factory formats the file the way the project requires and compiles it. If there are errors, only the lines about that file are sent back to the model, which fixes them in the same conversation. After two repairs the stage stops with a message that lists the remaining errors, so a person can see exactly what went wrong.
 3. **It must fail for the right reason.** The test is then run once. It has to fail on a failed `expect(...)` (the feature is missing). A test that fails because the app could not start or an import is wrong is rejected, since that proves nothing about the feature.
+
+### The spec stage: why the factory writes down a plan first
+
+A small model (`qwen2.5-coder:14b`) writes correct code when it is told where to change it, but it cannot plan or explore. Given only a plain issue it never opened `src/server.ts`, assumed the Express library (which the app does not use) and invented functions. Tickets are written in plain words by people who do not write code, so the factory must never ask them for file or function names. Instead the first stage, triage, also writes a **spec** (a plain description of each behavior: its input, its expected result, and where in the code to change it).
+
+The data flow, in order:
+
+1. **Code gathers facts** (`factory-runtime/extensions/code-facts.ts`, switched on by `x-code-facts: true` on the triage stage; no model is involved). It lists the source files in `src/` and `public/` with their exported functions and signatures, copies in full the few files the ticket's words point at (signatures only when the files would not fit the 16,384-token window), and finds, for each exported function, the existing tests that check its exact output (`toEqual`, `toStrictEqual`, `toBe` or a snapshot), so the spec can say "do not change X: test Y checks its exact output".
+2. **The model writes the spec** from the ticket and those facts (`factory/stages/triage.md`): for each behavior the input, the expected result (an exact status code or message only when the ticket states it) and the file and function to change. A small gap may be listed as a stated assumption.
+3. **Gaps become questions.** If the ticket does not say what should happen in a case a test would need, the stage answers with plain-language questions instead of a spec. The run ends as `factory: needs info` and the questions are posted on the issue. Triage stays the one place that decides "needs info".
+4. **The spec feeds later stages.** write-tests and implement receive it in their prompts under their own heading. The issue comment shows the facts built by code first, then the spec, marked as written by the model and not checked.
+5. **The test must match the spec** (`extensions/acceptance-matches-spec.ts`, the check `acceptance-test-matches-spec`, run after write-tests): if the acceptance test asserts an exact string or status code that appears in neither the issue nor the spec, the stage gets one more try with the offending text named, and fails if the second try does too.
 
 ### Quick start: open an issue
 

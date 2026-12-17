@@ -51,6 +51,7 @@ const STAGE_EXTENSIONS = [
   "x-token-budget",
   "x-timeout-minutes",
   "x-read-only",
+  "x-code-facts",
 ];
 
 /** The one harness type this runtime starts: Ollama, a model running on this computer. */

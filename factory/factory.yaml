@@ -37,6 +37,10 @@ workerDefaults:
 #                      7B one was, so implement gets 60 minutes). 15 when not set.
 #   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
 #                      run_tests, so triage and handoff cannot change files. Off when not set.
+#   x-code-facts       true for the spec stage (triage): before the prompt is built the runtime reads the worktree and adds the
+#                      source files with their exported functions, the files the ticket most likely changes, and which tests
+#                      check exact output (extensions/code-facts.ts). The stage's answer, after "ready", is the spec.
+#                      Off when not set.
 # Defaults: triage only reads a ticket, so it is small. write-tests reads some code and writes one file.
 # token-budget is listed first: a stage that is over budget stops there and is not retried.
 # implement reads the most and has a second attempt, so it is the largest. handoff only summarises.
@@ -48,7 +52,10 @@ blueprint:
     triage:
       worker: foreman
       prompt: { file: stages/triage.md }
-      outputs: "'ready', or a list of what the ticket is missing."
+      outputs: "'ready' and then a plain spec, or plain-language questions for the person who wrote the ticket."
+      # Triage is also the spec stage: the runtime gathers facts from the code first (x-code-facts,
+      # extensions/code-facts.ts) and the model writes the spec from them. One stage decides "needs info".
+      x-code-facts: true
       x-max-turns: 8
       x-read-only: true
       x-token-budget: 60000
@@ -73,6 +80,7 @@ blueprint:
           token-budget,
           files-changed,
           acceptance-test-only,
+          acceptance-test-matches-spec,
           acceptance-test-is-real,
           acceptance-test-fails,
         ]
