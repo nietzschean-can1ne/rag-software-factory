@@ -56,6 +56,8 @@ A ticket is an ordinary GitHub issue in plain words. There is no form and no req
 
 **Example that passes** (issue 50, shortened): a first sentence ("Add a health check route so a script or a person can see that the server is up without asking a question"), then the exact behaviour (`GET /api/health` answers 200 with `{"status":"ok"}`; another method answers 405 with `{"error":"Use GET."}`; it must not call the model), the one place to change ("in `createAppServer` in `src/server.ts`, next to the `/api/ask` route") and a two-line example of requests and answers. No code, no test. Compare with `make it better`, which triage hands back as **needs info**.
 
+**You never name files or functions.** Before triage answers, the factory reads the code itself (the source files, their functions, and which existing tests pin exact output). Triage then either asks you **plain questions** (label `factory: needs info`; answer them in the issue and the factory runs again) or writes a **spec**: for each behaviour the input, the expected result and where in the code to change. The comment on your issue shows the facts the code found, then the spec, marked as written by the model and not checked. If the test writer later asserts an exact message or status code that is in neither your issue nor the spec, the `acceptance-test-matches-spec` check fails it, so if you care about an exact message or status code, say it in the issue. This spec stage (pull request 61) is new: whether it lets a plain issue 22 pass has not been measured yet.
+
 **When a change spans several files**, add a "Where to change it" section that tells the model where to look, file by file and function by function. The one that made issue 22 pass was very specific: it named `handleAsk` in `src/server.ts` and what to add to it, a new `getChunk` function in `src/store.ts` with the query to use, the new route, and the function in `public/index.html` to change, and it warned which existing test must not change. That is close to pseudo-code; it is the price of a small model today.
 
 Tips: one small thing; a real example of what you expect to see; say what must not change. [`backlog.md`](backlog.md) lists open ideas.
@@ -128,7 +130,8 @@ If something else goes wrong, open the Factory run in the Actions tab and read t
 
 - **Runner:** the small GitHub program on your computer that takes jobs from GitHub.
 - **Ollama:** the program that runs the model on your computer.
-- **Stage:** one step of a run: triage, write-tests, implement, handoff.
+- **Stage:** one step of a run: triage (which also writes the spec), write-tests, implement, handoff.
+- **Spec:** the plain plan triage writes for a ready ticket; write-tests and implement both receive it.
 - **Check:** an automatic test of a stage's work, run by code the model cannot skip. A failed check gives the model one more try; if it fails again, the stage's files are thrown away.
 - **Acceptance test:** the test the factory writes first. It fails today, must pass when the feature is built, and is locked afterwards.
 - **Temperature:** how much randomness a model uses. The factory uses 0.

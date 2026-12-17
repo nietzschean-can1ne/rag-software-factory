@@ -1,6 +1,6 @@
 # Backlog: what is still open
 
-The owner's menu of future work for the Moonbeam Bakery Assistant, its monitoring and the factory. Only open items are listed; a built feature is deleted from here (the git history keeps it). Checked against the code and against the open GitHub issues and pull requests on 2026-12-17: there are no open issues, and two open pull requests: 60 (factory: read before edit) and 61 (factory: spec stage). Nothing below is a promise.
+The owner's menu of future work for the Moonbeam Bakery Assistant, its monitoring and the factory. Only open items are listed; a built feature is deleted from here (the git history keeps it). Checked against the code and against the open GitHub issues and pull requests on 2026-12-17: there are no open issues and no open factory pull requests (60, read before edit, and 61, the spec stage, are merged). Nothing below is a promise.
 
 Already built, so not listed: clickable sources (issue 22, pull request 59), the health check route (issue 50, pull request 53), Langfuse export and the OTLP (OpenTelemetry Protocol) exporter, the `npm run usage` token log, four answer providers, and automatic retry of failed factory issues.
 
@@ -73,12 +73,10 @@ From [`design/monitoring.md`](design/monitoring.md). Never put vectors, keys or 
 
 | ID | Item | Why | Notes |
 | --- | --- | --- | --- |
-| F1 | Pull request 60, read before edit | An edit to a file the model has not read this stage is a common bad edit | Open, in review; this file's descriptions of the extensions need an update when it merges |
-| F2 | Pull request 61, spec stage | A stage that writes a plain spec from facts in the code, asks questions, and checks the test matches the spec; aims at multi-file tickets without code pointers | Open, in review. Success means issue 22 passes with a plain ticket, which has not been shown |
-| F3 | Multi-file tickets in plain language | Today they need a "Where to change it" section | The main open problem; F2 is the current attempt |
-| F4 | Enforce the `networkPolicy` | `factory.yaml` lists hosts but nothing blocks others | Needs a design |
-| F5 | Scorers and benchmarks from the spec | Grade finished runs, replay tasks at fixed commits, to measure the factory | Refused today (`support.ts`) |
-| F6 | Factory traces in Langfuse | The run trace is already recorded; sending it needs the same keys as the app | Small |
+| F1 | Show that the spec stage lets a plain multi-file ticket pass | Issue 22 passed only with a code-like "Where to change it" section; the spec stage (pull request 61) is meant to write that section itself, but has not been measured | The main open problem: run issue 22 again with its plain text |
+| F2 | Enforce the `networkPolicy` | `factory.yaml` lists hosts but nothing blocks others | Needs a design |
+| F3 | Scorers and benchmarks from the spec | Grade finished runs, replay tasks at fixed commits, to measure the factory | Refused today (`support.ts`) |
+| F4 | Factory traces in Langfuse | The run trace is already recorded; sending it needs the same keys as the app | Small |
 
 ## Later project
 

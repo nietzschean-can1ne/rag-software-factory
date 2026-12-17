@@ -48,6 +48,7 @@ The run folder `.factory/runs/issue-N/` (ignored by git) holds `events.jsonl`, `
 | Stage | Worker | Writes files? | What it does | Limits (`x-max-turns`, `x-token-budget` input tokens, `x-timeout-minutes`) |
 | --- | --- | --- | --- | --- |
 | `triage` | `foreman` | no (`x-read-only`) | Says `ready`, or lists in plain words what the ticket is missing. Never asks the author for code or tests. | 8, 60,000, 10 |
+| | | | **Spec stage (pull request 61).** Triage is also the spec stage. Before it answers, code (`extensions/code-facts.ts`, switched on by `x-code-facts: true`) reads the source files, lists their exported functions, copies in full the files the ticket's words point at and finds which existing tests pin exact output. Triage then answers `ready` followed by a plain spec (for each behaviour: input, expected result, file and function to change), or lists plain questions. The spec goes to write-tests and implement; the issue comment shows the facts, then the spec marked as written by the model. |
 | `write-tests` | `test-writer` | one file | Writes `test/acceptance/issue-N.test.ts` (Vitest, fake Gemini and fake Ollama servers only). It must fail today because the feature is missing. | 20, 160,000, 30 |
 | `implement` | `implementer` | `src/**`, `public/**`, new tests | Changes the app until the locked test and `npm run verify` pass. | 30, 240,000, 60 |
 | `handoff` | `foreman` | no (`x-read-only`) | A short summary for the issue. The comment labels it "written by the model (not checked)". | 3, none, 10 |
@@ -69,6 +70,7 @@ A stage lists its checks in `x-checks`; the runtime runs them in order and stops
 | `acceptance-test-only` | write-tests | the stage created that one file and nothing else | `extensions/acceptance-test.ts` |
 | `acceptance-test-is-real` | write-tests | it has `expect` checks and none is skipped, focused or unfinished | `extensions/acceptance-test.ts` |
 | `acceptance-test-fails` | write-tests | it fails today, and for the right reason (a failed `expect` or a missing export, not a broken import or app start) | `extensions/acceptance-test.ts` |
+| `acceptance-test-matches-spec` | write-tests | the test asserts no exact string or status code that appears in neither the issue nor the spec | `extensions/acceptance-matches-spec.ts` |
 | `protected-paths` | implement | only `src/**`, `public/**` and new files under `test/` changed (rules in `guard.ts`) | `extensions/protected-paths.ts` |
 | `locked-test-unchanged` | implement | the acceptance test is exactly as committed | `extensions/acceptance-test.ts` |
 | `verify` | implement | `npm run verify` passes: typecheck, lint, test, build (`gates.ts`) | `checks.ts` |
@@ -90,12 +92,13 @@ The spec ignores keys that start with `x-` and `factory-runtime/support.ts` list
 | `auto-format` | Runs `npm run format` before `run_tests` and before checks in a stage that writes files | The lint step fails on layout, and a small model never lays code out exactly as Biome does. |
 | `syntax-gate` | After each edit to a `.ts` file, check it still parses; if not, undo the edit and return the error with numbered lines. Also tries the "restated block" reading of an edit | The model leaves files that do not parse (a missing comma, a second copy of a function) and learns it only at the end. Uses Node's own TypeScript stripper and `node --check`; no dependency. |
 | `edit-cycle-guard` | Remembers a hash of every content a file had during the stage; a write that restores an old content is undone | The model makes edit A, then B that undoes A, then A again until the turns run out. |
+| `code-facts` | Code (no model) gathers the facts for triage: source files with exported signatures, the files the ticket points at, and the tests that pin exact output | Given a plain issue the model never opened `src/server.ts`, assumed Express and invented functions (issue 22, run 14). Tickets stay plain, so the factory finds the places itself. |
+| `acceptance-matches-spec` | The check `acceptance-test-matches-spec` | The test writer invented exact messages ("Missing source id", a 405 case) that nobody asked for. |
 | `read-before-edit` | The loop remembers which files the model read or wrote in the stage; an `edit_file` on any other file is not applied, and the answer hands the model the file's content, which then counts as read | The model edits a file it never looked at, guessing its content (for example that a server uses Express), so every edit misses. |
 | `repeated-call-nudge` | An exact repeat of a tool call is not run again and the model is told to finish; a call that failed twice the same way gets an extra sentence | A small model can repeat one call forever. A failed `run_tests` is never answered with "finish now". |
 | `installed-packages` | One prompt line naming the packages in `package.json` | The model invents packages (an Express-style `app.post` in a project that uses `node:http`). |
 | `auto-retry` | When main changes, retry open issues labelled `factory` and `factory: failed` | The fix for a failure may be the change that just landed. See section 7. |
 
-Open pull requests are adding two more ("read before edit" in pull request 60 and a spec stage in pull request 61); this document describes what is on `main`.
 
 ## 6. Safety
 
@@ -128,7 +131,7 @@ Open pull requests are adding two more ("read before edit" in pull request 60 an
 Honest status, measured on real runs with `qwen2.5-coder:14b`:
 
 - **A simple, single-place, plain-language issue passes.** Issue 50 (a health check route) went through triage, write-tests and implement and produced pull request 53 with no help.
-- **A change that spans several files passed only with a code-like section.** Issue 22 (clickable sources: a new route, a prompt change and the chat page) passed (pull request 59) only after its ticket gained a "Where to change it" section naming the files and functions to touch. With plain words alone the model did not find the right places. The decision that tickets contain no code (OF2) stands; pull request 61 (open) tries to close the gap by having the factory gather those facts from the code itself, which is not on `main` yet.
+- **A change that spans several files passed only with a code-like section.** Issue 22 (clickable sources: a new route, a prompt change and the chat page) passed (pull request 59) only after its ticket gained a "Where to change it" section naming the files and functions to touch. With plain words alone the model did not find the right places. The decision that tickets contain no code (OF2) stands; pull request 61 (merged) tries to close the gap: the code gathers the facts and triage writes the spec (section 3). Whether it makes a plain issue 22 pass has not been measured yet.
 - **Known weaknesses of `qwen2.5-coder:14b`**, each one the reason for an extension in section 5:
   - it breaks syntax when it retypes more than a few lines, and restates a block so the old lines stay below the new ones;
   - it can answer with code instead of calling a tool, or write a tool call as text;
