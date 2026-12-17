@@ -13,6 +13,7 @@ import { formatWorktree } from "./extensions/auto-format.ts";
 import { compileRepairMessage, MAX_REPAIRS } from "./extensions/compile-gate.ts";
 import { editCycleGuard, editCycleMessage } from "./extensions/edit-cycle-guard.ts";
 import { saveRepairMessage } from "./extensions/files-changed.ts";
+import { readBeforeEditGuard, readFirstMessage } from "./extensions/read-before-edit.ts";
 import {
   failedAgain,
   REPEAT_NUDGE,
@@ -304,16 +305,29 @@ export interface AgentOptions {
 /**
  * Runs a tool; for write_file and edit_file, takes the change back (and throws) when it would bring
  * the file back to a content it had earlier in this stage (extensions/edit-cycle-guard.ts) or leaves a
- * .ts file that does not parse (extensions/syntax-gate.ts).
+ * .ts file that does not parse (extensions/syntax-gate.ts). An edit_file on a file the model has not
+ * read in this stage is refused and answered with the file's content (extensions/read-before-edit.ts).
  */
 async function runWithGuards(
   call: ToolCall,
   options: AgentOptions,
   cycles: ReturnType<typeof editCycleGuard>,
+  reads: ReturnType<typeof readBeforeEditGuard>,
 ): Promise<string> {
+  if (call.name === "read_file") {
+    const content = await runTool(call, options);
+    reads.markRead(insideRoot(options.cwd, stringArg(call.args, "path")));
+    return content;
+  }
   if (call.name !== "write_file" && call.name !== "edit_file") return runTool(call, options);
   const path = stringArg(call.args, "path");
   const file = insideRoot(options.cwd, path);
+  if (call.name === "edit_file" && !reads.hasRead(file) && existsSync(file)) {
+    reads.markRead(file);
+    throw new Error(
+      readFirstMessage(path, await runTool({ name: "read_file", args: { path } }, options)),
+    );
+  }
   const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
   if (before !== undefined) cycles.remember(path, before);
   let result = await runTool(call, options);
@@ -339,6 +353,7 @@ async function runWithGuards(
     throw new Error(editCycleMessage(path));
   }
   cycles.remember(path, after);
+  if (call.name === "write_file") reads.markRead(file);
   return result;
 }
 
@@ -590,6 +605,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
   let askedToSave = false;
   const repeats = repeatedCallGuard();
   const cycles = editCycleGuard();
+  const reads = readBeforeEditGuard();
   options.log(
     `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
   );
@@ -695,7 +711,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       } else {
         let failed = false;
         try {
-          result = await runWithGuards(call, options, cycles);
+          result = await runWithGuards(call, options, cycles, reads);
           if (call.name === "write_file" || call.name === "edit_file") savedAFile = true;
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}`;

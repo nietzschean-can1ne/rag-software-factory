@@ -149,7 +149,7 @@ The model has five tools: `list_files(dir)`, `read_file(path)`, `edit_file(path,
 
 **Where to look when a run fails.** Every turn is written to a log in the run folder (and the end of it is shown in the issue comment): the tokens, each tool call with its arguments shortened, and the size of each result. The event log `events.jsonl` in `.factory/runs/issue-N/` records the stages, checks and results (never keys or prompts).
 
-**Spec files and our additions.** The folder `factory/` holds only what the Open Factory Spec asks for: `factory.yaml`, `stages/` and `workers/`. Everything we added beyond the spec is a small file in `factory-runtime/extensions/` and an `x-` key in `factory.yaml`: `token-budget`, `files-changed`, `acceptance-test`, `protected-paths`, `compile-gate` and `repeated-call-nudge`. The README, section 11, explains each and why we added it.
+**Spec files and our additions.** The folder `factory/` holds only what the Open Factory Spec asks for: `factory.yaml`, `stages/` and `workers/`. Everything we added beyond the spec is a small file in `factory-runtime/extensions/` and an `x-` key in `factory.yaml`: `token-budget`, `files-changed`, `acceptance-test`, `protected-paths`, `compile-gate`, `repeated-call-nudge` and `read-before-edit` (the model may not edit a file it has not read: it is handed the file's content instead, and its next edit goes through). The README, section 11, explains each and why we added it.
 
 ## Writing a ticket
 

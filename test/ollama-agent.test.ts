@@ -97,6 +97,61 @@ describe("a tool call with an escape JSON does not know", () => {
   });
 });
 
+describe("read before edit", () => {
+  const edit = { path: "a.txt", old_text: "hello", new_text: "bye" };
+
+  async function run(replies: Reply[]) {
+    const { host, chats } = await fakeOllama(["qwen2.5-coder:14b"], replies);
+    const made = options(host);
+    await runAgent(made.options);
+    const tools = chats
+      .at(-1)
+      ?.messages.filter((m) => m.role === "tool")
+      .map((m) => m.content);
+    return { tools: tools ?? [], text: readFileSync(join(made.cwd, "a.txt"), "utf8") };
+  }
+
+  it("refuses an edit to an unread file and answers with the file's content", async () => {
+    const { tools, text } = await run([
+      { tool_calls: [call("edit_file", edit)] },
+      { content: "done" },
+    ]);
+    expect(tools[0]).toContain("must read a.txt before you edit it");
+    expect(tools[0]).toContain("hello from a");
+    expect(text).toBe("hello from a");
+  });
+
+  it("lets the same edit through after the refusal", async () => {
+    const { tools, text } = await run([
+      { tool_calls: [call("edit_file", edit)] },
+      { tool_calls: [call("edit_file", edit)] },
+      { content: "done" },
+    ]);
+    expect(tools[1]).toContain("Edited a.txt");
+    expect(text).toBe("bye from a");
+  });
+
+  it("does not refuse an edit to a file that was read first", async () => {
+    const { tools, text } = await run([
+      { tool_calls: [call("read_file", { path: "a.txt" })] },
+      { tool_calls: [call("edit_file", edit)] },
+      { content: "done" },
+    ]);
+    expect(tools.join("\n")).not.toContain("must read");
+    expect(text).toBe("bye from a");
+  });
+
+  it("counts a file the agent wrote itself as read", async () => {
+    const { tools } = await run([
+      { tool_calls: [call("write_file", { path: "new.txt", content: "one" })] },
+      { tool_calls: [call("edit_file", { path: "new.txt", old_text: "one", new_text: "two" })] },
+      { content: "done" },
+    ]);
+    expect(tools.join("\n")).not.toContain("must read");
+    expect(tools[1]).toContain("Edited new.txt");
+  });
+});
+
 describe("edit_file", () => {
   async function runEdit(
     file: string,
@@ -105,12 +160,17 @@ describe("edit_file", () => {
   ) {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],
-      [{ tool_calls: [call("edit_file", args)] }, { content: "done" }],
+      // The file is read first: an edit to an unread file is refused (read-before-edit).
+      [
+        { tool_calls: [call("read_file", { path: "f.ts" })] },
+        { tool_calls: [call("edit_file", args)] },
+        { content: "done" },
+      ],
     );
     const made = options(host, extra);
     writeFileSync(join(made.cwd, "f.ts"), file);
     await runAgent(made.options);
-    return { cwd: made.cwd, result: chats[1]?.messages.at(-1)?.content ?? "" };
+    return { cwd: made.cwd, result: chats[2]?.messages.at(-1)?.content ?? "" };
   }
 
   it("replaces the one place old_text matches and leaves the rest alone", async () => {
@@ -231,6 +291,7 @@ describe("edit_file", () => {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],
       [
+        { tool_calls: [call("read_file", { path: "f.ts" })] },
         // What run 11 did: the new version added at the end, next to the old one.
         { tool_calls: [call("edit_file", { path: "f.ts", old_text: "", new_text: newVersion })] },
         // What the message then asks for: the first line as old_text, the whole new version.
@@ -249,10 +310,10 @@ describe("edit_file", () => {
     const made = options(host);
     writeFileSync(join(made.cwd, "f.ts"), file);
     await runAgent(made.options);
-    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
-    expect(tools?.[0]).toContain("has already been declared");
-    expect(tools?.[0]).toContain("Do not add a second copy");
-    expect(tools?.[1]).toContain("restates the block");
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[1]).toContain("has already been declared");
+    expect(tools?.[1]).toContain("Do not add a second copy");
+    expect(tools?.[2]).toContain("restates the block");
     expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe(`${newVersion}\n`);
   });
 
@@ -304,6 +365,7 @@ describe("edit_file", () => {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],
       [
+        { tool_calls: [call("read_file", { path: "a.txt" })] },
         { tool_calls: [call("edit_file", { path: "a.txt", old_text: "hello", new_text: "bye" })] },
         { content: "ok" },
       ],
@@ -311,13 +373,14 @@ describe("edit_file", () => {
     const { options: opts, cwd } = options(host, { mustWriteFile: true });
     await runAgent(opts);
     expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("bye from a");
-    expect(chats).toHaveLength(2);
+    expect(chats).toHaveLength(3);
   });
 
   it("is a file change for the files-changed check", async () => {
     const { host } = await fakeOllama(
       ["qwen2.5-coder:14b"],
       [
+        { tool_calls: [call("read_file", { path: "src/a.ts" })] },
         { tool_calls: [call("edit_file", { path: "src/a.ts", old_text: "= 1", new_text: "= 2" })] },
         { content: "done" },
       ],
@@ -714,6 +777,7 @@ describe("loop guards", () => {
     const { host, chats } = await fakeOllama(
       ["qwen2.5-coder:14b"],
       [
+        { tool_calls: [call("read_file", { path: "f.ts" })] },
         { tool_calls: [call("edit_file", a)] },
         { tool_calls: [call("edit_file", b)] },
         { content: "Done." },
@@ -722,8 +786,8 @@ describe("loop guards", () => {
     const made = options(host);
     writeFileSync(join(made.cwd, "f.ts"), "one");
     await runAgent(made.options);
-    const tools = chats[2]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
-    expect(tools?.[1]).toContain("undoing each other");
+    const tools = chats[3]?.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    expect(tools?.[2]).toContain("undoing each other");
     // The undoing edit was not kept.
     expect(readFileSync(join(made.cwd, "f.ts"), "utf8")).toBe("two");
   });
