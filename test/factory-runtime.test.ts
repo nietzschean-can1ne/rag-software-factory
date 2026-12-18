@@ -59,7 +59,12 @@ function setup(number: number, agent: Agent, options: { testAlwaysPasses?: boole
   const deps = {
     repoRoot,
     factoryRoot: FACTORY_ROOT,
-    env: { GEMINI_API_KEY: KEY, SOME_OTHER_SECRET: "nope", PATH: process.env.PATH },
+    env: {
+      GEMINI_API_KEY: KEY,
+      SOME_OTHER_SECRET: "nope",
+      PATH: process.env.PATH,
+      FACTORY_AGENT: "ollama",
+    },
     fetchIssue: async () => issue(number),
     runHarness: async (call: HarnessCall) => {
       calls.push(call);

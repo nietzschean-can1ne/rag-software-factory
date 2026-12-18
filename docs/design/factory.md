@@ -65,6 +65,8 @@ A stage lists its checks in `x-checks`; the runtime runs them in order and stops
 
 | Check | After | Passes when | Code |
 | --- | --- | --- | --- |
+| `factory-agent` | `FACTORY_AGENT` and `x-claude-code` (model, effort) | Run each stage with Claude Code on a subscription (default) or with our own loop. |
+| `first-launch` | The one-time model question, saved to `.env` | The owner and students pick a model once, never again. |
 | `token-budget` | every stage with a budget | input tokens used are within `x-token-budget` (unknown usage passes and says so) | `extensions/token-budget.ts` |
 | `files-changed` | write-tests, implement | at least one file is new, changed or deleted | `extensions/files-changed.ts` |
 | `acceptance-test-only` | write-tests | the stage created that one file and nothing else | `extensions/acceptance-test.ts` |
@@ -76,6 +78,18 @@ A stage lists its checks in `x-checks`; the runtime runs them in order and stops
 | `verify` | implement | `npm run verify` passes: typecheck, lint, test, build (`gates.ts`) | `checks.ts` |
 
 After the last stage, `branchProblems` (`checks.ts`) looks at every file the whole run committed, from the starting commit to HEAD. Stages without checks (triage, handoff) could otherwise have committed something, such as a workflow file, that the pushed branch would carry into CI.
+
+### Claude Code mode (`factory-runtime/claude-code-agent.ts`)
+
+`FACTORY_AGENT` (`claude` by default; `ollama`, `gemini`, `openai`, `grok`) picks the harness for every worker (`extensions/factory-agent.ts`). `claude` is the spec's own harness value `claude-code`; the others stay `ollama`-type harnesses that run our loop, with a `provider` option on it (the loop refuses all but Ollama until that option is merged). The model and effort come from `x-claude-code` in `workerDefaults` (`claude-opus-5-5`, `medium`); effort is passed as `claude --effort`.
+
+For each stage the runner starts `claude -p --output-format json --model … --effort … --max-turns <x-max-turns> --tools … --allowedTools …` in the worktree and sends the same prompt the Ollama loop gets on standard input. Decisions:
+
+- **Subscription only.** `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from the child's environment (tested), `--bare` is never used, and `factory.yml` refuses a runner that has either set. There is never per-token billing. The `total_cost_usd` the JSON reports is shown only as "what this would cost on the API; not billed on a subscription".
+- **Allowed tools instead of skipping permissions.** Triage and handoff get Read, Glob, Grep. Write-tests and implement add Edit, Write and Bash limited to the stage's test command, `npm run verify` and `npm run format`. No web tools, no git: the factory commits, pushes and opens the pull request.
+- **Same checks, repair by resuming.** After the stage the usual checks run (`stage.ts`). A failed final check (compile, verify) or failed stage check goes back through `claude -p --resume <session id>`, never a new session. `x-claude-token-budget` replaces `x-token-budget` because Claude Code counts cached input tokens and resends its own large instructions every turn.
+- **Ollama only.** `read-before-edit`, `edit-cycle-guard`, `repeated-call-nudge` and the syntax gate on each edit run inside `agent.ts` and do not apply here (Claude Code has its own read-before-edit rule).
+- **First launch.** `extensions/first-launch.ts` asks the one question when `FACTORY_AGENT` is unset and stdin is a terminal, saves the answer to `.env`, and never asks without a terminal.
 
 ## 5. Extensions beyond the spec
 
@@ -127,6 +141,8 @@ The spec ignores keys that start with `x-` and `factory-runtime/support.ts` list
 `factory.run` is the root span, with `factory.stage`, `invoke_agent ollama`, `factory.check` and `factory.gate` spans below it, using the same OpenTelemetry setup as the app ([`monitoring.md`](monitoring.md)). Spans are off unless `OTEL_TRACES_EXPORTER=console`. `events.jsonl` has one JSON line per event (`run.started`, `ticket.accepted` or `ticket.rejected`, `worktree.created`, `stage.started`, `harness.finished`, `check.failed`, `test.locked`, `stage.failed`, `stage.finished`, `definition.refused`, `run.finished`) and never keys or prompts. The issue comment is built by code from measured facts (result, path, stage table with time and tokens, checks, changed files, thrown-away files) with the model's summary last, under its own heading.
 
 ## 9. What the factory can do today
+
+The measurements below were made in Ollama mode. Claude mode's first real runs are in the pull request that added it.
 
 Honest status, measured on real runs with `qwen2.5-coder:14b`:
 

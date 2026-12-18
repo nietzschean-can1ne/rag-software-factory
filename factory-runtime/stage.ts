@@ -60,6 +60,10 @@ export interface StageRecord {
   durationMs: number;
   /** Tokens the stage's agent calls used, all attempts together; null when the program did not say. */
   usage: TokenUsage | null;
+  /** Claude Code only: turns taken, all attempts together. */
+  turns?: number;
+  /** Claude Code only: what the calls would cost at API prices, in US dollars. Not billed on a subscription. */
+  apiPriceUsd?: number;
   /** The spec stage only (`x-code-facts`): what the factory found in the code, as report text, built by code. */
   factsReport?: string;
   /** The spec stage only: the spec the model wrote (its answer after "ready"). Passed to the later stages. */
@@ -183,7 +187,12 @@ export async function runStage(
   const started = Date.now();
   const logName = `${name}.${harness.type}.log`;
   const logFile = join(dirname(log.file), logName);
-  const tokenBudget = numberOf(stage["x-token-budget"]);
+  // Claude Code counts cached tokens too, so its budget is a separate, larger number.
+  const tokenBudget = numberOf(
+    stage[harness.type === "claude-code" ? "x-claude-token-budget" : "x-token-budget"],
+  );
+  let sessionId: string | undefined;
+  const sessionPrices = new Map<string, number>();
   let usage: TokenUsage | null | undefined;
   let feedback: string | undefined;
   let before = "";
@@ -203,7 +212,7 @@ export async function runStage(
     for (let attempt = 1; attempt <= (checks.length > 0 ? MAX_ATTEMPTS : 1); attempt++) {
       record.attempts = attempt;
       before = await inGit(worktree, ["rev-parse", "HEAD"]);
-      const prompt = buildPrompt({
+      const fullPrompt = buildPrompt({
         workerInstructions: run.tree.workers.get(worker)?.body ?? "",
         stageName: name,
         stagePrompt: stagePrompt(run.factoryRoot, stage),
@@ -214,6 +223,12 @@ export async function runStage(
         feedback,
         packagesLine: writes ? installedPackagesLine(worktree) : "",
       });
+      // A second try continues the same Claude Code session: only the failed check goes back.
+      const resume =
+        harness.type === "claude-code" && feedback && sessionId ? sessionId : undefined;
+      const prompt = resume
+        ? `## Your previous attempt failed a check\n${feedback}\nYour previous changes were undone. Try again.`
+        : fullPrompt;
       const answer = await withSpan(
         "factory.stage",
         { "factory.stage": name, "factory.worker": worker, "factory.attempt": attempt },
@@ -226,6 +241,7 @@ export async function runStage(
               const raw = await run.runHarness({
                 harness,
                 prompt,
+                ...(resume ? { resumeSession: resume } : {}),
                 cwd: worktree,
                 env: run.env,
                 timeoutMs:
@@ -253,10 +269,19 @@ export async function runStage(
       if (facts) record.spec = specOf(answer.message);
       usage = addUsage(usage, answer.usage);
       record.usage = usage ?? null;
+      sessionId = answer.sessionId ?? sessionId;
+      if (answer.turns !== undefined) record.turns = (record.turns ?? 0) + answer.turns;
+      if (answer.apiPriceUsd !== undefined) {
+        // The price is a session total, so a resumed session replaces its earlier figure.
+        sessionPrices.set(answer.sessionId ?? "", answer.apiPriceUsd);
+        record.apiPriceUsd = [...sessionPrices.values()].reduce((sum, price) => sum + price, 0);
+      }
       log.emit("harness.finished", {
         stage: name,
         attempt,
         model: harness.model || "default",
+        ...(answer.turns !== undefined ? { turns: answer.turns } : {}),
+        ...(record.apiPriceUsd !== undefined ? { apiPriceUsd: record.apiPriceUsd } : {}),
         outputChars: record.output.length,
         // "unknown" when the agent program does not report tokens; never a guess.
         inputTokens: answer.usage?.input ?? "unknown",

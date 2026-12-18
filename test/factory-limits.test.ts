@@ -79,7 +79,7 @@ describe("the blueprint's limits", () => {
     const deps = {
       repoRoot,
       factoryRoot: FACTORY_ROOT,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, FACTORY_AGENT: "ollama" },
       fetchIssue: async (): Promise<RawIssue> => ({
         number: 5,
         title: "Add a health address",
