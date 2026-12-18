@@ -32,7 +32,8 @@ So: **ask for one small thing**, give a real example of what you will see, and e
    ```
 
    You create issues in **your** repository, not in the original. `factory/factory.yaml` names a repository under `repositories:`; change it to yours.
-2. **Install Ollama** (the program that runs AI models on your own computer) from <https://ollama.com>, start it, and download the model (about 9 GB; it needs about 12 GB of memory while running, so 16 GB of RAM is a comfortable minimum):
+2. **Pick the model.** The default is **Claude Code**: install it from <https://claude.com/claude-code>, run `claude` once and sign in with your Claude subscription (never set `ANTHROPIC_API_KEY` on this computer: a key is billed per token, and the factory refuses to start with one). To use another model instead, set the repository variable `FACTORY_AGENT` to `ollama` (and do the next step), or `gemini`, `openai` or `grok`. On your own computer the first `npm run open-factory` asks once and saves the answer to `.env`.
+3. **Only for `FACTORY_AGENT=ollama`: install Ollama** (the program that runs AI models on your own computer) from <https://ollama.com>, start it, and download the model (about 9 GB; it needs about 12 GB of memory while running, so 16 GB of RAM is a comfortable minimum):
 
    ```
    ollama pull qwen2.5-coder:14b
@@ -90,7 +91,7 @@ After every run the issue has exactly one status label:
 | `factory: needs info` | Triage said the ticket is not ready and lists what is missing | Edit the issue; the factory runs again |
 | `factory: failed` | A check failed, the stage ran out of time or tokens, the factory crashed, or it refused something. No pull request is opened | Read the comment; improve the ticket if the cause is there, then comment `/factory` |
 
-**Tokens.** A token is a small piece of text (about three quarters of a word) that a model reads or writes. Ollama has no price or daily limit, but tokens measure how much work a stage did, and each turn re-reads the whole conversation, so input grows fastest. "unknown" means the number was not reported; the factory never guesses.
+**Tokens.** A token is a small piece of text (about three quarters of a word) that a model reads or writes. Ollama has no price or daily limit, but tokens measure how much work a stage did, and each turn re-reads the whole conversation, so input grows fastest. In Claude mode the tokens come from Claude Code's JSON output and count cached input tokens too, and the comment adds the price Claude Code reports, "what this would cost on the API; not billed on a subscription". "unknown" means the number was not reported; the factory never guesses.
 
 **Limits per stage** (`x-max-turns`, `x-token-budget` in input tokens, `x-timeout-minutes` in `factory/factory.yaml`; the file is the truth):
 
@@ -106,12 +107,15 @@ Going over the token budget ends the stage without another try (another try woul
 
 ## 6. Running on your own computer without GitHub
 
-Humans only: `npm run open-factory -- <issue number> --unsandboxed` runs the same runtime directly (needs Ollama running and `gh` signed in). The flag is needed because agents there are not in a sandbox; inside GitHub Actions the job's virtual machine is the sandbox, so it is not needed. Never run this from tests or CI.
+Humans only: `npm run open-factory -- <issue number> --unsandboxed` runs the same runtime directly (needs Claude Code signed in, or Ollama running when `FACTORY_AGENT=ollama`, and `gh` signed in). The flag is needed because agents there are not in a sandbox; inside GitHub Actions the job's virtual machine is the sandbox, so it is not needed. Never run this from tests or CI.
 
 ## 7. Troubleshooting
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
+| First step fails: "Claude Code is not installed / not signed in on this PC: run claude and sign in" | The runner computer has no Claude Code, or it is signed out | Run `claude` on that computer, sign in, then comment `/factory` |
+| First step fails: "API key on the runner" | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set on the runner, which would bill per token | Remove the variable from the runner's environment, restart the runner, then comment `/factory` |
+| `factory: failed` with a usage-limit message from Claude Code | Your subscription's usage window is used up | Wait for it to reset, then comment `/factory`, or switch `FACTORY_AGENT` |
 | First step fails: "Ollama is not reachable" | Ollama is not running | Start Ollama (the app, or `ollama serve`), then comment `/factory` |
 | First step fails: "Run: ollama pull qwen2.5-coder:14b" | The model is not downloaded | Run that command, then comment `/factory` |
 | Nothing starts | The runner is off, or the author is not the owner, a member or a collaborator | Start the runner; check Settings, Actions, Runners shows **Idle** |
@@ -129,6 +133,8 @@ If something else goes wrong, open the Factory run in the Actions tab and read t
 ## 8. Glossary
 
 - **Runner:** the small GitHub program on your computer that takes jobs from GitHub.
+- **Claude Code:** the Claude command-line program. The factory runs each stage with it by default, signed in with your subscription (no API key, so no per-token bill).
+- **FACTORY_AGENT:** the setting that picks the model: `claude` (default), `ollama`, `gemini`, `openai` or `grok`.
 - **Ollama:** the program that runs the model on your computer.
 - **Stage:** one step of a run: triage (which also writes the spec), write-tests, implement, handoff.
 - **Spec:** the plain plan triage writes for a ready ticket; write-tests and implement both receive it.

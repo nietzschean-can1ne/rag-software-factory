@@ -12,7 +12,10 @@ import { join } from "node:path";
 import { initTelemetry, withSpan } from "../src/telemetry.ts";
 import { checkOllama, ollamaUrl } from "./agent.ts";
 import { branchProblems, type CommandResult, commandRunner } from "./checks.ts";
+import { checkClaudeCode } from "./claude-code-agent.ts";
 import { createEventLog } from "./events.ts";
+import { type FactoryAgent, factoryAgent } from "./extensions/factory-agent.ts";
+import { chooseFactoryAgent } from "./extensions/first-launch.ts";
 import { scrubbedEnv } from "./gates.ts";
 import { type Harness, type RunHarness, resolveHarness, runHarness } from "./harness.ts";
 import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
@@ -55,6 +58,8 @@ export interface RunDeps {
   env?: NodeJS.ProcessEnv;
   fetchIssue?: (number: number) => Promise<RawIssue>;
   runHarness?: RunHarness;
+  /** What runs each stage. Defaults to FACTORY_AGENT in `env`, and then to claude. */
+  agent?: FactoryAgent;
   /** Builds the command runner for checks. Tests replace it. */
   commandRunner?: (
     cwd: string,
@@ -113,13 +118,16 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
       // 2. Every worker's harness and key, and (for Ollama) the model, before any work starts.
       const harnesses = new Map<string, Harness>();
       try {
+        const agent = deps.agent ?? factoryAgent(env);
+        log.emit("agent.chosen", { agent });
         for (const stage of Object.values(stageMap)) {
-          harnesses.set(workerOf(stage), resolveHarness(tree, workerOf(stage)));
+          harnesses.set(workerOf(stage), resolveHarness(tree, workerOf(stage), agent));
         }
         // Tests that replace runHarness do not need Ollama.
         if (!deps.runHarness) {
           for (const harness of new Set([...harnesses.values()])) {
-            if (harness.type === "ollama")
+            if (harness.type === "claude-code") await checkClaudeCode(env);
+            else if (harness.type === "ollama" && !harness.provider)
               await checkOllama(ollamaUrl(env.OLLAMA_HOST), harness.model);
           }
         }
@@ -242,7 +250,11 @@ if (import.meta.main) {
   });
   let code = 1;
   try {
-    const result = await runBlueprint(issue, { repoRoot: process.cwd() });
+    const agent = await chooseFactoryAgent(process.env, {
+      envFile: join(process.cwd(), ".env"),
+      isTerminal: Boolean(process.stdin.isTTY),
+    });
+    const result = await runBlueprint(issue, { repoRoot: process.cwd(), agent });
     if (result.worktree && result.baseCommit) {
       result.changedFiles = await changedFilesSince(result.worktree, result.baseCommit);
     }

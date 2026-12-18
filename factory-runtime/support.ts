@@ -52,10 +52,15 @@ const STAGE_EXTENSIONS = [
   "x-timeout-minutes",
   "x-read-only",
   "x-code-facts",
+  "x-claude-token-budget",
 ];
 
-/** The one harness type this runtime starts: Ollama, a model running on this computer. */
-export const HARNESS_TYPES = ["ollama"] as const;
+/**
+ * The harness types this runtime starts: Ollama (a model running on this computer, driven by our
+ * own loop) and claude-code (the spec's own value, run by claude-code-agent.ts). Which one a run
+ * uses is picked by FACTORY_AGENT (extensions/factory-agent.ts).
+ */
+export const HARNESS_TYPES = ["ollama", "claude-code"] as const;
 
 /** Model names are put into requests, so only plain characters are accepted. */
 const SAFE_MODEL = /^[A-Za-z0-9._:/-]*$/;
@@ -110,7 +115,12 @@ function checkStages(stages: Mapping, out: string[]) {
         }
       }
     }
-    for (const key of ["x-max-turns", "x-token-budget", "x-timeout-minutes"]) {
+    for (const key of [
+      "x-max-turns",
+      "x-token-budget",
+      "x-claude-token-budget",
+      "x-timeout-minutes",
+    ]) {
       const value = stage[key];
       if (
         value !== undefined &&
@@ -119,11 +129,10 @@ function checkStages(stages: Mapping, out: string[]) {
         out.push(`${where}: "${key}" must be a whole number above 0`);
       }
     }
-    if (
-      stage["x-token-budget"] !== undefined &&
-      !(Array.isArray(checks) && checks.includes("token-budget"))
-    ) {
-      out.push(`${where}: "x-token-budget" needs "token-budget" in "x-checks"`);
+    for (const key of ["x-token-budget", "x-claude-token-budget"]) {
+      if (stage[key] !== undefined && !(Array.isArray(checks) && checks.includes("token-budget"))) {
+        out.push(`${where}: "${key}" needs "token-budget" in "x-checks"`);
+      }
     }
   }
 }
@@ -139,6 +148,15 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
   if (isMapping(defaults)) {
     checkHarness("factory.yaml workerDefaults", defaults.harness, out);
     checkModelName("factory.yaml workerDefaults", defaults.model, out);
+    const claude = defaults["x-claude-code"];
+    if (isMapping(claude)) {
+      checkModelName("factory.yaml workerDefaults x-claude-code", claude.model, out);
+      if (!["low", "medium", "high", "xhigh", "max"].includes(String(claude.effort ?? "medium"))) {
+        out.push(
+          `factory.yaml workerDefaults x-claude-code: "effort" must be low, medium, high, xhigh or max`,
+        );
+      }
+    }
   }
 
   const blueprint = factory.blueprint;

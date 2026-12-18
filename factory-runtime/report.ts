@@ -62,6 +62,9 @@ function formatDuration(ms: number): string {
  */
 export function usageTable(result: RunResult): string {
   if (result.stages.length === 0) return "";
+  // Claude Code reports turns and an API price; the Ollama loop does not.
+  if (result.stages.some((r) => r.harness.startsWith("claude-code")))
+    return claudeUsageTable(result);
   const rows = result.stages.map(
     (r) =>
       `| ${r.stage} | ${r.model || "default"} | ${formatDuration(r.durationMs ?? 0)} | ${formatTokens(r.usage?.input)} | ${formatTokens(r.usage?.output)} |`,
@@ -71,6 +74,28 @@ export function usageTable(result: RunResult): string {
     "| --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
+}
+
+/**
+ * The Claude Code table: the mode and model, then turns, tokens (from Claude Code's JSON) and the
+ * price those tokens would have at API prices. A subscription is not billed per token, so that
+ * figure is only for comparison.
+ */
+function claudeUsageTable(result: RunResult): string {
+  const rows = result.stages.map(
+    (r) =>
+      `| ${r.stage} | ${r.model || "default"} | ${formatDuration(r.durationMs ?? 0)} | ${r.turns ?? "unknown"} | ${formatTokens(r.usage?.input)} | ${formatTokens(r.usage?.output)} | ${r.apiPriceUsd === undefined ? "unknown" : `$${r.apiPriceUsd.toFixed(2)}`} |`,
+  );
+  const total = result.stages.reduce((sum, r) => sum + (r.apiPriceUsd ?? 0), 0);
+  return [
+    "**Mode:** Claude Code, signed in with a Claude subscription (not an API key).",
+    [
+      "| Stage | Model | Time | Turns | Input tokens | Output tokens | API price |",
+      "| --- | --- | --- | --- | --- | --- | --- |",
+      ...rows,
+    ].join("\n"),
+    `API price total: $${total.toFixed(2)}. This is what these tokens would cost on the API; not billed on a subscription.`,
+  ].join("\n\n");
 }
 
 /** The model's own handoff text, when that stage ran. It only sees earlier model answers, never check results. */

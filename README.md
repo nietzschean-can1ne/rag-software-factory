@@ -314,7 +314,30 @@ Defined in `factory/factory.yaml`, one prompt each in `factory/stages/`:
 
 After a stage the runtime runs **checks** (for example: the files really changed, only allowed paths were touched, `npm run verify` passes). A failed check gives the model one more attempt; if that fails too, the stage's files are thrown away and the run is marked failed. Each stage also has a time limit, a turn limit and a token budget (set in `factory/factory.yaml` as keys starting `x-`).
 
-### The model: Ollama with `qwen2.5-coder:14b`
+### Two modes: Claude Code (the default) or your own loop
+
+One setting, `FACTORY_AGENT`, picks what runs each stage:
+
+| `FACTORY_AGENT` | What runs the stage | Cost |
+| --- | --- | --- |
+| `claude` (the default) | **Claude Code** (`claude -p`, the Claude command-line program in print mode) with the model `claude-opus-5-5` at medium effort | Your Claude subscription (a monthly plan), no per-token bill |
+| `ollama` | The factory's own small agent loop with a local Ollama model (`qwen2.5-coder:14b`, below) | Free, offline |
+| `gemini`, `openai`, `grok` | The same agent loop, talking to that company's model | That company's API (application programming interface) bill |
+
+**How to switch.** The first time you run `npm run open-factory` at a terminal with `FACTORY_AGENT` unset, the factory asks "Which model should the factory use?", saves your answer to `.env` and never asks again (Enter picks Claude). Edit `FACTORY_AGENT=` in `.env` to change it later. In GitHub Actions, set the repository variable `FACTORY_AGENT` (Settings, Secrets and variables, Actions, Variables); when it is empty the factory uses Claude.
+
+**Why there is no API key.** Claude Code can sign in two ways: with your **subscription** (you run `claude` once and sign in with your Claude account) or with an **API key**, which is billed for every token. The factory only ever uses the sign-in. It removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the environment of the `claude` program, and the workflow refuses to start when a key is set on the runner. The comment on the issue shows the tokens each stage used and the price Claude Code reports, labelled "what this would cost on the API; not billed on a subscription".
+
+**What stays ours.** Claude Code only does the thinking and the editing. The factory still builds the same prompt (stage file, issue, spec, facts from the code), allows only the tools the stage needs (Triage and handoff: Read, Glob, Grep. Write-tests and implement: also Edit, Write and the test and `npm run verify` commands; no web, no `git push`), runs every check afterwards (verify, compile, acceptance-matches-spec, token budget, time limit), and does the commit, push and pull request itself. A failed check goes back to the same Claude session (`--resume`) for one repair. The guards that exist only for a small model (read-before-edit, the edit-cycle guard, the repeated-call nudge, the syntax gate on each edit) run in the Ollama loop only.
+
+**Tradeoffs.**
+
+- A subscription has **usage limits** (a window of about five hours). A big run uses part of it, and the factory stops with Claude Code's message when you hit it.
+- **Each student needs their own subscription**, and signs in on the computer that runs the factory.
+- **Ollama stays free**, offline and private, but it is much weaker on larger changes.
+- Less of the loop is ours to show: with Claude Code you cannot show each model call and tool call on video the way the Ollama loop's log does. You see the prompt, the result, the turns and the tokens.
+
+### The model in Ollama mode: `qwen2.5-coder:14b`
 
 Every model call in the factory goes to **Ollama** on the runner's computer with the model **`qwen2.5-coder:14b`**, at temperature 0 (so the same issue gives the same result). It is free and offline, needs no key, and needs about 12 GB of memory (16 GB of RAM, random access memory, is a comfortable minimum) and a download of about 9 GB. The factory's own small agent loop (`factory-runtime/agent.ts`) talks to Ollama directly; no other agent program is involved. Before the first stage the runtime checks that Ollama is running and the model is pulled (`ollama pull qwen2.5-coder:14b`).
 
@@ -371,6 +394,9 @@ data/              created at run time: lancedb/ and usage.jsonl (ignored by Git
 
 ## 12. Glossary
 
+- **Claude Code:** Anthropic's coding agent that runs in your terminal. In print mode (`claude -p`) it runs one task and prints the result. The factory uses it as its default mode, signed in with your subscription.
+- **FACTORY_AGENT:** the setting that picks what runs each stage: `claude` (default), `ollama`, `gemini`, `openai` or `grok`.
+- **Subscription (versus API billing):** a subscription is a monthly plan with usage limits, and Claude Code can sign in with it. API billing charges for each token and needs an API key. The factory uses the subscription only.
 - **Acceptance test:** the test the factory writes first. It fails before the feature exists and must pass after. Locked once written.
 - **API (application programming interface) key:** a secret password for an online service. Never commit it.
 - **Chunk:** a 500-character piece of a document, with a 100-character overlap on the next.

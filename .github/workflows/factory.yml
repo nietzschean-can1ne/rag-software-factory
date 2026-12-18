@@ -129,10 +129,29 @@ jobs:
       ISSUE: ${{ needs.gate.outputs.issue }}
       GH_TOKEN: ${{ github.token }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # What runs each stage: claude (the default when empty), ollama or another company's model.
+      # Set it under Settings, Secrets and variables, Actions, Variables. See docs/factory-guide.md.
+      FACTORY_AGENT: ${{ vars.FACTORY_AGENT }}
     steps:
-      # First step: the model runs on this computer, so fail early, with the fix, when Ollama
+      # First step in Claude mode (the default): Claude Code runs on this computer with the owner's
+      # own sign-in, so fail early, in one line, when it is missing. A key would be billed per token,
+      # so a key on the runner is refused.
+      - name: Check that Claude Code is installed and signed in
+        if: env.FACTORY_AGENT == '' || env.FACTORY_AGENT == 'claude'
+        run: |
+          if [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+            echo "::error title=API key on the runner::ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set on this computer. A key is billed per token, but the factory must use your Claude subscription. Remove the variable from this runner and run this workflow again."
+            exit 1
+          fi
+          if ! status="$(claude auth status 2>/dev/null)" || ! grep -Eq '"loggedIn": *true' <<<"${status}"; then
+            echo "::error title=Claude Code is not ready::Claude Code is not installed / not signed in on this PC: run claude and sign in"
+            exit 1
+          fi
+          echo "Claude Code is installed and signed in."
+      # First step in Ollama mode: the model runs on this computer, so fail early, with the fix, when Ollama
       # (the program that runs the model) is not ready. Needs only curl, which Windows, macOS and Linux have.
       - name: Check that Ollama is running and the model is pulled
+        if: env.FACTORY_AGENT == 'ollama'
         env:
           OLLAMA_MODEL: qwen2.5-coder:14b
         run: |

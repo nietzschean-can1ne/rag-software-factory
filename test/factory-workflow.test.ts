@@ -63,16 +63,35 @@ describe("GitHub workflows and the self-hosted runner", () => {
 
   it("needs no API key, no Gemini install and no jq on the runner", () => {
     const factory = workflow("factory.yml");
-    expect(factory).not.toMatch(/GEMINI|gemini|ANTHROPIC_API_KEY|OPENAI_API_KEY|secrets\./);
+    // ANTHROPIC_API_KEY appears only in the check that refuses it (see the next test).
+    expect(factory).not.toMatch(/GEMINI|gemini|OPENAI_API_KEY|secrets\./);
+    expect(factory.replace(/\$\{ANTHROPIC_API_KEY:-\}/g, "")).not.toMatch(
+      /ANTHROPIC_API_KEY\b[^ ]/,
+    );
     expect(factory).not.toContain("jq -r");
   });
 
-  it("checks Ollama and the model first", () => {
+  it("in Claude mode (the default) checks that claude is signed in and refuses an API key", () => {
+    const factory = workflow("factory.yml");
+    expect(factory).toContain("FACTORY_AGENT: ${{ vars.FACTORY_AGENT }}");
+    const build = factory.slice(factory.indexOf("  build:"));
+    const check = build.indexOf("Check that Claude Code is installed and signed in");
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(build.indexOf("actions/checkout"));
+    expect(build).toContain("if: env.FACTORY_AGENT == '' || env.FACTORY_AGENT == 'claude'");
+    expect(build).toContain(
+      "Claude Code is not installed / not signed in on this PC: run claude and sign in",
+    );
+    expect(build).toContain('[ -n "${ANTHROPIC_API_KEY:-}" ]');
+  });
+
+  it("checks Ollama and the model first, in Ollama mode", () => {
     const factory = workflow("factory.yml");
     expect(factory).toContain("http://localhost:11434/api/tags");
     expect(factory).toContain("qwen2.5-coder:14b");
     const build = factory.slice(factory.indexOf("  build:"));
     expect(build.indexOf("Check that Ollama")).toBeLessThan(build.indexOf("actions/checkout"));
+    expect(build).toContain("if: env.FACTORY_AGENT == 'ollama'");
   });
 });
 

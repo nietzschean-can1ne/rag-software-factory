@@ -13,6 +13,11 @@ export interface TokenUsage {
 export interface HarnessResult {
   message: string;
   usage: TokenUsage | null;
+  /** Claude Code only (claude-code-agent.ts): the session to resume, the turns taken, and the API price it reports. */
+  sessionId?: string;
+  turns?: number;
+  /** What the calls would cost at API prices. Never billed on a subscription login. */
+  apiPriceUsd?: number;
 }
 
 /**

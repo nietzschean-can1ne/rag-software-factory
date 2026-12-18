@@ -1,5 +1,7 @@
 import { ollamaUrl, runAgent } from "./agent.ts";
 import { appendAgentLog } from "./agent-log.ts";
+import { runClaudeCode } from "./claude-code-agent.ts";
+import { claudeCodeSettings, type FactoryAgent } from "./extensions/factory-agent.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import type { HARNESS_TYPES } from "./support.ts";
 import type { HarnessResult } from "./usage.ts";
@@ -11,6 +13,10 @@ export interface Harness {
   type: HarnessType;
   /** Empty means no model is named. */
   model: string;
+  /** Claude Code only: the `--effort` level. */
+  effort?: string;
+  /** Our own loop only: the company whose model it talks to (FACTORY_AGENT: gemini, openai or grok). Unset means Ollama. */
+  provider?: string;
   auth: { source: "secret"; secretName: string } | { source: "environment" } | null;
 }
 
@@ -37,11 +43,20 @@ function applyLevel(base: Harness | null, level: Mapping): Harness | null {
 }
 
 /** Resolves a worker's harness: workerDefaults, then the worker's own fields. */
-export function resolveHarness(tree: FactoryTree, workerName: string): Harness {
+export function resolveHarness(
+  tree: FactoryTree,
+  workerName: string,
+  agent: FactoryAgent = "ollama",
+): Harness {
   const defaults = isMapping(tree.factory.workerDefaults) ? tree.factory.workerDefaults : {};
   const worker = tree.workers.get(workerName)?.fields ?? {};
   const harness = applyLevel(applyLevel(null, defaults), worker);
   if (!harness) throw new Error(`Worker "${workerName}" has no harness or model`);
+  // FACTORY_AGENT: the file's Ollama model is the default; the other agents replace it.
+  if (agent === "claude") {
+    return { type: "claude-code", ...claudeCodeSettings(defaults), auth: null };
+  }
+  if (agent !== "ollama") return { ...harness, model: "", provider: agent };
   return harness;
 }
 
@@ -54,6 +69,8 @@ export interface HarnessCall {
   env: NodeJS.ProcessEnv;
   /** The loop stops after this long. */
   timeoutMs: number;
+  /** Claude Code only: continue this session instead of starting one (the prompt is then the follow-up message). */
+  resumeSession?: string;
   /** The most turns the model may take. */
   maxTurns?: number;
   /** Where each turn is appended (redacted). */
@@ -91,6 +108,13 @@ export const DEFAULT_TIMEOUT_MINUTES = 15;
  */
 const runOllama: RunHarness = async (call) => {
   const log = (line: string) => call.logFile && appendAgentLog(call.logFile, line);
+  // Until the provider option of the loop (providers.ts) is merged, the loop talks to Ollama only.
+  // After it: pass `provider: call.harness.provider` to runAgent below and delete this check.
+  if (call.harness.provider) {
+    throw new Error(
+      `FACTORY_AGENT=${call.harness.provider} is not available yet: this loop only runs Ollama. Use claude or ollama.`,
+    );
+  }
   log(`--- ollama call at ${new Date().toISOString()} ---`);
   try {
     return await runAgent({
@@ -115,4 +139,6 @@ const runOllama: RunHarness = async (call) => {
   }
 };
 
-export const runHarness: RunHarness = runOllama;
+/** Starts the harness the stage was given: Claude Code or the Ollama loop. */
+export const runHarness: RunHarness = (call) =>
+  call.harness.type === "claude-code" ? runClaudeCode(call) : runOllama(call);

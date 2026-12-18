@@ -23,9 +23,17 @@ workerDefaults:
   harness:
     type: ollama
     model: qwen2.5-coder:14b
+  # Our extension x-claude-code: the model and effort when FACTORY_AGENT=claude (the default). Then
+  # each stage runs `claude -p` (factory-runtime/claude-code-agent.ts), signed in with your Claude
+  # subscription, never an API key. Effort is passed as `claude --effort` (low, medium, high, xhigh, max).
+  x-claude-code:
+    model: claude-opus-5-5
+    effort: medium
 # Limits per stage (our extensions, like x-checks; the spec ignores them, this runtime enforces them;
 # the code for each is in factory-runtime/extensions/):
 #   x-max-turns        most turns (one model call plus its tool calls) the agent loop may take.
+#   x-claude-token-budget  the same guard when FACTORY_AGENT=claude. Claude Code reports cached input tokens too
+#                      and resends its large built-in instructions every turn, so the number is about 10 times larger.
 #   x-token-budget     most INPUT tokens a stage may use over all its attempts, checked by the
 #                      "token-budget" check. Each turn resends the whole conversation, so input grows fastest.
 #                      Ollama reports it as prompt_eval_count. Local tokens cost nothing, so this is only a guard
@@ -59,6 +67,7 @@ blueprint:
       x-max-turns: 8
       x-read-only: true
       x-token-budget: 60000
+      x-claude-token-budget: 600000
       x-timeout-minutes: 10
       x-checks: [token-budget]
       to:
@@ -74,6 +83,7 @@ blueprint:
       # where to go when they still fail after a second attempt.
       x-max-turns: 20
       x-token-budget: 160000
+      x-claude-token-budget: 1500000
       x-timeout-minutes: 30
       x-checks:
         [
@@ -91,6 +101,7 @@ blueprint:
       outputs: The changed files and the check results.
       x-max-turns: 30
       x-token-budget: 240000
+      x-claude-token-budget: 3000000
       x-timeout-minutes: 60
       x-checks: [token-budget, files-changed, protected-paths, locked-test-unchanged, verify]
       to: handoff
