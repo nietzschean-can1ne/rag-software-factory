@@ -78,6 +78,35 @@ function issue(labels: string[], overrides: Partial<NonNullable<EventPayload["is
 }
 
 describe("which events start the factory", () => {
+  it("starts on a newly opened issue only for a trusted author and without the factory label", () => {
+    const opened = (
+      authorAssociation: string,
+      labels: string[] = [],
+      extra: Partial<NonNullable<EventPayload["issue"]>> = {},
+    ) =>
+      decideTrigger("issues", {
+        action: "opened",
+        issue: issue(labels, { author_association: authorAssociation, ...extra }),
+      });
+
+    expect(opened("OWNER")).toEqual({ start: true, issue: 12 });
+    expect(opened("MEMBER")).toEqual({ start: true, issue: 12 });
+    expect(opened("COLLABORATOR")).toEqual({ start: true, issue: 12 });
+    expect(opened("OWNER", ["bug"])).toEqual({ start: true, issue: 12 });
+
+    // Opening an issue already labelled `factory` also fires `issues.labeled`; skip `opened` to avoid a double run.
+    expect(opened("OWNER", ["factory"])).toMatchObject({ start: false });
+    expect(opened("MEMBER", ["bug", "factory"])).toMatchObject({ start: false });
+    expect(opened("COLLABORATOR", ["factory"])).toMatchObject({ start: false });
+
+    // Untrusted authors and pull requests never start the factory.
+    expect(opened("NONE")).toMatchObject({ start: false });
+    expect(opened("CONTRIBUTOR")).toMatchObject({ start: false });
+    expect(opened("FIRST_TIME_CONTRIBUTOR")).toMatchObject({ start: false });
+    expect(opened("")).toMatchObject({ start: false });
+    expect(opened("OWNER", [], { pull_request: {} })).toMatchObject({ start: false });
+  });
+
   it("starts on the factory label only", () => {
     const labeled = (name: string) =>
       decideTrigger("issues", { action: "labeled", label: { name }, issue: issue([name]) });
@@ -157,5 +186,31 @@ describe("the gate job's script", () => {
     };
     execFileSync(process.execPath, [join(dir, "factory-runtime", "trigger.ts")], { env });
     expect(readFileSync(outputPath, "utf8")).toBe("start=true\nissue=7\n");
+
+    const openedOutputPath = join(dir, "opened-output.txt");
+    writeFileSync(
+      eventPath,
+      JSON.stringify({
+        action: "opened",
+        issue: { number: 8, author_association: "OWNER", labels: [] },
+      }),
+    );
+    execFileSync(process.execPath, [join(dir, "factory-runtime", "trigger.ts")], {
+      env: { ...env, GITHUB_OUTPUT: openedOutputPath },
+    });
+    expect(readFileSync(openedOutputPath, "utf8")).toBe("start=true\nissue=8\n");
+
+    const duplicateOutputPath = join(dir, "duplicate-output.txt");
+    writeFileSync(
+      eventPath,
+      JSON.stringify({
+        action: "opened",
+        issue: { number: 9, author_association: "OWNER", labels: [{ name: "factory" }] },
+      }),
+    );
+    execFileSync(process.execPath, [join(dir, "factory-runtime", "trigger.ts")], {
+      env: { ...env, GITHUB_OUTPUT: duplicateOutputPath },
+    });
+    expect(readFileSync(duplicateOutputPath, "utf8")).toBe("start=false\n");
   });
 });

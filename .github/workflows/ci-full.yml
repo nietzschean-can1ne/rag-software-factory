@@ -54,7 +54,6 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # The key goes to this one step only (not to npm ci). Empty on forks and until the owner adds the
       # repository secret: the test then uses the fake Gemini.
-      # Runs started by hand (the factory's branches, written by a model) never get the key.
       - run: npm run test:browser
         env:
           # Started by hand by a person who picks the branch, so this run does get the key. Do not pick a
