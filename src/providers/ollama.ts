@@ -54,7 +54,11 @@ export function createOllama(settings: Settings): LlmProvider {
       const input = texts.map((t) => `search_${kind}: ${t}`);
       const payload = await post("/api/embed", { model: embedModel, input });
       const embeddings = payload.embeddings;
-      if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
+      if (
+        !Array.isArray(embeddings) ||
+        embeddings.length !== texts.length ||
+        !embeddings.every((vector) => Array.isArray(vector))
+      ) {
         throw new AppError("Ollama returned an unexpected embedding response.", 502);
       }
       return embeddings as number[][];
@@ -74,6 +78,7 @@ export function createOllama(settings: Settings): LlmProvider {
       return {
         text: payload.response,
         attributes: definedAttributes({
+          "gen_ai.request.temperature": 0,
           "gen_ai.usage.input_tokens": num(payload.prompt_eval_count),
           "gen_ai.usage.output_tokens": num(payload.eval_count),
           "rag.ollama.load_ms": loadNs === undefined ? undefined : Math.round(loadNs / 1e6),

@@ -24,9 +24,9 @@ function embedProviderFor(settings: Settings): EmbeddingProvider {
 type EmbeddingProvider = LlmProvider & Required<Pick<LlmProvider, "embed" | "embedModel">>;
 
 /** Stops early, with a clear message, when a chosen provider cannot work. Called before anything slow starts. */
-export function assertLlmReady(settings: Settings): void {
-  answerProviderFor(settings).assertReady();
-  embedProviderFor(settings).assertReady();
+export async function assertLlmReady(settings: Settings): Promise<void> {
+  await answerProviderFor(settings).assertReady();
+  await embedProviderFor(settings).assertReady();
 }
 
 /** Which provider and embedding model make the vectors. The vector store records this to spot a stale database. */
@@ -64,7 +64,7 @@ export async function embed(
   return vectors;
 }
 
-/** Asks the chat model for one complete (non-streamed) answer. Temperature 0 = same prompt, same answer. */
+/** Asks the chat model for one complete (non-streamed) answer. Providers that support it use temperature 0 for repeatable answers. */
 export async function generate(settings: Settings, prompt: string): Promise<string> {
   const provider = answerProviderFor(settings);
   const { answer, attributes } = await withSpan(
@@ -75,7 +75,6 @@ export async function generate(settings: Settings, prompt: string): Promise<stri
       "langfuse.observation.metadata.provider": provider.name,
       "gen_ai.provider.name": provider.name,
       "gen_ai.request.model": provider.chatModel,
-      "gen_ai.request.temperature": 0,
     },
     async (span) => {
       setContent(span, "langfuse.observation.input", prompt);

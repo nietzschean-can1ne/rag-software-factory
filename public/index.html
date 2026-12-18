@@ -46,12 +46,17 @@
         list.className = "sources";
         sources.forEach((s, i) => {
           const item = document.createElement("li");
-          const link = document.createElement('a');
-link.href = s.url;
-link.target = '_blank';
-link.rel = 'noopener';
-link.textContent = `[${i + 1}] ${s.id} (score ${s.score.toFixed(3)})`;
-item.appendChild(link);
+          const label = `[${i + 1}] ${s.id} (score ${s.score.toFixed(3)})`;
+          if (typeof s.url === "string" && s.url.startsWith("/")) {
+            const link = document.createElement("a");
+            link.href = s.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = label;
+            item.appendChild(link);
+          } else {
+            item.textContent = label;
+          }
           list.appendChild(item);
         });
         box.appendChild(list);
@@ -75,10 +80,10 @@ item.appendChild(link);
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ question }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         waiting.remove();
-        if (res.ok) add("bot", data.answer, data.sources);
-        else add("bot error", data.error || "Something went wrong.");
+        if (res.ok && typeof data.answer === "string") add("bot", data.answer, data.sources);
+        else add("bot error", data.error || `Something went wrong (HTTP ${res.status}).`);
       } catch {
         waiting.remove();
         add("bot error", "Cannot reach the server. Is it still running?");

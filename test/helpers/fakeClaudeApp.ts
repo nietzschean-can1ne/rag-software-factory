@@ -23,6 +23,41 @@ const stdin = readFileSync(0, "utf8");
 appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({
   args, stdin, envNames: Object.keys(process.env), cwd: process.cwd(),
 }) + "\\n");
+const mode = process.env.FAKE_CLAUDE_MODE || "ok";
+if (mode === "not-logged-in") {
+  console.log(JSON.stringify({ type: "result", is_error: true, result: "Not logged in · Please run /login" }));
+  process.exit(1);
+}
+if (mode === "api-error") {
+  console.log(JSON.stringify({ type: "result", is_error: true, result: "Overloaded upstream service" }));
+  process.exit(1);
+}
+if (mode === "malformed-json") {
+  process.stdout.write("not json at all");
+  process.exit(0);
+}
+if (mode === "nonzero-stderr") {
+  // Write more than the operating-system pipe buffer to verify stderr is drained without deadlocking.
+  process.stderr.write("x".repeat(16384) + "\\nfatal: bad configuration tail");
+  process.exit(2);
+}
+if (mode === "timeout") {
+  setTimeout(() => {}, 60_000);
+  return;
+}
+if (mode === "utf8-split") {
+  const payload = Buffer.from(JSON.stringify({
+    type: "result", is_error: false, result: "Moonbeam 🌙 — café [1]",
+    usage: { input_tokens: 7, output_tokens: 3 },
+  }), "utf8");
+  const emojiAt = payload.indexOf(Buffer.from("🌙", "utf8"));
+  process.stdout.write(payload.subarray(0, emojiAt + 2));
+  setTimeout(() => {
+    process.stdout.write(payload.subarray(emojiAt + 2));
+    process.exit(0);
+  }, 20);
+  return;
+}
 console.log(JSON.stringify({
   type: "result", is_error: false, result: "FAKE CLAUDE CODE ANSWER [1]",
   usage: { input_tokens: 7, output_tokens: 3 },

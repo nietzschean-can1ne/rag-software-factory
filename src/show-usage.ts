@@ -22,6 +22,12 @@ function table(rows: UsageRow[]): string[] {
   return lines;
 }
 
+/** Subtracts calendar days from a `YYYY-MM-DD` date in UTC (Coordinated Universal Time) so Daylight Saving Time (DST) transitions never shift the window. */
+function subtractCalendarDays(ymd: string, deltaDays: number): string {
+  const [year, month, day] = ymd.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, day - deltaDays)).toISOString().slice(0, 10);
+}
+
 /** The text `npm run usage` prints. `now` is a parameter so tests can fix the date. */
 export function formatUsageReport(
   records: Parameters<typeof summarize>[0],
@@ -30,10 +36,11 @@ export function formatUsageReport(
   now: Date,
 ): string {
   const today = dayOf(now);
-  const first = dayOf(new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000));
+  const first = subtractCalendarDays(today, days - 1);
+  const usesGemini = records.some((r) => r.provider === "gemini");
   const lines = [
     "Model usage counted by this app on this computer",
-    "(tokens are the pieces of text a model reads and writes; days run midnight to midnight Pacific Time, as on Google's page)",
+    "(tokens are the pieces of text a model reads and writes; days run midnight to midnight Pacific Time)",
     "",
     `Today (${today})`,
     ...table(summarize(records, today, today)),
@@ -41,8 +48,14 @@ export function formatUsageReport(
     `Last ${days} days (${first} to ${today})`,
     ...table(summarize(records, first, today)),
     "",
-    "This counts only calls made by this app on this computer. Google AI Studio is the official total for your Google project, and it shows your limits:",
-    LIMITS_URL,
+    ...(usesGemini
+      ? [
+          "This counts only calls made by this app on this computer. Google AI Studio is the official total for your Google project, and it shows your limits:",
+          LIMITS_URL,
+        ]
+      : [
+          "This counts only calls made by this app on this computer. Check your provider's dashboard for official totals and limits.",
+        ]),
   ];
   if (skipped > 0) lines.push("", `${skipped} unreadable lines in the usage log were skipped.`);
   return lines.join("\n");
@@ -60,4 +73,9 @@ async function main(): Promise<void> {
   console.log(formatUsageReport(records, skipped, days, new Date()));
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

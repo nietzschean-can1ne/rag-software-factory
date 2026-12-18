@@ -57,9 +57,31 @@ const quoted = (names: string[]) =>
     .replace(/, ([^,]*)$/, " or $1");
 const trimmed = (value: string | undefined) => value?.trim() || undefined;
 const url = (value: string | undefined, fallback: string) =>
-  (value ?? fallback).replace(/\/+$/, "");
+  (trimmed(value) ?? fallback).replace(/\/+$/, "");
 
 const isLoopback = ({ hostname }: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+
+/** Checks that a telemetry endpoint is a valid URL (Uniform Resource Locator) using HTTPS (Hypertext Transfer Protocol Secure), or HTTP only on this computer. */
+function validateEndpoint(name: string, raw: string, example: string): string {
+  if (!URL.canParse(raw)) {
+    throw new Error(`${name} must be a full URL such as ${example}, got "${raw}".`);
+  }
+  const parsed = new URL(raw);
+  // The headers carry a secret, so only this computer may be reached without https.
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback(parsed))) {
+    throw new Error(`${name} must start with https:// (http:// is allowed only for localhost).`);
+  }
+  return raw.replace(/\/+$/, "");
+}
+
+/** Rejects the old `MODEL_PROVIDER` name before startup prompts or settings loading silently bypass it. */
+export function assertNotDeprecatedModelProvider(env: NodeJS.ProcessEnv = process.env): void {
+  if (trimmed(env.MODEL_PROVIDER) && !trimmed(env.LLM_PROVIDER)) {
+    throw new Error(
+      "MODEL_PROVIDER was renamed to LLM_PROVIDER. Rename it in your .env file or environment (the values stay the same).",
+    );
+  }
+}
 
 /** Parses `OTEL_EXPORTER_OTLP_HEADERS` ("Authorization=Basic xxx,other=value"). Never echoes a value. */
 function otlpHeaders(raw: string | undefined): Record<string, string> {
@@ -85,15 +107,11 @@ function otlpHeaders(raw: string | undefined): Record<string, string> {
 
 /** Reads settings from environment variables (see .env.example). Nothing else is configurable. */
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
-  const exporter = env.OTEL_TRACES_EXPORTER ?? "none";
+  const exporter = trimmed(env.OTEL_TRACES_EXPORTER) ?? "none";
   if (exporter !== "none" && exporter !== "console") {
     throw new Error(`OTEL_TRACES_EXPORTER must be "none" or "console", got "${exporter}".`);
   }
-  if (env.MODEL_PROVIDER !== undefined && env.LLM_PROVIDER === undefined) {
-    throw new Error(
-      "MODEL_PROVIDER was renamed to LLM_PROVIDER. Rename it in your .env file or environment (the values stay the same).",
-    );
-  }
+  assertNotDeprecatedModelProvider(env);
   const provider = trimmed(env.LLM_PROVIDER) ?? DEFAULT_PROVIDER;
   if (!(PROVIDER_NAMES as string[]).includes(provider)) {
     throw new Error(`LLM_PROVIDER must be ${quoted(PROVIDER_NAMES)}, got "${provider}".`);
@@ -114,28 +132,24 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       "Langfuse needs both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY. Set both, or remove both to switch Langfuse off.",
     );
   }
+  const rawLangfuseUrl = trimmed(env.LANGFUSE_BASE_URL);
+  const langfuseBaseUrl = rawLangfuseUrl
+    ? validateEndpoint("LANGFUSE_BASE_URL", rawLangfuseUrl, "https://us.cloud.langfuse.com")
+    : "https://us.cloud.langfuse.com";
   const rawEndpoint = trimmed(env.OTEL_EXPORTER_OTLP_ENDPOINT);
-  if (rawEndpoint && !URL.canParse(rawEndpoint)) {
-    throw new Error(
-      `OTEL_EXPORTER_OTLP_ENDPOINT must be a full URL such as https://otlp-gateway-prod-us-east-0.grafana.net/otlp, got "${rawEndpoint}".`,
-    );
-  }
-  // The headers carry a secret, so only this computer may be reached without https.
-  if (
-    rawEndpoint &&
-    new URL(rawEndpoint).protocol !== "https:" &&
-    !isLoopback(new URL(rawEndpoint))
-  ) {
-    throw new Error(
-      "OTEL_EXPORTER_OTLP_ENDPOINT must start with https:// (http:// is allowed only for localhost).",
-    );
-  }
-  const rawPort = env.PORT ?? String(DEFAULT_PORT);
+  const otlpEndpoint = rawEndpoint
+    ? validateEndpoint(
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        rawEndpoint,
+        "https://otlp-gateway-prod-us-east-0.grafana.net/otlp",
+      )
+    : undefined;
+  const rawPort = trimmed(env.PORT) ?? String(DEFAULT_PORT);
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`PORT must be a whole number from 1 to 65535, got "${rawPort}".`);
   }
-  const dbPath = resolve(env.DB_PATH ?? "data/lancedb");
+  const dbPath = resolve(trimmed(env.DB_PATH) ?? "data/lancedb");
   return {
     provider: provider as ProviderName,
     embedProvider: embedProvider as ProviderName,
@@ -149,26 +163,26 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     openaiBaseUrl: url(env.OPENAI_BASE_URL, "https://api.openai.com/v1"),
     anthropicBaseUrl: url(env.ANTHROPIC_BASE_URL, "https://api.anthropic.com/v1"),
     xaiBaseUrl: url(env.XAI_BASE_URL, "https://api.x.ai/v1"),
-    ollamaHost: (env.OLLAMA_HOST ?? "http://localhost:11434").replace(/\/+$/, ""),
-    docsDir: resolve(env.DOCS_DIR ?? "bakery-docs"),
+    ollamaHost: url(env.OLLAMA_HOST, "http://localhost:11434"),
+    docsDir: resolve(trimmed(env.DOCS_DIR) ?? "bakery-docs"),
     dbPath,
     usageLogPath: join(dirname(dbPath), "usage.jsonl"),
     port,
-    openBrowser: !env.CI && !env.NO_OPEN,
+    openBrowser: !trimmed(env.CI) && !trimmed(env.NO_OPEN),
     traceExporter: exporter,
     traceContent: env.TRACE_CONTENT === "true",
-    serviceName: env.OTEL_SERVICE_NAME ?? "moonbeam-bakery-assistant",
+    serviceName: trimmed(env.OTEL_SERVICE_NAME) ?? "moonbeam-bakery-assistant",
     langfuse:
       publicKey && secretKey
         ? {
             publicKey,
             secretKey,
-            baseUrl: url(trimmed(env.LANGFUSE_BASE_URL), "https://us.cloud.langfuse.com"),
+            baseUrl: langfuseBaseUrl,
           }
         : undefined,
-    otlp: rawEndpoint
+    otlp: otlpEndpoint
       ? {
-          endpoint: url(rawEndpoint, rawEndpoint),
+          endpoint: otlpEndpoint,
           headers: otlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS),
         }
       : undefined,

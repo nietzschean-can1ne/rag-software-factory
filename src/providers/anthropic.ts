@@ -26,7 +26,7 @@ export function createAnthropic(settings: Settings): LlmProvider {
     if (!apiKey) {
       throw new AppError(
         "ANTHROPIC_API_KEY is not set. Create a key at https://platform.claude.com/settings/keys (Claude needs prepaid credits) " +
-          "and put it in .env, or set LLM_PROVIDER=gemini for a free key.",
+          "and put it in .env, or set LLM_PROVIDER to claude, ollama or gemini in .env.",
         503,
       );
     }

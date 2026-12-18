@@ -76,7 +76,16 @@ export async function assertIndexMatches(settings: Settings): Promise<void> {
   const now = embedderOf(settings);
   let stored: IndexInfo | undefined;
   try {
-    stored = JSON.parse(await readFile(join(settings.dbPath, INFO_FILE), "utf8")) as IndexInfo;
+    const parsed = JSON.parse(
+      await readFile(join(settings.dbPath, INFO_FILE), "utf8"),
+    ) as Partial<IndexInfo>;
+    if (
+      typeof parsed?.provider === "string" &&
+      typeof parsed?.model === "string" &&
+      typeof parsed?.dimensions === "number"
+    ) {
+      stored = { provider: parsed.provider, model: parsed.model, dimensions: parsed.dimensions };
+    }
   } catch {
     // A database without the file was built before providers existed, or is damaged.
   }
@@ -95,8 +104,16 @@ export async function getChunk(dbPath: string, id: string): Promise<Chunk | unde
   const table = await db.openTable(TABLE);
   const rows = await table
     .query()
+    .select(["id", "source", "index", "text"])
     .where(`id = '${id.replaceAll("'", "''")}'`)
     .limit(1)
     .toArray();
-  return rows.length > 0 ? (rows[0] as Chunk) : undefined;
+  const row = rows[0];
+  if (!row) return undefined;
+  return {
+    id: String(row.id),
+    source: String(row.source),
+    index: Number(row.index),
+    text: String(row.text),
+  };
 }

@@ -17,7 +17,7 @@ export async function answerQuestion(settings: Settings, question: string): Prom
     setContent(root, "langfuse.observation.input", question); // the question only
   }
 
-  assertLlmReady(settings); // a missing key is reported before any search or request
+  await assertLlmReady(settings); // a missing key is reported before any search or request
   await assertIndexMatches(settings);
   const [queryVector] = await embed(settings, "query", [question]);
   const chunks = await withSpan(

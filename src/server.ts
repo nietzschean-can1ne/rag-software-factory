@@ -71,21 +71,17 @@ async function handleAsk(settings: Settings, req: IncomingMessage, res: ServerRe
           console.error(error);
           sendJson(res, status, { error: "Something went wrong. Please try again." });
         }
+      } finally {
+        span.setAttribute("http.response.status_code", status);
+        if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
       }
-      span.setAttribute("http.response.status_code", status);
-      if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
     },
   );
 }
 
 /** Only this computer's own names are accepted, so a web page cannot reach the server through a DNS-rebinding trick. */
 function isLocalHost(hostHeader: string | undefined): boolean {
-  try {
-    const { hostname } = new URL(`http://${hostHeader ?? ""}`);
-    return hostname === "127.0.0.1" || hostname === "localhost";
-  } catch {
-    return false;
-  }
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hostHeader ?? "");
 }
 
 function routePath(url: string | undefined): string | undefined {
@@ -114,7 +110,8 @@ export function createAppServer(settings: Settings): Server {
     if (path === "/api/ask") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
       // A cross-site page cannot send JSON without a CORS preflight, which this server never approves.
-      if (!req.headers["content-type"]?.startsWith("application/json")) {
+      const mediaType = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
+      if (mediaType !== "application/json") {
         return sendJson(res, 415, { error: "Send Content-Type: application/json." });
       }
       return void handleAsk(settings, req, res);
@@ -152,9 +149,10 @@ async function handlePassage(settings: Settings, req: IncomingMessage, res: Serv
           console.error(error);
           sendJson(res, status, { error: "Something went wrong. Please try again." });
         }
+      } finally {
+        span.setAttribute("http.response.status_code", status);
+        if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
       }
-      span.setAttribute("http.response.status_code", status);
-      if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
     },
   );
 }
@@ -162,7 +160,7 @@ async function handlePassage(settings: Settings, req: IncomingMessage, res: Serv
 /** Starts listening on 127.0.0.1 (this computer only). Rejects with a readable message if the port is taken. */
 export function listen(server: Server, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
-    server.once("error", (error: NodeJS.ErrnoException) => {
+    const onError = (error: NodeJS.ErrnoException) => {
       reject(
         error.code === "EADDRINUSE"
           ? new Error(
@@ -170,8 +168,10 @@ export function listen(server: Server, port: number): Promise<number> {
             )
           : error,
       );
-    });
+    };
+    server.once("error", onError);
     server.listen(port, HOST, () => {
+      server.off("error", onError);
       const address = server.address();
       resolve(typeof address === "object" && address ? address.port : port);
     });

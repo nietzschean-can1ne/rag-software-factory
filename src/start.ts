@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { HOST, loadSettings } from "./config.ts";
+import { join, resolve } from "node:path";
+import { assertNotDeprecatedModelProvider, HOST, loadSettings } from "./config.ts";
 import { chooseModelOnFirstLaunch } from "./first-launch.ts";
 import { ingest } from "./ingest.ts";
 import { assertLlmReady } from "./llm.ts";
@@ -10,6 +10,7 @@ import { startTelemetry } from "./telemetry.ts";
 import { setUsageCommand } from "./usage.ts";
 
 async function main(): Promise<void> {
+  assertNotDeprecatedModelProvider(process.env);
   // The same .env that `npm start` loads (the current folder).
   await chooseModelOnFirstLaunch(
     process.env,
@@ -19,9 +20,9 @@ async function main(): Promise<void> {
     Boolean(process.stdin.isTTY),
   );
   const settings = loadSettings();
-  assertLlmReady(settings);
+  await assertLlmReady(settings);
   const shutdownTelemetry = startTelemetry(settings);
-  if (!existsSync(settings.dbPath)) {
+  if (!existsSync(join(settings.dbPath, "embedder.json"))) {
     console.log(
       "No bakery database found yet; reading the documents first (this takes a moment)...",
     );
@@ -32,7 +33,11 @@ async function main(): Promise<void> {
   setUsageCommand("server");
   // Send any traces still waiting in Langfuse's batch before the process stops.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => void shutdownTelemetry().finally(() => process.exit(0)));
+    process.once(signal, () => {
+      void shutdownTelemetry()
+        .catch(() => {})
+        .finally(() => process.exit(0));
+    });
   }
   const port = await listen(createAppServer(settings), settings.port);
   const url = `http://${HOST}:${port}`;

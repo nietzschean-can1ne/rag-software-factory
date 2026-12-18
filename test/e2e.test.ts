@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,9 +151,27 @@ describe("the web server (real process, fake Ollama)", () => {
       });
       expect(plain.status).toBe(415);
 
+      const patchJson = await fetch(`${url}/api/ask`, {
+        method: "POST",
+        headers: { "content-type": "application/json-patch+json" },
+        body: JSON.stringify({ question: "hello" }),
+      });
+      expect(patchJson.status).toBe(415);
+
+      const mixedCase = await fetch(`${url}/api/ask`, {
+        method: "POST",
+        headers: { "content-type": "Application/JSON; charset=utf-8" },
+        body: JSON.stringify({ question: "When are you open on Sunday?" }),
+      });
+      expect(mixedCase.status).toBe(200);
+
+      const tooBig = await ask(JSON.stringify({ question: "x".repeat(10_500) }));
+      expect(tooBig.status).toBe(413);
+
       // A malformed request target and a foreign Host header must not crash or reach the app.
       expect(await rawStatus(port, "//", "127.0.0.1")).toBe(400);
       expect(await rawStatus(port, "/", "evil.example")).toBe(403);
+      expect(await rawStatus(port, "/", "user@127.0.0.1")).toBe(403);
       expect((await fetch(url)).status).toBe(200); // still alive
       expect((await fetch(`${url}/nope`)).status).toBe(404);
 
@@ -168,6 +186,23 @@ describe("the web server (real process, fake Ollama)", () => {
       expect(clash.code).toBe(1);
       expect(clash.stderr).toContain(`Port ${port} is already in use`);
       expect(clash.stderr).toContain("PORT=");
+    } finally {
+      child.kill();
+    }
+  });
+
+  it("re-ingests when the database directory exists but has no embedder.json", async () => {
+    const port = await freePort();
+    const emptyDbDir = join(tmp, "empty-server-db");
+    await mkdir(emptyDbDir, { recursive: true });
+    const { child, url } = await startApp({ ...env, DB_PATH: emptyDbDir, PORT: String(port) });
+    try {
+      const ok = await fetch(`${url}/api/ask`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ question: "When are you open on Sunday?" }),
+      });
+      expect(ok.status).toBe(200);
     } finally {
       child.kill();
     }

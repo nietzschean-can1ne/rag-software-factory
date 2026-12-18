@@ -7,7 +7,7 @@ export interface LlmProvider {
   /** The model that turns text into vectors (the vector store records it). Absent when the provider has no embeddings. */
   embedModel?: string;
   /** Throws an `AppError` with provider-specific advice when this provider cannot work (for example, no key). */
-  assertReady(): void;
+  assertReady(): void | Promise<void>;
   /** Turns texts into vectors, one vector per text. `kind` says which side of the search the texts are. Absent with `embedModel`. */
   embed?(kind: "document" | "query", texts: string[]): Promise<number[][]>;
   /** Writes one complete (non-streamed) answer. `attributes` are extra trace details such as token counts. */
@@ -16,10 +16,10 @@ export interface LlmProvider {
   ): Promise<{ text: string; attributes: Record<string, number | string[]> }>;
 }
 
-/** Keeps only the trace attributes that have a value. */
 /** Model calls give up after 3 minutes, so a stalled service cannot hang a request or a factory run. */
 export const REQUEST_TIMEOUT_MS = 180_000;
 
+/** Keeps only the trace attributes that have a value. */
 export function definedAttributes(
   all: Record<string, number | string[] | undefined>,
 ): Record<string, number | string[]> {
