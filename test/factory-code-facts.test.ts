@@ -208,9 +208,9 @@ describe("facts are deduplicated and aimed at the ticket", () => {
       "test/b.test.ts": 'it("b", () => { expect(loadSettings()).toEqual(1); });\n',
     });
     const facts = gatherCodeFacts(root, "Change how loadSettings reads the port");
-    expect(facts.pinned.filter((p) => p.functionName === "loadSettings")).toHaveLength(1);
     const text = factsForPrompt(facts);
     expect(text.match(/Do not change the output of `loadSettings`/g)).toHaveLength(1);
+    expect(text).toContain('test/a.test.ts "a"; test/b.test.ts "b"');
     expect(text).toContain("export function loadSettings(): number");
     expect(text).not.toContain("export function chunkText");
     expect(text).toContain("- src/chunk.ts");

@@ -296,7 +296,7 @@ describe.skipIf(!onUnixLike)("a whole run in Claude mode with a fake claude", ()
 ### Behavior 1: health address
 - Input: GET /api/health
 - Expected result: status 200 and {"status":"ok"}
-- Where to change it: src/server.ts`;
+- Where to change it: src/server.ts, \`createAppServer\``;
   const TEST = `import { expect, it } from "vitest";
 import { health } from "../../src/health.ts";
 it("answers ok", () => {
@@ -317,7 +317,10 @@ it("answers ok", () => {
       ],
       signedIn,
     );
-    const repoRoot = makeTempRepo({ "package.json": "{}\n", "src/server.ts": "export {};\n" });
+    const repoRoot = makeTempRepo({
+      "package.json": "{}\n",
+      "src/server.ts": "export function createAppServer(): string[] {\n  return ['/api/ask'];\n}\n",
+    });
     const deps = {
       repoRoot,
       factoryRoot: FACTORY_ROOT,

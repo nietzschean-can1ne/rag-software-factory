@@ -40,7 +40,7 @@ export interface CodeFacts {
   files: { path: string; functions: FunctionFact[] }[];
   /** Files whose full content is in the prompt, most relevant first. */
   fullFiles: { path: string; content: string }[];
-  /** One entry per function (deduplicated), for every source file. */
+  /** Every test outside test/acceptance/ that pins an exported function's exact output. */
   pinned: PinnedFact[];
   /** The files the ticket's words point at; only their functions and warnings are listed in full. */
   relevant: string[];
@@ -169,8 +169,7 @@ export function pinnedTests(
     for (const file of files) {
       for (const fn of file.functions) {
         const block = blocks.find((b) => checksExactOutputOf(fn.name, b.body));
-        // One entry per function: the first test that pins it is enough for the warning.
-        if (block && !pinned.some((p) => p.functionName === fn.name && p.file === file.path)) {
+        if (block) {
           pinned.push({ functionName: fn.name, file: file.path, testFile, testName: block.name });
         }
       }
@@ -224,14 +223,7 @@ function boundedSignatures(facts: Pick<CodeFacts, "files" | "relevant">): string
 
 /** The warnings for the files the ticket points at, one line per function. */
 function pinnedText(facts: CodeFacts): string {
-  const pinned = facts.pinned.filter((p) => facts.relevant.includes(p.file));
-  if (pinned.length === 0) return "- None found.";
-  return pinned
-    .map(
-      (p) =>
-        `- Do not change the output of \`${p.functionName}\` (${p.file}): test ${p.testFile} "${p.testName}" checks its exact output.`,
-    )
-    .join("\n");
+  return pinnedReportText(facts.pinned.filter((p) => facts.relevant.includes(p.file)));
 }
 
 /** The facts as the spec stage's prompt shows them: the map, the warnings and the files themselves. */

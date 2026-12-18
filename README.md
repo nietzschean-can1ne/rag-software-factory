@@ -416,7 +416,7 @@ Be realistic: it is a 14-billion-parameter model on a laptop, not a senior engin
 
 - **Works:** a simple, one-place change described in plain language. Example: add a small `/health` address that returns `ok`. The factory writes the test, writes the code, and opens a passing draft pull request.
 - **Works with the spec stage (latest local results):** plain issue 50, written in plain words with no code, passes end to end now that triage writes a spec first.
-- **Still fails:** plain issue 22, a change across several files. It stops at **write-tests**, because the test writer asserts error messages it invented. Before the spec stage, issue 22 passed only when the ticket included a code-like **"Where to change it"** section naming the files and functions; the spec stage is meant to write that section itself, but it does not yet do so well enough for this issue.
+- **Still fails:** plain issue 22, a change across several files. It now gets past **write-tests** (the check gives the model the exact line to write instead of invented error strings), then stops at **implement** on a small local model. Before the spec stage, issue 22 passed only when the ticket included a code-like **"Where to change it"** section naming the files and functions; the spec stage is meant to write that section itself, but a small local model does not yet aim it well enough for this issue.
 - **Cannot be relied on:** large or vague tickets, anything that needs design judgment, and changes outside `src/**`, `public/**` and new tests (docs, workflows and `factory/` are off limits by design).
 - **Always:** a human reads the draft pull request. Passing checks mean the code compiles, lints and passes its tests, not that it is what you wanted.
 
