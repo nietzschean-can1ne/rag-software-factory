@@ -181,6 +181,8 @@ Try: *How much is a Comet Croissant?*, *What is the Wi-Fi password?*, *Who found
 
 ## 5. Choosing a model: Claude, Ollama and the others
 
+This section is about the **app's** answer model (`LLM_PROVIDER`). The software factory has its own, separate model choice (`FACTORY_AGENT`, section 9); changing one never changes the other.
+
 The first time `npm start` runs in a terminal, it asks once which model should answer questions:
 
 ```text
@@ -350,7 +352,7 @@ One setting, `FACTORY_AGENT`, picks what runs each stage:
 | `ollama` | The factory's own small agent loop with a local Ollama model (`qwen2.5-coder:14b`, below) | Free, offline |
 | `gemini`, `openai`, `grok` | The same agent loop, talking to that company's model | That company's API (application programming interface) bill |
 
-**How to switch.** The first time you run `npm run open-factory` at a terminal with `FACTORY_AGENT` unset, the factory asks "Which model should the factory use?", saves your answer to `.env` and never asks again (Enter picks Claude). Edit `FACTORY_AGENT=` in `.env` to change it later. In GitHub Actions, set the repository variable `FACTORY_AGENT` (Settings, Secrets and variables, Actions, Variables); when it is empty the factory uses Claude.
+**How to switch.** This is a separate question from the app's "Which model should answer questions?" (section 5, `LLM_PROVIDER`). The first time you run `npm run open-factory` at a terminal with `FACTORY_AGENT` unset, the factory asks "Which model should the factory use?", saves your answer to `.env` and never asks again (Enter picks Claude). Edit `FACTORY_AGENT=` in `.env` to change it later. In GitHub Actions, set the repository variable `FACTORY_AGENT` (Settings, Secrets and variables, Actions, Variables); when it is empty the factory uses Claude.
 
 **Why there is no API key.** Claude Code can sign in two ways: with your **subscription** (you run `claude` once and sign in with your Claude account) or with an **API key**, which is billed for every token. The factory only ever uses the sign-in. It removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the environment of the `claude` program, and the workflow refuses to start when a key is set on the runner. The comment on the issue shows the tokens each stage used and the price Claude Code reports, labelled "what this would cost on the API; not billed on a subscription".
 
