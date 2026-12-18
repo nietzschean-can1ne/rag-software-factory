@@ -8,7 +8,7 @@ import { join } from "node:path";
  *
  * - `claude auth status` answers like a signed-in Claude Code (or not, when `signedIn` is false).
  * - `claude -p ...` records its arguments, the prompt on standard input and whether ANTHROPIC_API_KEY
- *   or ANTHROPIC_AUTH_TOKEN reached it, then prints the next queued JSON result. A queued entry may
+ *   or ANTHROPIC_AUTH_TOKEN reached it, then prints the next queued JSON result. Like the real one, its price is a running total: 0.5 per call so far. A queued entry may
  *   also write files in the current folder, as the real one would with its Write tool.
  */
 export interface FakeClaudeReply {
@@ -40,7 +40,7 @@ process.stdin.on("end", () => {
     fs.mkdirSync(path.dirname(path.join(process.cwd(), file)), { recursive: true });
     fs.writeFileSync(path.join(process.cwd(), file), text);
   }
-  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok", session_id: "session-" + (calls.length + 1), num_turns: 2, total_cost_usd: 0.5, usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }, ...reply.json }));
+  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok", session_id: "session-" + (calls.length + 1), num_turns: 2, total_cost_usd: 0.5 * (calls.length + 1), usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }, ...reply.json }));
 });
 `;
 

@@ -16,7 +16,7 @@ export interface HarnessResult {
   /** Claude Code only (claude-code-agent.ts): the session to resume, the turns taken, and the API price it reports. */
   sessionId?: string;
   turns?: number;
-  /** What the calls would cost at API prices. Never billed on a subscription login. */
+  /** What the session would cost at API prices so far (a running total over a resumed session). Never billed on a subscription login. */
   apiPriceUsd?: number;
 }
 

@@ -192,6 +192,7 @@ export async function runStage(
     stage[harness.type === "claude-code" ? "x-claude-token-budget" : "x-token-budget"],
   );
   let sessionId: string | undefined;
+  const sessionPrices = new Map<string, number>();
   let usage: TokenUsage | null | undefined;
   let feedback: string | undefined;
   let before = "";
@@ -271,14 +272,16 @@ export async function runStage(
       sessionId = answer.sessionId ?? sessionId;
       if (answer.turns !== undefined) record.turns = (record.turns ?? 0) + answer.turns;
       if (answer.apiPriceUsd !== undefined) {
-        record.apiPriceUsd = (record.apiPriceUsd ?? 0) + answer.apiPriceUsd;
+        // The price is a session total, so a resumed session replaces its earlier figure.
+        sessionPrices.set(answer.sessionId ?? "", answer.apiPriceUsd);
+        record.apiPriceUsd = [...sessionPrices.values()].reduce((sum, price) => sum + price, 0);
       }
       log.emit("harness.finished", {
         stage: name,
         attempt,
         model: harness.model || "default",
         ...(answer.turns !== undefined ? { turns: answer.turns } : {}),
-        ...(answer.apiPriceUsd !== undefined ? { apiPriceUsd: answer.apiPriceUsd } : {}),
+        ...(record.apiPriceUsd !== undefined ? { apiPriceUsd: record.apiPriceUsd } : {}),
         outputChars: record.output.length,
         // "unknown" when the agent program does not report tokens; never a guess.
         inputTokens: answer.usage?.input ?? "unknown",

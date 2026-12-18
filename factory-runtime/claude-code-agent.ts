@@ -241,7 +241,9 @@ export async function runClaudeCode(call: HarnessCall): Promise<HarnessResult> {
       };
     }
     total.turns += run.turns;
-    total.apiPriceUsd += run.apiPriceUsd ?? 0;
+    // Claude Code's price is the running total of the whole session (a resumed call includes the
+    // earlier ones), unlike its tokens and turns, which are per call. So keep the latest, not the sum.
+    total.apiPriceUsd = run.apiPriceUsd ?? total.apiPriceUsd;
     total.sessionId = run.sessionId ?? total.sessionId;
     log(
       `claude: ${run.turns} turns, ${run.usage?.input ?? "unknown"} input and ${run.usage?.output ?? "unknown"} output tokens, API price $${(run.apiPriceUsd ?? 0).toFixed(4)} (not billed on a subscription)`,
