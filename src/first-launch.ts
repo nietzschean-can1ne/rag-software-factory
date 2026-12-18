@@ -25,10 +25,11 @@ export function parseChoice(typed: string): string | undefined {
 /** Puts `LLM_PROVIDER=<name>` in the .env file: replaces an empty `LLM_PROVIDER=` line, or adds one. Nothing else changes. */
 export function saveChoice(envFile: string, name: string): void {
   const text = existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
-  const line = /^LLM_PROVIDER=.*$/m;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const line = /^LLM_PROVIDER=[^\r\n]*/m;
   const next = line.test(text)
     ? text.replace(line, `LLM_PROVIDER=${name}`)
-    : `${text}${text && !text.endsWith("\n") ? "\n" : ""}LLM_PROVIDER=${name}\n`;
+    : `${text}${text && !text.endsWith("\n") ? eol : ""}LLM_PROVIDER=${name}${eol}`;
   writeFileSync(envFile, next);
 }
 
@@ -46,10 +47,26 @@ export async function chooseModelOnFirstLaunch(
 ): Promise<void> {
   if (env.LLM_PROVIDER?.trim() || !inputIsTerminal) return;
   const readline = createInterface({ input, output });
+  const abort = new AbortController();
+  let cancelled = false;
+  readline.once("SIGINT", () => {
+    cancelled = true;
+    abort.abort();
+  });
+  readline.once("close", () => abort.abort());
   try {
     let choice: string | undefined;
     while (!choice) {
-      choice = parseChoice(await readline.question(QUESTION));
+      let answer: string;
+      try {
+        answer = await readline.question(QUESTION, { signal: abort.signal });
+      } catch (error) {
+        if (cancelled) throw new Error("Setup cancelled.");
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "ABORT_ERR" || code === "ERR_USE_AFTER_CLOSE") return;
+        throw error;
+      }
+      choice = parseChoice(answer);
       if (!choice) output.write("Please type 1, 2, 3, 4 or 5 (or press Enter for Claude).\n");
     }
     saveChoice(envFile, choice);

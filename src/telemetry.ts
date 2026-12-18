@@ -80,7 +80,6 @@ export function startTelemetry(settings: Settings): () => Promise<void> {
  * span call below is a free no-op. Returns a function that flushes and switches tracing off.
  */
 export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
-  recordContent = options.traceContent;
   const spanProcessors: SpanProcessor[] = [];
   if (options.exporter !== "none") {
     const exporter = options.exporter === "console" ? new ConsoleSpanExporter() : options.exporter;
@@ -88,7 +87,11 @@ export function initTelemetry(options: TelemetryOptions): () => Promise<void> {
   }
   if (options.langfuse) spanProcessors.push(langfuseProcessor(options.langfuse));
   if (options.otlp) spanProcessors.push(otlpProcessor(options.otlp));
-  if (spanProcessors.length === 0) return async () => {};
+  if (spanProcessors.length === 0) {
+    recordContent = false;
+    return async () => {};
+  }
+  recordContent = options.traceContent;
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": options.serviceName }),
     spanProcessors,

@@ -23,9 +23,17 @@ export function createOpenAi(settings: Settings): LlmProvider {
 
   function assertReady(): void {
     if (!apiKey) {
+      if (settings.embedProvider !== settings.provider) {
+        throw new AppError(
+          `OPENAI_API_KEY is not set. Document search is set to OpenAI embeddings while ${settings.provider} answers questions: ` +
+            `create a key at https://platform.openai.com/api-keys and put it in .env, ` +
+            `or keep ${settings.provider} for answers and set EMBED_PROVIDER=gemini or EMBED_PROVIDER=ollama.`,
+          503,
+        );
+      }
       throw new AppError(
         "OPENAI_API_KEY is not set. Create a key at https://platform.openai.com/api-keys (OpenAI needs prepaid credits) " +
-          "and put it in .env, or set LLM_PROVIDER=gemini for a free key.",
+          "and put it in .env, or set LLM_PROVIDER to claude, ollama or gemini in .env.",
         503,
       );
     }

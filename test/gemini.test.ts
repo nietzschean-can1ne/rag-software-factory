@@ -112,6 +112,8 @@ describe("Gemini answers", () => {
     }
     expect(spans.map((s) => s.name)).toContain("embeddings gemini-embedding-001");
     expect(spans.map((s) => s.name)).toContain("text_completion gemini-3.5-flash-lite");
+    const completion = spans.find((s) => s.name.startsWith("text_completion "));
+    expect(completion?.attributes["gen_ai.request.temperature"]).toBe(0);
   });
 
   it("explains key and rate-limit problems without leaking the key", async () => {

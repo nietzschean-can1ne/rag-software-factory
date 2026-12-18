@@ -125,6 +125,8 @@ describe("OpenAI", () => {
     expect(JSON.stringify(spans.map((s) => s.attributes))).not.toContain(KEY);
     expect(spans.map((s) => s.name)).toContain("embeddings text-embedding-3-small");
     expect(spans.map((s) => s.name)).toContain("text_completion gpt-6-luna");
+    const completion = spans.find((s) => s.name.startsWith("text_completion "));
+    expect(completion?.attributes["gen_ai.request.temperature"]).toBeUndefined();
   });
 
   it("honours LLM_MODEL and LLM_EMBED_MODEL", async () => {
@@ -183,6 +185,8 @@ describe("Anthropic with another provider for search", () => {
       spans.find((s) => s.name.startsWith(prefix))?.attributes["gen_ai.provider.name"];
     expect(providerOf("embeddings ")).toBe("gemini");
     expect(providerOf("text_completion ")).toBe("anthropic");
+    const completion = spans.find((s) => s.name.startsWith("text_completion "));
+    expect(completion?.attributes["gen_ai.request.temperature"]).toBeUndefined();
   });
 
   it("keys the stale-database check on the embed provider, not the answer provider", async () => {

@@ -2,6 +2,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { formatUsageReport } from "../src/show-usage.ts";
 import { type FakeGemini, startFakeGemini } from "./helpers/fakeGemini.ts";
 import { type FakeOllama, startFakeOllama } from "./helpers/fakeOllama.ts";
 import { appEnv, runNode } from "./helpers/run.ts";
@@ -60,48 +61,69 @@ describe("usage log (real commands, fake model servers)", () => {
     expect(new Date(String(askCalls[1]?.time)).getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
-  it("npm run usage sums per model, splits today from older days, and honours --days", async () => {
-    const dir = join(tmp, "b");
-    await mkdir(dir, { recursive: true });
-    const log = join(dir, "usage.jsonl");
-    const call = (daysAgo: number, model: string, input: number | null, output: number | null) =>
-      JSON.stringify({
-        time: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
-        provider: "gemini",
-        model,
-        kind: "generate",
-        inputTokens: input,
-        outputTokens: output,
-        command: "ask",
-      });
-    const content = [
-      call(0, "gemini-test-a", 100, 10),
-      call(0, "gemini-test-a", 50, 5),
-      call(0, "gemini-test-b", null, null),
-      call(10, "gemini-test-a", 1000, 100),
-      call(40, "gemini-test-a", 99999, 9999), // older than 28 days
-    ].join("\n");
-    await writeFile(log, `${content}\n`);
-    const env = appEnv({ DB_PATH: join(dir, "db") });
+  it("formatUsageReport sums per model, splits today from older days, and honours --days without clock flake", async () => {
+    const fixedNow = new Date("2026-06-15T20:00:00Z"); // 1:00 PM Pacific Time on 2026-06-15
+    const call = (time: string, model: string, input: number | null, output: number | null) => ({
+      time,
+      provider: "gemini",
+      model,
+      kind: "generate" as const,
+      inputTokens: input,
+      outputTokens: output,
+      command: "ask",
+    });
+    const records = [
+      call("2026-06-15T18:00:00Z", "gemini-test-a", 100, 10),
+      call("2026-06-15T19:00:00Z", "gemini-test-a", 50, 5),
+      call("2026-06-15T19:30:00Z", "gemini-test-b", null, null),
+      call("2026-06-05T19:00:00Z", "gemini-test-a", 1000, 100),
+      call("2026-05-01T19:00:00Z", "gemini-test-a", 99999, 9999), // older than 28 days
+    ];
 
-    const report = await runNode(["src/show-usage.ts"], env);
-    expect(report.code).toBe(0);
-    console.log(report.stdout); // the sample shown in the pull request
-    const [today, window] = report.stdout.split("Last 28 days");
+    const report = formatUsageReport(records, 0, 28, fixedNow);
+    const [today, window] = report.split("Last 28 days");
     expect(today).toMatch(/gemini gemini-test-a\s+2\s+150\s+15/);
     expect(today).toMatch(/gemini gemini-test-b\s+1\s+0\s+0/);
     expect(today).toContain("1 calls reported no token counts");
     expect(window).toMatch(/gemini gemini-test-a\s+3\s+1,150\s+115/);
     expect(window).not.toContain("99,999");
-    expect(report.stdout).toContain("only calls made by this app on this computer");
-    expect(report.stdout).toContain("https://aistudio.google.com/rate-limit");
+    expect(report).toContain("only calls made by this app on this computer");
+    expect(report).toContain("https://aistudio.google.com/rate-limit");
 
-    const short = await runNode(["src/show-usage.ts", "--days", "2"], env);
-    expect(short.stdout).toContain("Last 2 days");
-    expect(short.stdout.split("Last 2 days")[1]).not.toMatch(/1,150/);
+    const short = formatUsageReport(records, 0, 2, fixedNow);
+    expect(short).toContain("Last 2 days (2026-06-14 to 2026-06-15)");
+    expect(short.split("Last 2 days")[1]).not.toMatch(/1,150/);
 
+    const dir = join(tmp, "b");
+    await mkdir(dir, { recursive: true });
+    const env = appEnv({ DB_PATH: join(dir, "db") });
     const bad = await runNode(["src/show-usage.ts", "--days", "abc"], env);
     expect(bad.code).toBe(1);
+  });
+
+  it("computes calendar-day windows accurately across Daylight Saving Time (DST) transitions and tailors the footer", () => {
+    // 2026-03-08 is US spring-forward DST; 2026-03-09T07:30:00Z is 00:30 PDT on 2026-03-09.
+    const springNow = new Date("2026-03-09T07:30:00Z");
+    const ollamaReport = formatUsageReport(
+      [
+        {
+          time: "2026-03-09T07:15:00Z",
+          provider: "ollama",
+          model: "llama3.2",
+          kind: "generate",
+          inputTokens: 10,
+          outputTokens: 5,
+          command: "ask",
+        },
+      ],
+      0,
+      3,
+      springNow,
+    );
+    expect(ollamaReport).toContain("Today (2026-03-09)");
+    expect(ollamaReport).toContain("Last 3 days (2026-03-07 to 2026-03-09)");
+    expect(ollamaReport).not.toContain("aistudio.google.com");
+    expect(ollamaReport).toContain("provider's dashboard");
   });
 
   it("an empty log is not an error", async () => {

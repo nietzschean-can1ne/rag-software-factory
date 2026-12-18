@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { answerQuestion } from "../src/answer.ts";
 import { loadSettings, type Settings } from "../src/config.ts";
 import { ingest } from "../src/ingest.ts";
+import { createAppServer, listen } from "../src/server.ts";
 import { initTelemetry, withSpan } from "../src/telemetry.ts";
 import { type FakeOllama, startFakeOllama } from "./helpers/fakeOllama.ts";
 
@@ -164,6 +165,25 @@ describe("ask traces", () => {
     await shutdown();
     expect(result.recording).toBe(false);
     expect(result.answer.answer).toBe("FAKE ANSWER [1]");
+  });
+
+  it("records http.response.status_code on GET /api/passage for 400, 404 and 200", async () => {
+    const server = createAppServer(settings);
+    const port = await listen(server, 0);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    try {
+      const spans = await traced(false, async () => {
+        expect((await fetch(`${baseUrl}/api/passage`)).status).toBe(400);
+        expect((await fetch(`${baseUrl}/api/passage?id=nope.md%230`)).status).toBe(404);
+        expect((await fetch(`${baseUrl}/api/passage?id=opening-hours.md%230`)).status).toBe(200);
+      });
+      const passageSpans = spans.filter((s) => s.name === "GET /api/passage");
+      expect(passageSpans.map((s) => s.attributes["http.response.status_code"])).toEqual([
+        400, 404, 200,
+      ]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

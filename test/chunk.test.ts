@@ -31,7 +31,10 @@ describe("chunkText", () => {
     expect(chunkText("a.md", "  \n\n  ", 500, 100)).toEqual([]);
   });
 
-  it("rejects an overlap that is not smaller than the size", () => {
+  it("rejects non-positive size, negative overlap, or overlap not smaller than size", () => {
+    expect(() => chunkText("a.md", "text", 0, 0)).toThrow("size");
+    expect(() => chunkText("a.md", "text", -10, 0)).toThrow("size");
+    expect(() => chunkText("a.md", "text", 100, -1)).toThrow("overlap");
     expect(() => chunkText("a.md", "text", 100, 100)).toThrow("overlap");
   });
 });

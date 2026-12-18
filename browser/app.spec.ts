@@ -63,8 +63,11 @@ test("a customer asks the bakery assistant a question", async ({ page }) => {
     await expect(answer).toBeVisible({ timeout: 90_000 });
     const text = await answer.innerText();
     expect(text.trim().length).toBeGreaterThan(0);
-    // Loose checks only: retrieval cites the menu, and (real Gemini) the answer states the price.
+    // Loose checks only: retrieval cites the menu with clickable passage links, and (real Gemini) states the price.
     expect(text).toContain("menu.md");
+    const sourceLinks = answer.locator('.sources a[href^="/api/passage?id="][target="_blank"]');
+    expect(await sourceLinks.count()).toBeGreaterThan(0);
+    await expect(sourceLinks.first()).toHaveAttribute("rel", "noopener noreferrer");
     if (realKey) expect(text).toMatch(/4\.50/);
     await stamp(page, join(dir, "03-answer-shown.png"));
   } finally {

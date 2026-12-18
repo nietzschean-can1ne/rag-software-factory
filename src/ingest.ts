@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chunkText } from "./chunk.ts";
 import { CHUNK_OVERLAP, CHUNK_SIZE, loadSettings, type Settings } from "./config.ts";
+import { AppError } from "./errors.ts";
 import { embed } from "./llm.ts";
 import { type StoredChunk, writeChunks, writeIndexInfo } from "./store.ts";
 import { startTelemetry, withSpan } from "./telemetry.ts";
@@ -18,11 +19,14 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
   return withSpan("ingest", { "rag.docs_dir": settings.docsDir }, async (root) => {
     root.setAttribute("langfuse.trace.name", "bakery-ingest");
     const files = await listDocFiles(settings.docsDir);
-    if (files.length === 0) throw new Error(`No .md or .txt files found in ${settings.docsDir}`);
+    if (files.length === 0) {
+      throw new AppError(`No .md or .txt files found in ${settings.docsDir}`, 400);
+    }
     const rows: StoredChunk[] = [];
     for (const file of files) {
       const text = await readFile(join(settings.docsDir, file), "utf8");
       const chunks = chunkText(file, text, CHUNK_SIZE, CHUNK_OVERLAP);
+      if (chunks.length === 0) continue;
       const vectors = await embed(
         settings,
         "document",
@@ -31,6 +35,12 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
       chunks.forEach((chunk, i) => {
         rows.push({ ...chunk, vector: vectors[i] as number[] });
       });
+    }
+    if (rows.length === 0) {
+      throw new AppError(
+        `All .md and .txt files in ${settings.docsDir} are empty. Add text to at least one document and re-run: npm run ingest`,
+        400,
+      );
     }
     await withSpan("lancedb.write", { "rag.chunks": rows.length }, () =>
       writeChunks(settings.dbPath, rows),
@@ -58,4 +68,9 @@ async function main(): Promise<void> {
     await shutdown();
   }
 }
-if (import.meta.main) await main();
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}

@@ -27,9 +27,17 @@ export function createGemini(settings: Settings): LlmProvider {
 
   function assertReady(): void {
     if (!apiKey) {
+      if (settings.embedProvider !== settings.provider) {
+        throw new AppError(
+          `GEMINI_API_KEY is not set. Document search uses Gemini embeddings because ${settings.provider} has no embedding model: ` +
+            `get a free key at https://aistudio.google.com/apikey and put it in .env, ` +
+            `or keep ${settings.provider} for answers and set EMBED_PROVIDER=ollama or EMBED_PROVIDER=openai.`,
+          503,
+        );
+      }
       throw new AppError(
         "GEMINI_API_KEY is not set. Get a free key at https://aistudio.google.com/apikey and put it in .env " +
-          "(or set LLM_PROVIDER=ollama to use Ollama instead).",
+          "(or set LLM_PROVIDER to claude or ollama in .env).",
         503,
       );
     }
@@ -127,6 +135,7 @@ export function createGemini(settings: Settings): LlmProvider {
       return {
         text,
         attributes: definedAttributes({
+          "gen_ai.request.temperature": 0,
           "gen_ai.usage.input_tokens": num(payload.usageMetadata?.promptTokenCount),
           "gen_ai.usage.output_tokens": num(payload.usageMetadata?.candidatesTokenCount),
           "gen_ai.response.finish_reasons": candidate?.finishReason

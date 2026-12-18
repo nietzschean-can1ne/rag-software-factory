@@ -11,7 +11,7 @@ export function appEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
     if (
-      /^(OTEL_|OLLAMA_|GEMINI_|OPENAI_|XAI_|ANTHROPIC_|LLM_|EMBED_PROVIDER$|MODEL_PROVIDER$|PORT$|DOCS_DIR$|DB_PATH$|TRACE_CONTENT$)/.test(
+      /^(OTEL_|OLLAMA_|GEMINI_|OPENAI_|XAI_|ANTHROPIC_|LANGFUSE_|LLM_|EMBED_PROVIDER$|MODEL_PROVIDER$|PORT$|DOCS_DIR$|DB_PATH$|TRACE_CONTENT$|NO_OPEN$)/.test(
         key,
       )
     )

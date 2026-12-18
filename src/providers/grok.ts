@@ -21,7 +21,7 @@ export function createGrok(settings: Settings): LlmProvider {
     if (!apiKey) {
       throw new AppError(
         "XAI_API_KEY is not set. Create a key at https://console.x.ai (xAI needs paid credits) " +
-          "and put it in .env, or set LLM_PROVIDER to claude, ollama or gemini.",
+          "and put it in .env, or set LLM_PROVIDER to claude, ollama or gemini in .env.",
         503,
       );
     }
@@ -48,8 +48,17 @@ export function createGrok(settings: Settings): LlmProvider {
           503,
         );
       }
-      const payload = (await response.json().catch(() => ({}))) as GrokAnswer;
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string | { message?: unknown };
+      } & GrokAnswer;
       if (!response.ok) {
+        const rawError = payload.error;
+        const detail =
+          typeof rawError === "string"
+            ? rawError
+            : typeof rawError?.message === "string"
+              ? rawError.message
+              : `HTTP ${response.status}`;
         if (response.status === 401 || response.status === 403) {
           throw new AppError(
             "xAI did not accept the API key. Check XAI_API_KEY in .env (keys come from https://console.x.ai).",
@@ -62,7 +71,7 @@ export function createGrok(settings: Settings): LlmProvider {
             503,
           );
         }
-        throw new AppError(`xAI returned an error (HTTP ${response.status}).`, 502);
+        throw new AppError(`xAI returned an error: ${detail}`, 502);
       }
       const choice = payload.choices?.[0];
       const text = typeof choice?.message?.content === "string" ? choice.message.content : "";
