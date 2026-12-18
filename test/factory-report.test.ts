@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { branchProblems } from "../factory-runtime/checks.ts";
+import type { ReportFacts } from "../factory-runtime/extensions/code-facts.ts";
 import {
   crashResult,
   inGitHubActions,
@@ -65,13 +66,13 @@ describe("crash report", () => {
 describe("issue comment", () => {
   it("uses the handoff report, which lists what a hand-back is missing", () => {
     const comment = issueComment(result("not-built", "- What should the page show?"));
-    expect(comment).toContain("needs more detail");
+    expect(comment).toContain("**Result:** message for not-built");
     expect(comment).toContain("- What should the page show?");
   });
 
   it("falls back to the plain reason when no handoff report exists", () => {
     const comment = issueComment(result("checks-failed"));
-    expect(comment).toContain("checks failed");
+    expect(comment).toContain("**Result:** message for checks-failed");
     expect(comment).toContain("message for checks-failed");
     expect(issueComment(result("stage-failed"))).toContain("message for stage-failed");
   });
@@ -175,7 +176,7 @@ describe("issue comment built from facts", () => {
     const [implement] = run.stages;
     if (implement) implement.checks = [{ name: "verify", ok: true, durationMs: 9_000, output: "" }];
     const comment = issueComment(run);
-    expect(comment).toContain("every check passed");
+    expect(comment).toContain(`**Result:** ${run.message}`);
     expect(comment).toContain("verify passed");
     expect(comment).not.toContain("failed**");
     expect(comment).not.toContain("No pull request was opened.");
@@ -187,6 +188,112 @@ describe("issue comment built from facts", () => {
     const run = failedRun();
     run.stages.pop();
     expect(issueComment(run)).not.toContain("Summary written by the model");
+  });
+});
+
+describe("issue comment: one result line", () => {
+  it("says the result once, under a first line that only names the run", () => {
+    const comment = issueComment(result("finished", "Added it."));
+    expect(comment.split("\n")[0]).toBe("**Factory run for #7**");
+    expect(comment).toContain("**Result:** message for finished");
+    expect(comment).not.toContain("The factory built this and every check passed.");
+  });
+});
+
+describe("issue comment: API price total", () => {
+  const priced = (stage: string, apiPriceUsd?: number) => ({
+    ...(result("finished", "x").stages[0] as RunResult["stages"][number]),
+    stage,
+    harness: "claude-code",
+    ...(apiPriceUsd === undefined ? {} : { apiPriceUsd }),
+  });
+
+  it("adds each stage's price once and skips a stage that reported none", () => {
+    const run = result("finished");
+    run.stages = [priced("triage", 0.15), priced("write-tests", 1.42), priced("handoff")];
+    const comment = issueComment(run);
+    expect(comment).toContain("| triage | default | 0 s | unknown | unknown | unknown | $0.15 |");
+    expect(comment).toContain(
+      "| handoff | default | 0 s | unknown | unknown | unknown | unknown |",
+    );
+    expect(comment).toContain("API price total: $1.57.");
+  });
+});
+
+describe("issue comment: code facts", () => {
+  const facts: ReportFacts = {
+    files: [
+      {
+        path: "src/prompt.ts",
+        functions: [{ name: "buildPrompt", signature: "export function buildPrompt()" }],
+      },
+      {
+        path: "src/server.ts",
+        functions: [{ name: "createAppServer", signature: "export function createAppServer()" }],
+      },
+      {
+        path: "src/chunk.ts",
+        functions: [{ name: "chunkText", signature: "export function chunkText()" }],
+      },
+      {
+        path: "src/store.ts",
+        functions: [{ name: "searchChunks", signature: "export function searchChunks()" }],
+      },
+    ],
+    givenFiles: ["src/server.ts", "src/prompt.ts"],
+    pinned: [
+      {
+        functionName: "buildPrompt",
+        file: "src/prompt.ts",
+        testFile: "test/prompt.test.ts",
+        testName: "numbers the context",
+      },
+      {
+        functionName: "buildPrompt",
+        file: "src/prompt.ts",
+        testFile: "test/other.test.ts",
+        testName: "ends with the question",
+      },
+      {
+        functionName: "createAppServer",
+        file: "src/server.ts",
+        testFile: "test/factory-code-facts.test.ts",
+        testName: "tests the factory only",
+      },
+      {
+        functionName: "chunkText",
+        file: "src/chunk.ts",
+        testFile: "test/chunk.test.ts",
+        testName: "not about this issue",
+      },
+    ],
+  };
+  const comment = (changed: string[]) => {
+    const run = result("finished");
+    run.stages = [
+      { ...(result("finished", "x").stages[0] as RunResult["stages"][number]), codeFacts: facts },
+    ];
+    run.changedFiles = changed;
+    return issueComment(run);
+  };
+
+  it("lists only the files given to the spec stage and the files the stages changed", () => {
+    const text = comment(["src/store.ts", "test/acceptance/issue-7.test.ts"]);
+    for (const shown of ["src/server.ts", "src/prompt.ts", "src/store.ts"]) {
+      expect(text).toContain(`- ${shown}\n`);
+    }
+    expect(text).not.toContain("- src/chunk.ts");
+    expect(text).not.toContain("chunkText");
+  });
+
+  it("shows each function once with all its tests, and leaves out factory-only tests", () => {
+    const text = comment([]);
+    expect(text.match(/Do not change the output of `buildPrompt`/g)).toHaveLength(1);
+    expect(text).toContain(
+      'Do not change the output of `buildPrompt` (src/prompt.ts): tests test/prompt.test.ts "numbers the context"; test/other.test.ts "ends with the question" check its exact output.',
+    );
+    expect(text).not.toContain("createAppServer` (");
+    expect(text).not.toContain("test/factory-code-facts.test.ts");
   });
 });
 

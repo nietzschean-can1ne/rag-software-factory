@@ -4,7 +4,7 @@ import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { describe, expect, it } from "vitest";
 import { AgentError } from "../factory-runtime/agent.ts";
 import type { CommandResult } from "../factory-runtime/checks.ts";
-import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
+import { type HarnessCall, type RunHarness, resolveHarness } from "../factory-runtime/harness.ts";
 import { issueComment, statusLabel } from "../factory-runtime/report.ts";
 import { formatSummary, nextStage, runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
@@ -504,6 +504,34 @@ describe("harnesses", () => {
     expect(nextStage(edges, "- What should the page show?")).toBe("end");
     expect(nextStage(edges, "Not ready: no detail.")).toBe("end");
     expect(nextStage(edges, "")).toBe("end");
+  });
+});
+
+describe("API price per stage", () => {
+  it("counts a resumed session once (its price is a running total) and adds separate sessions", async () => {
+    const { deps } = setup(43, goodAgent);
+    const plain = deps.runHarness;
+    let implementCalls = 0;
+    const priced: RunHarness = async (call) => {
+      const message = await plain(call);
+      const stage = /^# Stage: (\S+)/m.exec(call.prompt)?.[1];
+      if (stage === "triage") return { message, usage: null, sessionId: "a", apiPriceUsd: 0.15 };
+      if (stage === "implement") {
+        // The first attempt changes nothing, so a check fails and the second attempt resumes.
+        implementCalls++;
+        if (implementCalls === 1) {
+          rmSync(join(call.cwd, "src/health.ts"), { force: true });
+          return { message, usage: null, sessionId: "b", apiPriceUsd: 0.1 };
+        }
+        return { message, usage: null, sessionId: "b", apiPriceUsd: 0.3 };
+      }
+      return message;
+    };
+    const result = await runBlueprint(43, { ...deps, runHarness: priced });
+    const price = (stage: string) => result.stages.find((s) => s.stage === stage)?.apiPriceUsd;
+    expect(price("triage")).toBeCloseTo(0.15);
+    expect(price("implement")).toBeCloseTo(0.3);
+    expect(implementCalls).toBe(2);
   });
 });
 

@@ -20,7 +20,12 @@ import { type CheckName, type CheckResult, type CommandResult, runChecks } from 
 import type { EventLog } from "./events.ts";
 import { acceptancePath } from "./extensions/acceptance-test.ts";
 import { FORMAT_COMMAND, formatWorktree } from "./extensions/auto-format.ts";
-import { factsForPrompt, factsForReport, gatherCodeFacts } from "./extensions/code-facts.ts";
+import {
+  factsForPrompt,
+  gatherCodeFacts,
+  type ReportFacts,
+  reportFactsOf,
+} from "./extensions/code-facts.ts";
 import { compileGate } from "./extensions/compile-gate.ts";
 import { installedPackagesLine } from "./extensions/installed-packages.ts";
 import { VERIFY_COMMAND, verifyGate } from "./extensions/verify-gate.ts";
@@ -64,8 +69,8 @@ export interface StageRecord {
   turns?: number;
   /** Claude Code only: what the calls would cost at API prices, in US dollars. Not billed on a subscription. */
   apiPriceUsd?: number;
-  /** The spec stage only (`x-code-facts`): what the factory found in the code, as report text, built by code. */
-  factsReport?: string;
+  /** The spec stage only (`x-code-facts`): what the factory found in the code, built by code. The report picks what to show. */
+  codeFacts?: ReportFacts;
   /** The spec stage only: the spec the model wrote (its answer after "ready"). Passed to the later stages. */
   spec?: string;
 }
@@ -181,7 +186,7 @@ export async function runStage(
     stage["x-code-facts"] === true
       ? gatherCodeFacts(worktree, `${run.ticket.title}\n${run.ticket.body}`)
       : undefined;
-  if (facts) record.factsReport = factsForReport(facts);
+  if (facts) record.codeFacts = reportFactsOf(facts);
   run.stages.push(record);
   log.emit("stage.started", { stage: name, worker, harness: record.harness });
   const started = Date.now();
