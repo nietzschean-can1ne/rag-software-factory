@@ -26,6 +26,7 @@ import {
   syntaxMessage,
   syntaxProblem,
 } from "./extensions/syntax-gate.ts";
+import { apiKeyFor, PROVIDERS, type ProviderName } from "./providers.ts";
 import type { HarnessResult, TokenUsage } from "./usage.ts";
 
 /**
@@ -274,6 +275,12 @@ function readArgs(value: unknown): Record<string, unknown> {
 export interface AgentOptions {
   /** Base URL of Ollama, from ollamaUrl(). */
   host: string;
+  /** Who answers: Ollama (default) or a hosted provider's OpenAI-compatible endpoint (providers.ts). */
+  provider?: ProviderName;
+  /** Replaces a hosted provider's base address (tests point it at a pretend server). Ollama uses `host`. */
+  baseUrl?: string;
+  /** Wait before a retry after HTTP 429 or 503, in milliseconds (a Retry-After header wins, up to 10 s). */
+  retryWaitMs?: number;
   model: string;
   prompt: string;
   /** The repository folder; every tool is limited to it. */
@@ -567,6 +574,120 @@ interface ChatReply {
   eval_count?: number;
 }
 
+/** What an OpenAI-compatible chat completions endpoint answers (only the parts we read). */
+interface OpenAiReply {
+  choices?: { message?: { content?: string | null; tool_calls?: unknown[] } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+/** Retries after HTTP 429 or 503 (so at most 3 requests per turn): never wait forever. */
+const MAX_RETRIES = 2;
+const MAX_RETRY_WAIT_MS = 10_000;
+
+/** Our messages (Ollama's shape) as an OpenAI-compatible endpoint wants them: ids link results to calls. */
+function toOpenAiMessages(messages: ChatMessage[]): unknown[] {
+  let counter = 0;
+  let pending: string[] = [];
+  return messages.map((message) => {
+    if (message.role === "assistant" && message.tool_calls?.length) {
+      pending = [];
+      const tool_calls = message.tool_calls.map((raw) => {
+        const call = raw as { id?: string; function?: { name?: string; arguments?: unknown } };
+        const id = call.id || `call_${++counter}`;
+        pending.push(id);
+        const args = call.function?.arguments;
+        return {
+          ...call,
+          id,
+          type: "function",
+          function: {
+            ...call.function,
+            arguments: typeof args === "string" ? args : JSON.stringify(args ?? {}),
+          },
+        };
+      });
+      return { role: "assistant", content: message.content, tool_calls };
+    }
+    if (message.role === "tool") {
+      const id = pending.shift();
+      // A call written as text has no id; its result goes back as a user message.
+      return id
+        ? { role: "tool", tool_call_id: id, content: message.content }
+        : { role: "user", content: `Result of ${message.tool_name}:\n${message.content}` };
+    }
+    return { role: message.role, content: message.content };
+  });
+}
+
+/**
+ * One chat request to a hosted provider. HTTP 429 (too many requests) and 503 (service unavailable)
+ * are retried at most MAX_RETRIES times after a short wait; then the stage fails with one plain
+ * line. The key comes from the environment, goes only into the header and is cut out of any message.
+ */
+async function hostedChat(
+  options: AgentOptions,
+  provider: ProviderName,
+  messages: ChatMessage[],
+  deadline: number,
+): Promise<ChatReply> {
+  const { label, baseUrl } = PROVIDERS[provider];
+  const key = apiKeyFor(provider);
+  const plain = (text: string) =>
+    (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").trim().slice(0, 300);
+  const url = `${(options.baseUrl ?? baseUrl).replace(/\/+$/, "")}/chat/completions`;
+  const body = JSON.stringify({
+    model: options.model,
+    messages: toOpenAiMessages(messages),
+    tools: ollamaTools(options.readOnly),
+  });
+  for (let attempt = 0; ; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(timedOut(options));
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body,
+        signal: AbortSignal.timeout(left),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw new Error(timedOut(options));
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${label} is not reachable: ${plain(reason)}`);
+    }
+    if (response.ok) {
+      const reply = (await response.json()) as OpenAiReply;
+      const message = reply.choices?.[0]?.message;
+      return {
+        message: {
+          content: message?.content ?? "",
+          tool_calls: message?.tool_calls as NonNullable<ChatReply["message"]>["tool_calls"],
+        },
+        prompt_eval_count: reply.usage?.prompt_tokens,
+        eval_count: reply.usage?.completion_tokens,
+      };
+    }
+    const detail = plain(await response.text());
+    const retryable = response.status === 429 || response.status === 503;
+    if (!retryable || attempt >= MAX_RETRIES) {
+      const tries = retryable ? ` after ${attempt + 1} tries` : "";
+      throw new Error(`${label} answered HTTP ${response.status}${tries}: ${detail}`);
+    }
+    const asked = Number(response.headers.get("retry-after")) * 1000;
+    const wait = Math.min(
+      asked > 0 ? asked : (options.retryWaitMs ?? 2000) * (attempt + 1),
+      MAX_RETRY_WAIT_MS,
+      Math.max(left - 1, 0),
+    );
+    options.log(
+      `${label} answered HTTP ${response.status}; retry ${attempt + 1} of ${MAX_RETRIES}`,
+    );
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
 /**
  * What `runAgent` throws when the loop fails: the same message, plus the tokens used before the
  * failure (so the report can still show them) and, when the final check gave up, its problems.
@@ -594,6 +715,8 @@ export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
 
 async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<HarnessResult> {
   const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
+  const provider = options.provider ?? "ollama";
+  if (provider !== "ollama") apiKeyFor(provider); // a missing key fails before any request
   const deadline = Date.now() + options.timeoutMs;
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
@@ -614,31 +737,35 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
     const left = deadline - Date.now();
     if (left <= 0) throw new Error(timedOut(options));
     let reply: ChatReply;
-    try {
-      const response = await fetch(`${options.host}/api/chat`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          model: options.model,
-          messages,
-          tools: ollamaTools(options.readOnly),
-          stream: false,
-          // Temperature 0: the model always picks its most likely word, so the same issue gives
-          // the same result on every run.
-          options: { num_ctx: NUM_CTX, temperature: 0 },
-        }),
-        signal: AbortSignal.timeout(left),
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Ollama answered HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`,
-        );
+    if (provider !== "ollama") {
+      reply = await hostedChat(options, provider, messages, deadline);
+    } else {
+      try {
+        const response = await fetch(`${options.host}/api/chat`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            model: options.model,
+            messages,
+            tools: ollamaTools(options.readOnly),
+            stream: false,
+            // Temperature 0: the model always picks its most likely word, so the same issue gives
+            // the same result on every run.
+            options: { num_ctx: NUM_CTX, temperature: 0 },
+          }),
+          signal: AbortSignal.timeout(left),
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Ollama answered HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`,
+          );
+        }
+        reply = (await response.json()) as ChatReply;
+      } catch (error) {
+        if (error instanceof Error && error.name === "TimeoutError")
+          throw new Error(timedOut(options));
+        throw error;
       }
-      reply = (await response.json()) as ChatReply;
-    } catch (error) {
-      if (error instanceof Error && error.name === "TimeoutError")
-        throw new Error(timedOut(options));
-      throw error;
     }
     usage.input += reply.prompt_eval_count ?? 0;
     usage.output += reply.eval_count ?? 0;

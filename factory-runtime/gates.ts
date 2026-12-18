@@ -24,7 +24,7 @@ export function trimOutput(text: string): string {
   return tail.length > TAIL_CHARS ? `...${tail.slice(-TAIL_CHARS)}` : tail;
 }
 
-/** Variables a gate may see. Every key (GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY) is deliberately not on this list. */
+/** Variables a gate may see. Every key (GEMINI_API_KEY, OPENAI_API_KEY, XAI_API_KEY, ANTHROPIC_API_KEY) is deliberately not on this list. */
 const ALLOWED_ENV = [
   "PATH",
   "Path",

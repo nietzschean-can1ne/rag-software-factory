@@ -51,6 +51,18 @@ So: **ask for one small thing**, give a real example of what you will see, and e
 - The factory workflow starts only for trusted people: the owner, organization members and collaborators. A stranger's issue, comment or label starts nothing. `ci.yml` always runs on GitHub's own computers, never on your runner.
 - Only add a runner to a repository you own, and remove it (Settings, Actions, Runners) when you stop.
 
+### Using Gemini, OpenAI or Grok instead of Ollama (optional)
+
+If you do not want to download a model, the factory's own loop can ask a hosted model instead. Each one uses an **OpenAI-compatible endpoint** (a web address that accepts the same chat requests as OpenAI's service), so setup is only a key:
+
+| Provider | Put this in `.env` | Default model |
+| --- | --- | --- |
+| Gemini | `GEMINI_API_KEY=...` | `gemini-4-hydrogen` |
+| OpenAI | `OPENAI_API_KEY=...` | `gpt-6.2-sol` |
+| Grok (xAI) | `XAI_API_KEY=...` | `grok-4.7` |
+
+Set `FACTORY_MODEL=<model name>` in `.env` to use a different model. The table of addresses, key names and defaults is `factory-runtime/providers.ts`. Keys are read only from the environment; the factory never prints them or passes them to the checks. Gemini's free tier has tight rate limits; when it says "too many requests" (HTTP 429), the loop waits briefly and retries twice, then fails the stage (see Troubleshooting). The README has costs and where to get each key.
+
 ## 3. Writing a ticket
 
 A ticket is an ordinary GitHub issue in plain words. There is no form and no required headings. You write **no test**: the factory's own `write-tests` stage writes it. The stage called triage says **ready** when it can tell from your issue (a) what the app should do differently, (b) how someone would see or use the change, and (c) how to tell it works. The change must be to the app itself (not to the factory, the workflows or `bakery-docs/`) and small enough for one pull request. Only the owner, members and collaborators can write tickets the factory accepts.
@@ -126,6 +138,8 @@ Humans only: `npm run open-factory -- <issue number> --unsandboxed` runs the sam
 | `factory: failed`, a check failed | The comment names the check and the end of its output | Read it; improve the ticket and comment `/factory` |
 | The push is rejected because `factory/issue-N` exists | An earlier run left that branch on GitHub | Delete the branch on GitHub, then comment `/factory` |
 | `gh` is not installed or not signed in | The runner computer needs the GitHub command line | Install it and run `gh auth login` |
+| `factory: failed`, "Set GEMINI_API_KEY in .env to use Gemini" (or OPENAI_API_KEY, XAI_API_KEY) | The key for the chosen provider is not set | Add it to `.env`, then comment `/factory` |
+| `factory: failed`, "Gemini answered HTTP 429 after 3 tries" (or 503) | The provider's rate limit (too many requests) or an outage (service unavailable) | Wait a few minutes, or switch to a paid key, then comment `/factory` |
 | Ollama stops mid-run | The run fails | Start Ollama, then comment `/factory` |
 
 If something else goes wrong, open the Factory run in the Actions tab and read the failing step.
@@ -136,6 +150,7 @@ If something else goes wrong, open the Factory run in the Actions tab and read t
 - **Claude Code:** the Claude command-line program. The factory runs each stage with it by default, signed in with your subscription (no API key, so no per-token bill).
 - **FACTORY_AGENT:** the setting that picks the model: `claude` (default), `ollama`, `gemini`, `openai` or `grok`.
 - **Ollama:** the program that runs the model on your computer.
+- **OpenAI-compatible endpoint:** a web address that accepts the same chat requests as OpenAI's service. Gemini, OpenAI and Grok each have one.
 - **Stage:** one step of a run: triage (which also writes the spec), write-tests, implement, handoff.
 - **Spec:** the plain plan triage writes for a ready ticket; write-tests and implement both receive it.
 - **Check:** an automatic test of a stage's work, run by code the model cannot skip. A failed check gives the model one more try; if it fails again, the stage's files are thrown away.
