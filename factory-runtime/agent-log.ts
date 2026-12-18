@@ -12,7 +12,7 @@ export const LOG_TAIL_LINES = 60;
 /** Lines shown in the collapsed block of the issue comment. */
 export const COMMENT_TAIL_LINES = 20;
 
-const KEY_SHAPES = /AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}/g;
+const KEY_SHAPES = /AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|xai-[0-9A-Za-z_-]{16,}/g;
 
 /** Replaces anything shaped like an API key (and any exact secret value given) with "[redacted]". */
 export function redactKeys(text: string, secrets: string[] = []): string {

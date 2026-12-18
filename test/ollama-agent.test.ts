@@ -546,6 +546,9 @@ describe("the agent loop", () => {
     expect(results?.[2]).toContain("off limits");
     expect(existsSync(join(cwd, "..", "..", "evil.txt"))).toBe(false);
     expect(() => insideRoot(cwd, "src/ok.ts")).not.toThrow();
+    expect(() => insideRoot(cwd, "..notes")).not.toThrow();
+    expect(() => insideRoot(cwd, ".GIT/config")).toThrow(/off limits/);
+    expect(() => insideRoot(cwd, ".Git")).toThrow(/off limits/);
   });
 
   it("stops at the turn limit", async () => {
@@ -668,47 +671,6 @@ describe("checkOllama", () => {
   it("reads OLLAMA_HOST the way people write it", () => {
     expect(ollamaUrl(undefined)).toBe("http://localhost:11434");
     expect(ollamaUrl("box:11434/")).toBe("http://box:11434");
-  });
-});
-
-describe("choosing the next stage", () => {
-  const repair = {
-    accepts: (answer: string) => /^NEXT: (a|b)$/m.test(answer),
-    ask: "End with exactly one line: NEXT: <one of the allowed stages: a, b>",
-  };
-
-  it("asks once more in the same conversation when the answer has no NEXT line", async () => {
-    const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:14b"],
-      [{ content: "ready" }, { content: "NEXT: a" }],
-    );
-    const { options: opts, lines } = options(host, { repair });
-    const result = await runAgent(opts);
-    expect(result.message).toBe("NEXT: a");
-    expect(chats).toHaveLength(2);
-    const second = chats[1]?.messages ?? [];
-    expect(second.at(-2)).toMatchObject({ role: "assistant", content: "ready" });
-    expect(second.at(-1)).toMatchObject({ role: "user", content: repair.ask });
-    // The log shows what the model said.
-    expect(lines.join("\n")).toContain("assistant: ready");
-  });
-
-  it("asks at most once, then returns the latest answer", async () => {
-    const { host, chats } = await fakeOllama(
-      ["qwen2.5-coder:14b"],
-      [{ content: "ready" }, { content: "still no line" }],
-    );
-    const { options: opts } = options(host, { repair });
-    const result = await runAgent(opts);
-    expect(result.message).toBe("still no line");
-    expect(chats).toHaveLength(2);
-  });
-
-  it("does not ask when the answer is already fine", async () => {
-    const { host, chats } = await fakeOllama(["qwen2.5-coder:14b"], [{ content: "ok\nNEXT: b" }]);
-    const { options: opts } = options(host, { repair });
-    expect((await runAgent(opts)).message).toBe("ok\nNEXT: b");
-    expect(chats).toHaveLength(1);
   });
 });
 
@@ -927,16 +889,42 @@ describe("a final check that never passes", () => {
     expect(error.usage).toEqual({ input: 600, output: 60 });
   });
 
-  it("keeps the tokens when the model server fails later", async () => {
+  it("keeps prior tokens when the model server fails later, and reports null when turn 1 fails", async () => {
+    let calls = 0;
     server = createServer((_req, res) => {
+      calls++;
+      if (calls === 1) {
+        res.statusCode = 500;
+        res.end("boom");
+        return;
+      }
+      if (calls === 2) {
+        res.end(
+          JSON.stringify({
+            message: {
+              role: "assistant",
+              content: "",
+              tool_calls: [call("list_files", { dir: "." })],
+            },
+            prompt_eval_count: 120,
+            eval_count: 15,
+          }),
+        );
+        return;
+      }
       res.statusCode = 500;
-      res.end("boom");
+      res.end("boom later");
     });
     await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
     const host = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    const failure = await runAgent(options(host).options).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(AgentError);
-    expect((failure as AgentError).message).toContain("HTTP 500");
-    expect((failure as AgentError).usage).toEqual({ input: 0, output: 0 });
+    const immediate = await runAgent(options(host).options).catch((error: unknown) => error);
+    expect(immediate).toBeInstanceOf(AgentError);
+    expect((immediate as AgentError).message).toContain("HTTP 500");
+    expect((immediate as AgentError).usage).toBeNull();
+
+    const later = await runAgent(options(host).options).catch((error: unknown) => error);
+    expect(later).toBeInstanceOf(AgentError);
+    expect((later as AgentError).message).toContain("HTTP 500");
+    expect((later as AgentError).usage).toEqual({ input: 120, output: 15 });
   });
 });

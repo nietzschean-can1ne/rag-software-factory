@@ -30,6 +30,54 @@ const SURFACES: { name: string; words: RegExp; file: RegExp }[] = [
   },
 ];
 
+/** Triage's answer is "ready" when its first non-empty line starts with that word; anything else lists what is missing. */
+export function isReady(answer: string): boolean {
+  const firstLine = answer.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
+  return /^[\W_]*ready\b/i.test(firstLine);
+}
+
+/** Ordinary words that can follow "add" or "new" in prose without naming a function. */
+const NEW_FUNCTION_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "new",
+  "function",
+  "helper",
+  "exported",
+  "route",
+  "handler",
+  "endpoint",
+  "support",
+  "code",
+  "logic",
+  "check",
+  "field",
+  "method",
+  "file",
+  "line",
+  "it",
+  "this",
+  "that",
+  "one",
+]);
+
+/** True when a "Where to change it" line proposes a brand-new function name in a TypeScript file. */
+function proposesNewFunction(line: string, filePath: string): boolean {
+  const rest = line.replace(filePath, "");
+  if (
+    /\b(?:add|new|create)\b[^`\n]*`([A-Za-z_$][A-Za-z0-9_$]*)`/i.test(rest) ||
+    /`([A-Za-z_$][A-Za-z0-9_$]*)`[^,\n]*\b(?:new|added)\b/i.test(rest)
+  ) {
+    return true;
+  }
+  const plain =
+    /\b(?:add|create|new)\s+(?:a\s+)?(?:new\s+)?(?:exported\s+)?(?:helper\s+)?(?:function\s+)?`?([A-Za-z_$][A-Za-z0-9_$]*)`?/i.exec(
+      rest,
+    );
+  return Boolean(plain && !NEW_FUNCTION_STOPWORDS.has((plain[1] as string).toLowerCase()));
+}
+
 export function whereLines(spec: string): string[] {
   return spec
     .split("\n")
@@ -63,7 +111,11 @@ export function specAimProblems(
       problems.push(
         `"Where to change it: ${line}" points at \`${hit.functionName}\`, but test ${hit.testFile} "${hit.testName}" checks its exact output, so it must not change. Point at another function, or at the route handler in src/server.ts.`,
       );
-    } else if (named.length === 0 && !file.path.endsWith(".html")) {
+    } else if (
+      named.length === 0 &&
+      file.path.endsWith(".ts") &&
+      !proposesNewFunction(line, file.path)
+    ) {
       const names = file.functions.map((fn) => fn.name).join(", ");
       problems.push(
         `"Where to change it: ${line}" names ${file.path} but no function. Name the function (${names || "none is exported: say which one you add"}).${pinned.length > 0 ? ` Do not pick one the facts say a test checks exactly (${pinned.map((p) => p.functionName).join(", ")}).` : ""}`,
@@ -82,11 +134,21 @@ export function specAimProblems(
 }
 
 export async function specAim(ctx: CheckContext): Promise<Result> {
-  if (!ctx.spec || !ctx.facts) return { ok: true, output: "" };
+  if (!ctx.facts) return { ok: true, output: "" };
+  if (!ctx.spec) {
+    if (ctx.stageOutput && isReady(ctx.stageOutput)) {
+      return {
+        ok: false,
+        output:
+          '- The answer starts with "ready" but includes no spec. Write the spec after the "ready" line.',
+      };
+    }
+    return { ok: true, output: "" };
+  }
   const problems = specAimProblems(ctx.spec, ctx.ticketText ?? "", ctx.facts);
   if (problems.length === 0) return { ok: true, output: "" };
   return {
     ok: false,
-    output: `Your spec has problems. Write the whole answer again ("ready", then the spec) with these fixed and everything else kept:\n${problems.map((p) => `- ${p}`).join("\n")}`,
+    output: problems.map((p) => `- ${p}`).join("\n"),
   };
 }

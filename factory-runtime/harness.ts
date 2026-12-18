@@ -48,6 +48,7 @@ export function resolveHarness(
   tree: FactoryTree,
   workerName: string,
   agent: FactoryAgent = "ollama",
+  env: NodeJS.ProcessEnv = process.env,
 ): Harness {
   const defaults = isMapping(tree.factory.workerDefaults) ? tree.factory.workerDefaults : {};
   const worker = tree.workers.get(workerName)?.fields ?? {};
@@ -57,8 +58,9 @@ export function resolveHarness(
   if (agent === "claude") {
     return { type: "claude-code", ...claudeCodeSettings(defaults), auth: null };
   }
-  if (agent !== "ollama") return { ...harness, model: modelFor(agent), provider: agent };
-  return harness;
+  if (agent !== "ollama") return { ...harness, model: modelFor(agent, env), provider: agent };
+  const override = env.FACTORY_MODEL?.trim();
+  return override && harness.type === "ollama" ? { ...harness, model: override } : harness;
 }
 
 export interface HarnessCall {
@@ -84,11 +86,8 @@ export interface HarnessCall {
   readOnly?: boolean;
   /** For the ollama loop: the stage must save a file (see AgentOptions.mustWriteFile). */
   mustWriteFile?: boolean;
-  /**
-   * When the final answer fails `accepts`, send `ask` once as a follow-up in the
-   * same conversation and use the new answer.
-   */
-  repair?: { accepts: (answer: string) => boolean; ask: string };
+  /** Hosted providers only: resolves the API (application programming interface) key without exposing secrets in `env`. */
+  resolveApiKey?: (provider: ProviderName) => string;
   /** Problems in the stage's result to hand back to the model (see AgentOptions.finalCheck). */
   finalCheck?: () => Promise<string | null>;
 }
@@ -121,7 +120,7 @@ const runOllama: RunHarness = async (call) => {
       maxTurns: call.maxTurns,
       timeoutMs: call.timeoutMs,
       log,
-      repair: call.repair,
+      resolveApiKey: call.resolveApiKey,
       finalCheck: call.finalCheck,
       testCommand: call.testCommand,
       formatCommand: call.formatCommand,

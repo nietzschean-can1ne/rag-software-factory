@@ -14,7 +14,7 @@ describe("the files-changed check", () => {
     const [result] = await check(makeTempRepo({ "src/a.ts": "export const a = 1;\n" }));
     expect(result?.ok).toBe(false);
     expect(result?.output).toBe(NO_FILE_SAVED);
-    expect(NO_FILE_SAVED).toBe("the model did not save any file (no write_file call)");
+    expect(NO_FILE_SAVED).toBe("the model did not save any file");
   });
 
   it("passes after a file is changed or created", async () => {

@@ -189,6 +189,70 @@ describe("issue comment built from facts", () => {
     run.stages.pop();
     expect(issueComment(run)).not.toContain("Summary written by the model");
   });
+
+  it("uses a longer fence when failed check output contains triple backticks", () => {
+    const run = failedRun();
+    const [implement] = run.stages;
+    if (implement) {
+      implement.checks = [
+        {
+          name: "verify",
+          ok: false,
+          durationMs: 10,
+          output: "bad block:\n```ts\nconst x = 1;\n```",
+        },
+      ];
+    }
+    const comment = issueComment(run);
+    expect(comment).toContain("  ````text\n");
+    expect(comment).toContain("\n  ````\n");
+  });
+
+  it("shows soft-failed spec-aim notes once without failing the PR description or breaking heading levels", () => {
+    const run: RunResult = {
+      status: "finished",
+      message: "Every stage finished and every check passed.",
+      issue: 9,
+      stages: [
+        {
+          stage: "triage",
+          worker: "foreman",
+          harness: "claude-code claude-opus-5-5",
+          model: "claude-opus-5-5",
+          attempts: 2,
+          outcome: "passed",
+          thrownAway: [],
+          output: "ready\n## Spec\n### Behavior 1\n- Where to change it: unknown",
+          spec: "## Spec\n### Behavior 1\n- Where to change it: unknown",
+          specNotes: ['- "Where to change it: unknown" names no file.'],
+          durationMs: 1_000,
+          usage: null,
+          checks: [
+            { name: "token-budget", ok: true, durationMs: 1, output: "" },
+            {
+              name: "spec-aim",
+              ok: false,
+              durationMs: 1,
+              output: '- "Where to change it: unknown" names no file.',
+            },
+          ],
+        },
+      ],
+      eventsFile: ".factory/runs/issue-9/events.jsonl",
+    };
+    const comment = issueComment(run);
+    expect(comment).toContain("- triage: spec-aim noted (run continued)");
+    expect(comment).not.toContain("spec-aim **failed**");
+    expect(comment.match(/names no file/g)).toHaveLength(1);
+    expect(comment).not.toContain("Write the whole answer again");
+    // Headings inside the model's spec are demoted below ### Spec written by the model.
+    expect(comment).toContain("#### Spec\n##### Behavior 1");
+    expect(comment).not.toContain("\n## Spec\n");
+
+    const pr = pullRequestBody(run);
+    expect(pr).toContain("- triage: spec-aim noted (run continued)");
+    expect(pr).not.toContain("**failed**");
+  });
 });
 
 describe("issue comment: one result line", () => {
@@ -374,6 +438,15 @@ describe("branchProblems", () => {
     const { repo, base, lock } = branch({ [lockedTest]: "t\n" });
     writeFileSync(join(repo, lockedTest), "changed\n");
     git(repo, "commit", "-q", "-am", "later stage");
+    expect((await branchProblems(repo, base, 7, lock)).join()).toContain(
+      "not the locked acceptance test",
+    );
+  });
+
+  it("refuses a locked acceptance test that was deleted in a later stage", async () => {
+    const { repo, base, lock } = branch({ [lockedTest]: "t\n" });
+    rmSync(join(repo, lockedTest));
+    git(repo, "commit", "-q", "-am", "deleted test");
     expect((await branchProblems(repo, base, 7, lock)).join()).toContain(
       "not the locked acceptance test",
     );

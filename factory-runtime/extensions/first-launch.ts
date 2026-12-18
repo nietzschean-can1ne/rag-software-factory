@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import {
   DEFAULT_FACTORY_AGENT,
@@ -24,10 +24,17 @@ export function parseChoice(answer: string): FactoryAgent | undefined {
   return (FACTORY_AGENTS as readonly string[]).includes(text) ? (text as FactoryAgent) : undefined;
 }
 
-/** Adds FACTORY_AGENT=<agent> to the file unless it has that line already. Creates the file when missing. */
+/** Adds FACTORY_AGENT=<agent> to the file (or fills an existing blank assignment) unless a value is set already. Creates the file when missing. */
 export function saveAgent(envFile: string, agent: FactoryAgent): void {
   const text = existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
-  if (/^\s*FACTORY_AGENT\s*=/m.test(text)) return;
+  if (/^[ \t]*FACTORY_AGENT[ \t]*=[ \t]*\S/m.test(text)) return;
+  if (/^[ \t]*FACTORY_AGENT[ \t]*=[ \t]*\r?$/m.test(text)) {
+    writeFileSync(
+      envFile,
+      text.replace(/^([ \t]*)FACTORY_AGENT[ \t]*=[ \t]*(\r?)$/m, `$1FACTORY_AGENT=${agent}$2`),
+    );
+    return;
+  }
   const lead = text === "" || text.endsWith("\n") ? "" : "\n";
   appendFileSync(envFile, `${lead}FACTORY_AGENT=${agent}\n`);
 }
