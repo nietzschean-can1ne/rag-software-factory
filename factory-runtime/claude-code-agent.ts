@@ -1,4 +1,6 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { AgentError } from "./agent.ts";
 import { appendAgentLog, tailLines } from "./agent-log.ts";
 import { MAX_REPAIRS } from "./extensions/compile-gate.ts";
@@ -153,45 +155,147 @@ export function parseClaudeJson(stdout: string, maxTurns?: number): ClaudeRun {
   return run;
 }
 
+/** Adds a concise note listing the exact Bash commands permitted for a write stage. */
+export function claudePrompt(call: HarnessCall): string {
+  if (call.readOnly) return call.prompt;
+  const { allowed } = claudeTools(call);
+  const commands = allowed
+    .filter((tool) => tool.startsWith("Bash(") && tool.endsWith(")"))
+    .map((tool) => `\`${tool.slice(5, -1)}\``);
+  if (commands.length === 0) return call.prompt;
+  return `${call.prompt}\n\nAllowed Bash commands for this stage (use these exact commands): ${commands.join(", ")}.`;
+}
+
+/** Looks up `claude` on Windows PATH, preferring native executables over `.cmd`/`.bat` shims. */
+export function resolveClaudeBinary(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== "win32") return "claude";
+  const pathEntry = Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
+  const extensions = [".exe", ".com", ".cmd", ".bat"];
+  for (const rawDir of pathEntry.split(delimiter)) {
+    const dir = rawDir.trim().replace(/^"(.*)"$/, "$1");
+    if (!dir) continue;
+    for (const ext of extensions) {
+      const candidate = join(dir, `claude${ext}`);
+      try {
+        if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+      } catch {
+        // Ignore unreadable PATH folders.
+      }
+    }
+  }
+  return "claude";
+}
+
+/** Quotes one argument for Windows cmd.exe `/s /c` with `windowsVerbatimArguments: true`. */
+function quoteCmdArg(arg: string): string {
+  if (/[\r\n]/.test(arg)) throw new Error("Arguments to claude.cmd cannot contain line breaks.");
+  return `"${arg.replaceAll('"', '""')}"`;
+}
+
+/** Spawns `claude`, safely handling `.cmd`/`.bat` npm shims on Windows while preserving `claudeEnv`. */
+function spawnClaudeProcess(
+  args: string[],
+  options: {
+    cwd?: string;
+    env: NodeJS.ProcessEnv;
+    stdio: ["pipe" | "ignore", "pipe", "pipe"];
+  },
+): ChildProcess {
+  const cleanEnv = claudeEnv(options.env);
+  const binary = resolveClaudeBinary(cleanEnv);
+  if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(binary)) {
+    const comspec =
+      Object.entries(cleanEnv).find(([key]) => key.toUpperCase() === "COMSPEC")?.[1] ??
+      process.env.ComSpec ??
+      "cmd.exe";
+    const commandLine = `"${quoteCmdArg(binary)} ${args.map(quoteCmdArg).join(" ")}"`;
+    return spawn(comspec, ["/d", "/s", "/c", commandLine], {
+      cwd: options.cwd,
+      env: cleanEnv,
+      stdio: options.stdio,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawn(binary, args, {
+    cwd: options.cwd,
+    env: cleanEnv,
+    stdio: options.stdio,
+  });
+}
+
+function claudeTimedOut(timeoutMs: number): string {
+  const minutes = Number((timeoutMs / 60_000).toFixed(2));
+  return `Claude Code timed out after ${minutes} minutes.`;
+}
+
 /** Starts `claude`, writes the prompt to its standard input and returns what it printed. */
 function spawnClaude(
   args: string[],
   prompt: string,
   call: HarnessCall,
+  remainingMs: number,
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
-    const child = spawn("claude", args, {
+    const child = spawnClaudeProcess(args, {
       cwd: call.cwd,
-      env: claudeEnv(call.env),
+      env: call.env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearTimers = () => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+    };
+    const finishError = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      reject(error);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
-    }, call.timeoutMs);
-    child.stdout.on("data", (chunk) => {
+      child.kill("SIGTERM");
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Process already exited.
+        }
+      }, 5_000);
+      killTimer.unref();
+      if (process.platform === "win32") {
+        // On Windows, a grandchild spawned by cmd.exe can keep stdio pipes open after cmd.exe exits.
+        child.stdin?.destroy();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finishError(new Error(claudeTimedOut(call.timeoutMs)));
+      }
+    }, remainingMs);
+    child.stdout?.on("data", (chunk) => {
       stdout += chunk;
     });
-    child.stderr.on("data", (chunk) => {
+    child.stderr?.on("data", (chunk) => {
       stderr += chunk;
     });
     child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(new Error(`Could not start claude: ${error.message}`));
+      finishError(new Error(`Could not start claude: ${error.message}`));
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      if (timedOut) {
-        reject(
-          new Error(`Claude Code timed out after ${Math.round(call.timeoutMs / 60_000)} minutes.`),
-        );
-      } else resolve({ stdout, stderr, code });
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      if (timedOut) reject(new Error(claudeTimedOut(call.timeoutMs)));
+      else resolve({ stdout, stderr, code });
     });
-    child.stdin.on("error", () => {}); // `claude` may exit before it reads everything
-    child.stdin.end(prompt);
+    child.stdin?.on("error", () => {}); // `claude` may exit before it reads everything
+    child.stdin?.end(prompt);
   });
 }
 
@@ -202,15 +306,20 @@ function spawnClaude(
 export async function runClaudeCode(call: HarnessCall): Promise<HarnessResult> {
   const log = (line: string) => call.logFile && appendAgentLog(call.logFile, line);
   log(`--- claude code call at ${new Date().toISOString()} ---`);
+  const deadline = Date.now() + call.timeoutMs;
   const total = {
     usage: null as TokenUsage | null,
     turns: 0,
-    apiPriceUsd: 0,
+    sawTurns: false,
+    apiPriceUsd: undefined as number | undefined,
     sessionId: call.resumeSession as string | undefined,
   };
   const fail = (message: string, problems?: string) => {
     const error = new AgentError(message);
     if (total.usage) error.usage = total.usage;
+    if (total.sawTurns) error.turns = total.turns;
+    if (total.apiPriceUsd !== undefined) error.apiPriceUsd = total.apiPriceUsd;
+    if (total.sessionId !== undefined) error.sessionId = total.sessionId;
     if (problems !== undefined) error.problems = problems;
     log(`agent failed: ${message}`);
     return error;
@@ -218,11 +327,13 @@ export async function runClaudeCode(call: HarnessCall): Promise<HarnessResult> {
 
   /** One call: the first with the stage prompt, later ones resume the session with a short message. */
   const once = async (prompt: string): Promise<string> => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw fail(claudeTimedOut(call.timeoutMs));
     const args = claudeArgs(call, total.sessionId);
     log(`$ claude ${args.join(" ")}`);
     let run: ClaudeRun;
     try {
-      const out = await spawnClaude(args, prompt, call);
+      const out = await spawnClaude(args, prompt, call, remainingMs);
       try {
         run = parseClaudeJson(out.stdout, call.maxTurns);
       } catch (error) {
@@ -241,23 +352,21 @@ export async function runClaudeCode(call: HarnessCall): Promise<HarnessResult> {
       };
     }
     total.turns += run.turns;
+    total.sawTurns = true;
     // Claude Code's price is the running total of the whole session (a resumed call includes the
     // earlier ones), unlike its tokens and turns, which are per call. So keep the latest, not the sum.
     total.apiPriceUsd = run.apiPriceUsd ?? total.apiPriceUsd;
     total.sessionId = run.sessionId ?? total.sessionId;
+    const priceText = run.apiPriceUsd === undefined ? "unknown" : `$${run.apiPriceUsd.toFixed(4)}`;
     log(
-      `claude: ${run.turns} turns, ${run.usage?.input ?? "unknown"} input and ${run.usage?.output ?? "unknown"} output tokens, API price $${(run.apiPriceUsd ?? 0).toFixed(4)} (not billed on a subscription)`,
+      `claude: ${run.turns} turns, ${run.usage?.input ?? "unknown"} input and ${run.usage?.output ?? "unknown"} output tokens, API price ${priceText} (not billed on a subscription)`,
     );
     log(run.message);
     if (run.error) throw fail(run.error);
     return run.message;
   };
 
-  let message = await once(call.prompt);
-  if (call.repair && !call.repair.accepts(message)) {
-    log(`  answer not accepted; asking once more: ${call.repair.ask}`);
-    message = await once(call.repair.ask);
-  }
+  let message = await once(claudePrompt(call));
   for (let repairs = 0; ; repairs++) {
     const problems = await call.finalCheck?.();
     if (!problems) break;
@@ -277,17 +386,17 @@ export async function runClaudeCode(call: HarnessCall): Promise<HarnessResult> {
     usage: total.usage,
     sessionId: total.sessionId,
     turns: total.turns,
-    apiPriceUsd: total.apiPriceUsd,
+    ...(total.apiPriceUsd === undefined ? {} : { apiPriceUsd: total.apiPriceUsd }),
   };
 }
 
 /** Runs `claude` with a few arguments and returns what it printed; never throws. */
 function runQuick(args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<{ ok: boolean; output: string }>((resolve) => {
-    const child = spawn("claude", args, { env: claudeEnv(env), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnClaudeProcess(args, { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const timer = setTimeout(() => child.kill(), 30_000);
-    child.stdout.on("data", (chunk) => {
+    child.stdout?.on("data", (chunk) => {
       output += chunk;
     });
     child.on("error", () => {

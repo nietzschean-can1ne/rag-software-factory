@@ -5,6 +5,7 @@ import type { RunResult } from "../factory-runtime/run.ts";
 
 const GOOGLE_KEY = `AIza${"a1B2c3D4e5".repeat(4)}`;
 const OTHER_KEY = "sk-ant-api03-abcdefghijklmnop";
+const XAI_KEY = "xai-AbCdEfGhIjKlMnOpQrSt";
 
 describe("tailLines", () => {
   it("keeps the last lines and drops blank ones", () => {
@@ -17,13 +18,13 @@ describe("tailLines", () => {
 
 describe("redactKeys", () => {
   it("hides key-shaped text and exact secrets", () => {
-    const text = `key=${GOOGLE_KEY} and ${OTHER_KEY} and hunter2-secret-value`;
+    const text = `key=${GOOGLE_KEY} and ${OTHER_KEY} and ${XAI_KEY} and hunter2-secret-value`;
     const clean = redactKeys(text, ["hunter2-secret-value"]);
-    expect(clean).toBe("key=[redacted] and [redacted] and [redacted]");
+    expect(clean).toBe("key=[redacted] and [redacted] and [redacted] and [redacted]");
   });
 
   it("leaves ordinary text alone", () => {
-    expect(redactKeys("task sk-1 AIza short")).toBe("task sk-1 AIza short");
+    expect(redactKeys("task sk-1 AIza xai-1 short")).toBe("task sk-1 AIza xai-1 short");
   });
 });
 

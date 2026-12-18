@@ -28,8 +28,10 @@ import {
 } from "./extensions/code-facts.ts";
 import { compileGate } from "./extensions/compile-gate.ts";
 import { installedPackagesLine } from "./extensions/installed-packages.ts";
+import { isReady } from "./extensions/spec-aim.ts";
 import { VERIFY_COMMAND, verifyGate } from "./extensions/verify-gate.ts";
 import { DEFAULT_TIMEOUT_MINUTES, type Harness, type RunHarness } from "./harness.ts";
+import type { ProviderName } from "./providers.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import { type PlainTicket, ticketText } from "./ticket.ts";
 import { addUsage, type HarnessResult, type TokenUsage } from "./usage.ts";
@@ -91,6 +93,8 @@ export interface RunContext {
   log: EventLog;
   /** The environment for the agent program and the checks: no secrets. */
   env: NodeJS.ProcessEnv;
+  /** Hosted providers only: resolves a provider API (application programming interface) key from the run's unscrubbed env. */
+  resolveApiKey?: (provider: ProviderName) => string;
   runCommand: (command: string) => Promise<CommandResult>;
   runHarness: RunHarness;
   harnesses: Map<string, Harness>;
@@ -125,6 +129,8 @@ export function buildPrompt(options: {
   /** The spec stage's facts from the code (extensions/code-facts.ts), only in that stage's own prompt. */
   codeFacts?: string;
   feedback?: string;
+  /** True for read-only stages (no files were edited, so do not say changes were undone). */
+  readOnly?: boolean;
   /** One line naming the installed packages (extensions/installed-packages.ts); empty for read-only stages. */
   packagesLine?: string;
 }): string {
@@ -135,6 +141,9 @@ export function buildPrompt(options: {
     .filter((record) => !record.spec)
     .map((record) => `### ${record.stage} (${record.worker})\n${record.output || "(no answer)"}`)
     .join("\n\n");
+  const retryLine = options.readOnly
+    ? "Try again."
+    : "Your previous changes were undone. Try again.";
   return [
     options.workerInstructions.trim(),
     `# Stage: ${options.stageName}\n\n${options.stagePrompt.trim()}`,
@@ -148,7 +157,7 @@ export function buildPrompt(options: {
       : "",
     earlier ? `## Results of earlier stages\n\n${earlier}` : "",
     options.feedback
-      ? `## Your previous attempt failed a check\n${options.feedback}\nYour previous changes were undone. Try again.`
+      ? `## Your previous attempt failed a check\n${options.feedback}\n${retryLine}`
       : "",
   ]
     .filter(Boolean)
@@ -173,10 +182,11 @@ export async function runStage(
     : checks.includes("verify")
       ? { name: "verify" as const, check: verifyGate(run.runCommand) }
       : undefined;
+  const harnessLabel = harness.provider ?? harness.type;
   const record: StageRecord = {
     stage: name,
     worker,
-    harness: `${harness.type}${harness.model ? ` ${harness.model}` : ""}`,
+    harness: `${harnessLabel}${harness.model ? ` ${harness.model}` : ""}`,
     model: harness.model,
     attempts: 0,
     output: "",
@@ -195,7 +205,7 @@ export async function runStage(
   run.stages.push(record);
   log.emit("stage.started", { stage: name, worker, harness: record.harness });
   const started = Date.now();
-  const logName = `${name}.${harness.type}.log`;
+  const logName = `${name}.${harnessLabel}.log`;
   const logFile = join(dirname(log.file), logName);
   // Claude Code counts cached tokens too, so its budget is a separate, larger number.
   const tokenBudget = numberOf(
@@ -216,6 +226,7 @@ export async function runStage(
     tokenBudget,
     ticketText: `${run.ticket.title}\n${run.ticket.body}`,
     spec: record.spec ?? run.stages.find((entry) => entry.spec)?.spec ?? "",
+    stageOutput: record.output,
     facts,
   });
 
@@ -232,21 +243,23 @@ export async function runStage(
         earlier,
         codeFacts: facts ? factsForPrompt(facts) : undefined,
         feedback,
+        readOnly: !writes,
         packagesLine: writes ? installedPackagesLine(worktree) : "",
       });
       // A second try continues the same Claude Code session: only the failed check goes back.
       const resume =
         harness.type === "claude-code" && feedback && sessionId ? sessionId : undefined;
+      const retryLine = writes ? "Your previous changes were undone. Try again." : "Try again.";
       const prompt = resume
-        ? `## Your previous attempt failed a check\n${feedback}\nYour previous changes were undone. Try again.`
+        ? `## Your previous attempt failed a check\n${feedback}\n${retryLine}`
         : fullPrompt;
       const answer = await withSpan(
         "factory.stage",
         { "factory.stage": name, "factory.worker": worker, "factory.attempt": attempt },
         (span) =>
           withSpan(
-            `invoke_agent ${harness.type}`,
-            { "factory.harness": harness.type, "gen_ai.request.model": harness.model },
+            `invoke_agent ${harnessLabel}`,
+            { "factory.harness": harnessLabel, "gen_ai.request.model": harness.model },
             async (agentSpan) => {
               setContent(agentSpan, "factory.prompt", prompt);
               const raw = await run.runHarness({
@@ -255,6 +268,9 @@ export async function runStage(
                 ...(resume ? { resumeSession: resume } : {}),
                 cwd: worktree,
                 env: run.env,
+                ...(harness.provider && run.resolveApiKey
+                  ? { resolveApiKey: run.resolveApiKey }
+                  : {}),
                 timeoutMs:
                   (numberOf(stage["x-timeout-minutes"]) ?? DEFAULT_TIMEOUT_MINUTES) * 60_000,
                 maxTurns: numberOf(stage["x-max-turns"]),
@@ -324,15 +340,26 @@ export async function runStage(
       record.outcome = "checks-failed";
       // Another try would spend more tokens, so a blown budget ends the stage.
       if (failed.name === "token-budget") break;
-      feedback = `Check "${failed.name}" failed:\n${failed.output}`;
+      const repairAdvice =
+        failed.name === "spec-aim"
+          ? '\nWrite the whole answer again ("ready", then the spec) with these fixed and everything else kept.'
+          : failed.name === "acceptance-test-matches-spec"
+            ? "\nChange those assertions and keep every other line of the test as it is."
+            : "";
+      feedback = `Check "${failed.name}" failed:\n${failed.output}${repairAdvice}`;
     }
   } catch (error) {
     record.outcome = "error";
     record.error = redactKeys(error instanceof Error ? error.message : String(error));
     if (error instanceof AgentError) {
-      // The tokens used before the failure still count, and the check the agent gave up on is listed.
+      // The tokens, turns and API price used before the failure still count, and the check the agent gave up on is listed.
       usage = addUsage(usage, error.usage);
       record.usage = usage ?? null;
+      if (error.turns !== undefined) record.turns = (record.turns ?? 0) + error.turns;
+      if (error.apiPriceUsd !== undefined) {
+        sessionPrices.set(error.sessionId ?? sessionId ?? "", error.apiPriceUsd);
+        record.apiPriceUsd = [...sessionPrices.values()].reduce((sum, price) => sum + price, 0);
+      }
       record.checks = [];
       if (error.problems !== undefined) {
         record.checks.push({
@@ -376,9 +403,9 @@ export async function runStage(
 
 /** The spec: everything after the first line of a "ready" answer. Undefined for questions. */
 export function specOf(answer: string): string | undefined {
+  if (!isReady(answer)) return undefined;
   const lines = answer.split(/\r?\n/);
   const first = lines.findIndex((line) => line.trim() !== "");
-  if (first < 0 || !/^[\W_]*ready\b/i.test(lines[first] as string)) return undefined;
   return (
     lines
       .slice(first + 1)

@@ -95,19 +95,76 @@ function handoffReport(result: RunResult): string {
   return result.stages.find((record) => record.stage === "handoff")?.output.trim() ?? "";
 }
 
+/** A backtick fence longer than any run of backticks in `text`, so the text cannot close it early. */
+function fenceFor(text: string): string {
+  return "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+}
+
+/** Shifts Markdown headings inside `text` down so none sits above `minLevel`, ignoring fenced code blocks. */
+function demoteHeadings(text: string, minLevel = 4): string {
+  const lines = text.split("\n");
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+  let lowest = 7;
+  const headingLines: boolean[] = [];
+  for (const line of lines) {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      const run = fence[1] as string;
+      if (!fenceChar) {
+        fenceChar = run[0] as string;
+        fenceLen = run.length;
+      } else if (run[0] === fenceChar && run.length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      headingLines.push(false);
+      continue;
+    }
+    if (!fenceChar) {
+      const heading = /^(#{1,6})\s/.exec(line);
+      if (heading) {
+        lowest = Math.min(lowest, (heading[1] as string).length);
+        headingLines.push(true);
+        continue;
+      }
+    }
+    headingLines.push(false);
+  }
+  const shift = lowest < minLevel ? minLevel - lowest : 0;
+  if (shift === 0) return text;
+  return lines
+    .map((line, index) => {
+      if (!headingLines[index]) return line;
+      return line.replace(
+        /^(#{1,6})(\s)/,
+        (_match, hashes: string, space: string) =>
+          `${"#".repeat(Math.min(6, hashes.length + shift))}${space}`,
+      );
+    })
+    .join("\n");
+}
+
 /** The last lines of a failed check's output: enough to see the error, short enough to read. */
 function lastLines(text: string, count = 15): string {
   return text.trim().split("\n").slice(-count).join("\n");
 }
 
-/** Every check that ran: passed or failed, and for a failed one the last lines of its error. */
+/** Every check that ran: passed, noted (soft check on a passing stage), or failed with the last lines of its error. */
 function checksSection(result: RunResult): string {
   const lines: string[] = [];
   for (const record of result.stages) {
     for (const check of record.checks) {
-      lines.push(`- ${record.stage}: ${check.name} ${check.ok ? "passed" : "**failed**"}`);
-      if (!check.ok)
-        lines.push("", "  ```text", lastLines(check.output).replace(/^/gm, "  "), "  ```", "");
+      if (check.ok) {
+        lines.push(`- ${record.stage}: ${check.name} passed`);
+      } else if (record.outcome === "passed") {
+        lines.push(`- ${record.stage}: ${check.name} noted (run continued)`);
+      } else {
+        lines.push(`- ${record.stage}: ${check.name} **failed**`);
+        const tail = lastLines(check.output);
+        const fence = fenceFor(tail);
+        lines.push("", `  ${fence}text`, tail.replace(/^/gm, "  "), `  ${fence}`, "");
+      }
     }
   }
   return lines.length > 0 ? `**Checks**\n\n${lines.join("\n")}` : "";
@@ -146,7 +203,7 @@ function facts(result: RunResult): string {
 /** The model's handoff text, labelled so nobody mistakes it for a result. Empty when there is none. */
 function modelSummary(result: RunResult): string {
   const text = handoffReport(result);
-  return text ? `### Summary written by the model (not checked)\n\n${text}` : "";
+  return text ? `### Summary written by the model (not checked)\n\n${demoteHeadings(text)}` : "";
 }
 
 /** What the factory found in the code (built by code), shown with the other facts. */
@@ -160,9 +217,11 @@ function specSection(result: RunResult): string {
   const record = result.stages.find((entry) => entry.spec);
   if (!record?.spec) return "";
   // The code-built facts already list what tests pin, so the model's own copy is left out here.
-  const spec = record.spec
-    .replace(/^#{2,4}\s*Do not change[^\n]*\n[\s\S]*?(?=^#{2,4}\s|(?![\s\S]))/im, "")
-    .trim();
+  const spec = demoteHeadings(
+    record.spec
+      .replace(/^#{2,4}\s*Do not change[^\n]*\n[\s\S]*?(?=^#{2,4}\s|(?![\s\S]))/im, "")
+      .trim(),
+  );
   const notes = (record.specNotes ?? []).map(
     (note) =>
       `> Note: the factory's code still found problems in this spec after one repair try, and went on with it as it is.\n${note
@@ -192,10 +251,7 @@ export function issueComment(result: RunResult): string {
 function agentLogBlock(result: RunResult): string {
   const log = result.agentLog;
   if (!log) return "";
-  // A fence longer than any run of backticks in the text cannot be closed early by it.
-  const fence = "`".repeat(
-    Math.max(3, ...[...log.tail.matchAll(/`+/g)].map((m) => m[0].length + 1)),
-  );
+  const fence = fenceFor(log.tail);
   return `\n<details>\n<summary>Last lines of the agent output for stage "${log.stage}" (full output: ${log.file} in the run artifact)</summary>\n\n${fence}text\n${log.tail}\n${fence}\n\n</details>\n`;
 }
 

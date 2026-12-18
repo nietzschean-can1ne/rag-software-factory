@@ -16,8 +16,10 @@ import { checkClaudeCode } from "./claude-code-agent.ts";
 import { createEventLog } from "./events.ts";
 import { type FactoryAgent, factoryAgent } from "./extensions/factory-agent.ts";
 import { chooseFactoryAgent } from "./extensions/first-launch.ts";
+import { isReady } from "./extensions/spec-aim.ts";
 import { scrubbedEnv } from "./gates.ts";
 import { type Harness, type RunHarness, resolveHarness, runHarness } from "./harness.ts";
+import { apiKeyFor } from "./providers.ts";
 import { crashResult, sandboxAllowed, writeReports } from "./report.ts";
 import { loadFactoryTree, type Mapping } from "./spec.ts";
 import { type RunContext, runStage, type StageRecord } from "./stage.ts";
@@ -67,11 +69,10 @@ export interface RunDeps {
   ) => (command: string) => Promise<CommandResult>;
 }
 
-/** Triage's answer is "ready" when its first line starts with that word; anything else lists what is missing. */
-export function isReady(answer: string): boolean {
-  const firstLine = answer.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
-  return /^[\W_]*ready\b/i.test(firstLine);
-}
+export { isReady };
+
+/** The most stage steps one blueprint run may take before stopping a cycle. */
+const MAX_STAGE_STEPS = 20;
 
 /**
  * The stage after this one. A stage with one `to` stage always goes there. A stage with a choice
@@ -121,13 +122,14 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         const agent = deps.agent ?? factoryAgent(env);
         log.emit("agent.chosen", { agent });
         for (const stage of Object.values(stageMap)) {
-          harnesses.set(workerOf(stage), resolveHarness(tree, workerOf(stage), agent));
+          harnesses.set(workerOf(stage), resolveHarness(tree, workerOf(stage), agent, env));
         }
-        // Tests that replace runHarness do not need Ollama.
+        // Tests that replace runHarness do not need Ollama, Claude Code or provider keys.
         if (!deps.runHarness) {
           for (const harness of new Set([...harnesses.values()])) {
             if (harness.type === "claude-code") await checkClaudeCode(env);
-            else if (harness.type === "ollama" && !harness.provider)
+            else if (harness.provider) apiKeyFor(harness.provider, env);
+            else if (harness.type === "ollama")
               await checkOllama(ollamaUrl(env.OLLAMA_HOST), harness.model);
           }
         }
@@ -169,6 +171,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         worktree: made.path,
         log,
         env: checkEnv,
+        resolveApiKey: (provider) => apiKeyFor(provider, env),
         runCommand,
         runHarness: deps.runHarness ?? runHarness,
         harnesses,
@@ -176,7 +179,7 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
         stages,
       };
       let name = (blueprint.start as { to: string }).to;
-      for (let step = 0; name !== "end" && step < 20; step++) {
+      for (let step = 0; name !== "end" && step < MAX_STAGE_STEPS; step++) {
         const stage = stageMap[name] as Mapping;
         const record = await runStage(run, name, stage);
         if (record.outcome === "error") {
@@ -189,6 +192,13 @@ export async function runBlueprint(issueNumber: number, deps: RunDeps): Promise<
           return finish("checks-failed", `Checks failed at ${name}.`, where);
         }
         name = nextStage(stage.to, record.output);
+      }
+      if (name !== "end") {
+        return finish(
+          "stage-failed",
+          `The blueprint did not reach "end" after ${MAX_STAGE_STEPS} stage steps (stopped before "${name}").`,
+          where,
+        );
       }
 
       // 6. Triage ended the run: the ticket needs more detail.

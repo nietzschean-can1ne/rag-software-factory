@@ -1,13 +1,18 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgent } from "../factory-runtime/agent.ts";
 import { commandGate, runGates, scrubbedEnv } from "../factory-runtime/gates.ts";
 import { resolveHarness, runHarness } from "../factory-runtime/harness.ts";
 import { modelFor, PROVIDERS, type ProviderName } from "../factory-runtime/providers.ts";
+import { runBlueprint } from "../factory-runtime/run.ts";
 import { loadFactoryTree } from "../factory-runtime/spec.ts";
+import { initTelemetry } from "../src/telemetry.ts";
 import { type ChatStep, startFakeChatEndpoint } from "./helpers/fakeChatEndpoint.ts";
+import { makeTempRepo } from "./helpers/tempRepo.ts";
 
 const FACTORY_ROOT = new URL("../factory/", import.meta.url).pathname.replace(
   /^\/([A-Za-z]:)/,
@@ -65,9 +70,16 @@ describe("the providers table", () => {
     expect(PROVIDERS.grok.keyName).toBe("XAI_API_KEY");
   });
 
-  it("lets FACTORY_MODEL override the default model", () => {
+  it("lets FACTORY_MODEL override the default model for hosted providers and Ollama", () => {
     expect(modelFor("grok", {})).toBe(PROVIDERS.grok.defaultModel);
     expect(modelFor("grok", { FACTORY_MODEL: " my-model " })).toBe("my-model");
+    const tree = loadFactoryTree(FACTORY_ROOT).tree;
+    expect(
+      resolveHarness(tree, "foreman", "gemini", { FACTORY_MODEL: "gemini-custom" }).model,
+    ).toBe("gemini-custom");
+    expect(resolveHarness(tree, "foreman", "ollama", { FACTORY_MODEL: "llama3:8b" }).model).toBe(
+      "llama3:8b",
+    );
   });
 });
 
@@ -138,6 +150,50 @@ describe("rate limits and failures", () => {
       "Set XAI_API_KEY in .env to use Grok",
     );
   });
+
+  it("names the hosted provider in timeout errors and reports null usage when omitted", async () => {
+    // Endpoint that omits usage and responds cleanly.
+    const noUsageServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }] }));
+    });
+    await new Promise<void>((resolve) => noUsageServer.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => noUsageServer.close(() => resolve())));
+    const port = (noUsageServer.address() as { port: number }).port;
+    const cwd = mkdtempSync(join(tmpdir(), "factory-provider-nousage-"));
+    const lines: string[] = [];
+    const ok = await runAgent({
+      host: "http://127.0.0.1:1",
+      provider: "gemini",
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      model: "gemini-4-hydrogen",
+      prompt: "Say hi.",
+      cwd,
+      env: { PATH: process.env.PATH },
+      timeoutMs: 20_000,
+      log: (line) => lines.push(line),
+    });
+    expect(ok.usage).toBeNull();
+    expect(lines[0]).not.toContain("context 16384");
+
+    // Slow endpoint to verify provider-labeled timeout message.
+    const slowServer = createServer(() => {});
+    await new Promise<void>((resolve) => slowServer.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => slowServer.close(() => resolve())));
+    const slowPort = (slowServer.address() as { port: number }).port;
+    const slowErr = await runAgent({
+      host: "http://127.0.0.1:1",
+      provider: "gemini",
+      baseUrl: `http://127.0.0.1:${slowPort}/v1`,
+      model: "gemini-4-hydrogen",
+      prompt: "Say hi.",
+      cwd,
+      env: { PATH: process.env.PATH },
+      timeoutMs: 50,
+      log: () => {},
+    }).catch((e: unknown) => e);
+    expect((slowErr as Error).message).toContain("The Gemini agent timed out");
+  });
 });
 
 describe("keeping keys safe", () => {
@@ -173,7 +229,7 @@ describe("FACTORY_AGENT reaches the loop", () => {
     "%s: the harness runs our loop with that provider, key and default model",
     async (agent) => {
       const tree = loadFactoryTree(FACTORY_ROOT).tree;
-      const harness = resolveHarness(tree, "triager", agent);
+      const harness = resolveHarness(tree, "foreman", agent);
       expect(harness).toMatchObject({
         type: "ollama",
         provider: agent,
@@ -200,4 +256,61 @@ describe("FACTORY_AGENT reaches the loop", () => {
       expect(fake.requests[0]?.authorization).toBe(`Bearer ${KEY}`);
     },
   );
+
+  it("refuses hosted providers before creating a worktree when deps.env lacks the key, and uses deps.env and provider labels when present", async () => {
+    const repoRoot = makeTempRepo({
+      "package.json": "{}\n",
+      "src/server.ts": "export function createAppServer(): void {}\n",
+    });
+    let fetched = false;
+    const missing = await runBlueprint(81, {
+      repoRoot,
+      factoryRoot: FACTORY_ROOT,
+      agent: "gemini",
+      env: { PATH: process.env.PATH },
+      fetchIssue: async () => {
+        fetched = true;
+        return { number: 81, title: "t", body: "b", authorAssociation: "OWNER" };
+      },
+    });
+    expect(missing.status).toBe("refused");
+    expect(missing.message).toBe("Set GEMINI_API_KEY in .env to use Gemini");
+    expect(fetched).toBe(false);
+    expect(existsSync(join(repoRoot, ".factory/worktrees/issue-81"))).toBe(false);
+
+    // With key in deps.env (different from process.env) and FACTORY_MODEL in deps.env:
+    const fake = await startFakeChatEndpoint([{ content: "- What should the page show?" }]);
+    closers.push(fake.close);
+    const original = PROVIDERS.gemini.baseUrl;
+    PROVIDERS.gemini.baseUrl = fake.url;
+    const exporter = new InMemorySpanExporter();
+    const shutdown = initTelemetry({ serviceName: "test", exporter, traceContent: false });
+    try {
+      const result = await runBlueprint(82, {
+        repoRoot,
+        factoryRoot: FACTORY_ROOT,
+        agent: "gemini",
+        env: {
+          PATH: process.env.PATH,
+          GEMINI_API_KEY: "from-deps-env-key",
+          FACTORY_MODEL: "gemini-from-deps",
+        },
+        fetchIssue: async () => ({
+          number: 82,
+          title: "Add greeting",
+          body: "Greet visitors.",
+          authorAssociation: "OWNER",
+        }),
+        commandRunner: () => async () => ({ ok: true, exitCode: 0, output: "ok" }),
+      });
+      expect(result.status).toBe("not-built");
+      expect(result.stages[0]?.harness).toBe("gemini gemini-from-deps");
+      expect(fake.requests[0]?.authorization).toBe("Bearer from-deps-env-key");
+      expect(fake.requests[0]?.body.model).toBe("gemini-from-deps");
+      expect(exporter.getFinishedSpans().map((s) => s.name)).toContain("invoke_agent gemini");
+    } finally {
+      PROVIDERS.gemini.baseUrl = original;
+      await shutdown();
+    }
+  });
 });

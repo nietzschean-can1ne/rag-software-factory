@@ -13,12 +13,35 @@ import { listChanges } from "./guard.ts";
 
 const git = promisify(execFile);
 
+async function gitConfigValue(cwd: string, key: string): Promise<string> {
+  try {
+    const { stdout } = await git("git", ["config", "--get", key], { cwd });
+    return stdout.trim();
+  } catch {
+    return "";
+  }
+}
+
+/** Fallback git author/committer config, added only when neither environment nor git config sets it. */
+async function identityFallbackArgs(cwd: string): Promise<string[]> {
+  const fallback: string[] = [];
+  const hasName =
+    Boolean(process.env.GIT_AUTHOR_NAME?.trim() && process.env.GIT_COMMITTER_NAME?.trim()) ||
+    Boolean(await gitConfigValue(cwd, "user.name"));
+  const hasEmail =
+    Boolean(process.env.GIT_AUTHOR_EMAIL?.trim() && process.env.GIT_COMMITTER_EMAIL?.trim()) ||
+    Boolean(await gitConfigValue(cwd, "user.email"));
+  if (!hasName) fallback.push("-c", "user.name=software-factory");
+  if (!hasEmail) fallback.push("-c", "user.email=factory@localhost");
+  return fallback;
+}
+
 export async function inGit(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await git(
-    "git",
-    ["-c", "user.name=software-factory", "-c", "user.email=factory@localhost", ...args],
-    { cwd, maxBuffer: 16 * 1024 * 1024 },
-  );
+  const prefix = args[0] === "commit" ? await identityFallbackArgs(cwd) : [];
+  const { stdout } = await git("git", [...prefix, ...args], {
+    cwd,
+    maxBuffer: 16 * 1024 * 1024,
+  });
   return stdout.trim();
 }
 

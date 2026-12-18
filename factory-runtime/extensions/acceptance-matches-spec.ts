@@ -24,14 +24,46 @@ function normalise(text: string): string {
   return text.replace(/\s+/g, " ").toLowerCase();
 }
 
-/** The exact strings and status codes a test file asserts. Empty strings and MIME types are not counted. */
+/** True when the matcher at `index` is preceded by `.not.` (a negated assertion). */
+function isNegated(code: string, index: number): boolean {
+  const before = code.slice(Math.max(0, index - 20), index);
+  return /\.\s*not\s*$/.test(before);
+}
+
+/** Returns the inner expression of `expect(...)` immediately before `index`, or null if none. */
+function precedingExpectSubject(code: string, index: number): string | null {
+  let i = index - 1;
+  while (i >= 0 && /\s/.test(code[i] as string)) i--;
+  if (i < 0 || code[i] !== ")") return null;
+  let depth = 1;
+  const end = i;
+  for (i--; i >= 0; i--) {
+    const ch = code[i] as string;
+    if (ch === ")") depth++;
+    else if (ch === "(" && --depth === 0) {
+      const before = code.slice(Math.max(0, i - 20), i);
+      return /\bexpect\s*$/.test(before) ? code.slice(i + 1, end).trim() : null;
+    }
+  }
+  return null;
+}
+
+/** The exact strings and status codes a test file asserts. Empty strings, MIME (Multipurpose Internet Mail Extensions) types, negated assertions and HTTP (Hypertext Transfer Protocol) 200 are not counted. */
 export function assertedLiterals(code: string): string[] {
   const found = new Set<string>();
   for (const match of code.matchAll(STRING_ASSERTION)) {
+    if (isNegated(code, match.index)) continue;
     const text = (match[1] ?? match[2] ?? match[3] ?? "").replace(/\\(.)/g, "$1");
     if (text.trim() !== "" && !PROTOCOL_STRING.test(text)) found.add(text);
   }
-  for (const match of code.matchAll(STATUS_ASSERTION)) found.add(match[1] as string);
+  for (const match of code.matchAll(STATUS_ASSERTION)) {
+    if (isNegated(code, match.index)) continue;
+    const status = match[1] as string;
+    if (status === "200") continue;
+    const subject = precedingExpectSubject(code, match.index);
+    if (!subject || !/status/i.test(subject)) continue;
+    found.add(status);
+  }
   return [...found];
 }
 
@@ -70,7 +102,13 @@ function subjectOf(code: string, literal: string): string {
 function replacement(code: string, literal: string, allowed: string[]): string {
   const subject = subjectOf(code, literal);
   if (/^[1-5]\d\d$/.test(literal)) {
-    return `  - status code ${literal}: replace it with \`expect(${subject}).toBeGreaterThanOrEqual(400);\` (assert only that it is an error status).`;
+    if (literal.startsWith("2")) {
+      return `  - status code ${literal}: replace it with \`expect(${subject}).toBeGreaterThanOrEqual(200); expect(${subject}).toBeLessThan(300);\` (assert only that it is a success status).`;
+    }
+    if (literal.startsWith("4") || literal.startsWith("5")) {
+      return `  - status code ${literal}: replace it with \`expect(${subject}).toBeGreaterThanOrEqual(400);\` (assert only that it is an error status).`;
+    }
+    return `  - status code ${literal}: assert a specific status code only when the issue or spec states it.`;
   }
   const options =
     allowed.length > 0
@@ -92,6 +130,6 @@ export async function acceptanceMatchesSpec(ctx: CheckContext): Promise<Result> 
   const fixes = missing.map((literal) => replacement(code, literal, allowed)).join("\n");
   return {
     ok: false,
-    output: `The test asserts exact text or status codes that appear in neither the issue nor the spec, so the implementer cannot know them. Change these assertions:\n${fixes}\nKeep every other line of the test as it is.`,
+    output: `The test asserts exact text or status codes that appear in neither the issue nor the spec:\n${fixes}`,
   };
 }

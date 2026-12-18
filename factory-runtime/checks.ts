@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { withSpan } from "../src/telemetry.ts";
 import type { EventLog } from "./events.ts";
@@ -54,6 +56,8 @@ export interface CheckContext {
   /** The ticket text and the spec the first stage wrote: what "acceptance-test-matches-spec" compares the test with. */
   ticketText?: string;
   spec?: string;
+  /** The stage's raw answer (spec stage only), so "spec-aim" can catch an empty spec after "ready". */
+  stageOutput?: string;
   /** The facts the code found (spec stage only), for "spec-aim". */
   facts?: CodeFacts;
   /** The stage's name, for messages. */
@@ -131,9 +135,9 @@ export async function branchProblems(
   // The acceptance test is the one file allowed under test/acceptance/: it must be as it was locked.
   const acceptance = acceptancePath(issueNumber);
   const problems = checkDiff(changes.filter((change) => change.path !== acceptance));
-  if (changes.some((change) => change.path === acceptance)) {
+  if (lockCommit || changes.some((change) => change.path === acceptance)) {
     try {
-      if (!lockCommit) throw new Error("not locked");
+      if (!lockCommit || !existsSync(join(cwd, acceptance))) throw new Error("not locked");
       await run("git", ["diff", "--quiet", lockCommit, "HEAD", "--", acceptance], { cwd });
     } catch {
       problems.push(`${acceptance}: not the locked acceptance test`);

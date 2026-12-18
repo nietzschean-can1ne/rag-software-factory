@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { AgentError } from "../factory-runtime/agent.ts";
 import {
   claudeArgs,
   claudeEnv,
@@ -9,7 +10,11 @@ import {
   runClaudeCode,
 } from "../factory-runtime/claude-code-agent.ts";
 import { factoryAgent } from "../factory-runtime/extensions/factory-agent.ts";
-import { chooseFactoryAgent, parseChoice } from "../factory-runtime/extensions/first-launch.ts";
+import {
+  chooseFactoryAgent,
+  parseChoice,
+  saveAgent,
+} from "../factory-runtime/extensions/first-launch.ts";
 import { type HarnessCall, resolveHarness } from "../factory-runtime/harness.ts";
 import { issueComment } from "../factory-runtime/report.ts";
 import { runBlueprint } from "../factory-runtime/run.ts";
@@ -17,8 +22,6 @@ import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { makeFakeClaude } from "./helpers/fakeClaude.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
 
-// The fake `claude` is a script with a shebang line, which Windows cannot run as a command.
-const onUnixLike = process.platform !== "win32";
 const FACTORY_ROOT = new URL("../factory/", import.meta.url).pathname.replace(
   /^\/([A-Za-z]:)/,
   "$1",
@@ -48,16 +51,16 @@ describe("FACTORY_AGENT: the mode switch", () => {
 
   it("claude runs Claude Code with the model and effort from factory.yaml; the others run our loop", () => {
     const tree = loadFactoryTree(FACTORY_ROOT).tree;
-    expect(resolveHarness(tree, "triager", "claude")).toMatchObject({
+    expect(resolveHarness(tree, "foreman", "claude")).toMatchObject({
       type: "claude-code",
       model: "claude-opus-5-5",
       effort: "medium",
     });
-    expect(resolveHarness(tree, "triager", "ollama")).toMatchObject({
+    expect(resolveHarness(tree, "foreman", "ollama")).toMatchObject({
       type: "ollama",
       model: "qwen2.5-coder:14b",
     });
-    expect(resolveHarness(tree, "triager", "grok")).toMatchObject({
+    expect(resolveHarness(tree, "foreman", "grok")).toMatchObject({
       type: "ollama",
       provider: "grok",
     });
@@ -131,6 +134,23 @@ describe("the first-launch question", () => {
     );
     expect(noTerminal).toBe("claude");
     expect(existsSync(join(dir, "other.env"))).toBe(false);
+  });
+
+  it("fills in an existing blank FACTORY_AGENT= line instead of skipping it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "first-launch-blank-"));
+    const lfFile = join(dir, "lf.env");
+    writeFileSync(lfFile, "OLLAMA_HOST=x\nFACTORY_AGENT=\nOTHER=1\n");
+    saveAgent(lfFile, "gemini");
+    expect(readFileSync(lfFile, "utf8")).toBe("OLLAMA_HOST=x\nFACTORY_AGENT=gemini\nOTHER=1\n");
+
+    const crlfFile = join(dir, "crlf.env");
+    writeFileSync(crlfFile, "FACTORY_AGENT=   \r\nOTHER=1\r\n");
+    saveAgent(crlfFile, "openai");
+    expect(readFileSync(crlfFile, "utf8")).toBe("FACTORY_AGENT=openai\r\nOTHER=1\r\n");
+
+    // A non-empty value is never overwritten.
+    saveAgent(lfFile, "ollama");
+    expect(readFileSync(lfFile, "utf8")).toBe("OLLAMA_HOST=x\nFACTORY_AGENT=gemini\nOTHER=1\n");
   });
 });
 
@@ -235,7 +255,7 @@ describe("reading Claude Code's JSON", () => {
   });
 });
 
-describe.skipIf(!onUnixLike)("runClaudeCode with a fake claude on the PATH", () => {
+describe("runClaudeCode with a fake claude on the PATH", () => {
   const withFake = (fake: ReturnType<typeof makeFakeClaude>, extra: NodeJS.ProcessEnv = {}) => ({
     PATH: `${fake.dir}${delimiter}${process.env.PATH}`,
     ...extra,
@@ -258,7 +278,26 @@ describe.skipIf(!onUnixLike)("runClaudeCode with a fake claude on the PATH", () 
     expect(result.usage).toEqual({ input: 1110, output: 20 });
     const [sent] = fake.calls();
     expect(sent?.prompt).toContain("# Stage: triage");
+    expect(sent?.prompt).not.toContain("Allowed Bash commands");
     expect(sent?.env).toEqual({});
+  });
+
+  it("tells Claude Code the exact allowed Bash commands on write stages", async () => {
+    const fake = makeFakeClaude();
+    await runClaudeCode(
+      call(
+        {
+          readOnly: false,
+          testCommand: "npx vitest run test/acceptance/issue-5.test.ts",
+          formatCommand: "npm run format",
+        },
+        withFake(fake),
+      ),
+    );
+    const [sent] = fake.calls();
+    expect(sent?.prompt).toContain(
+      "Allowed Bash commands for this stage (use these exact commands): `npx vitest run test/acceptance/issue-5.test.ts`, `npm run verify`, `npm run format`.",
+    );
   });
 
   it("repairs by resuming the same session, not by starting a new one", async () => {
@@ -282,15 +321,60 @@ describe.skipIf(!onUnixLike)("runClaudeCode with a fake claude on the PATH", () 
     expect(result.apiPriceUsd).toBeCloseTo(1);
   });
 
-  it("fails with the turn-limit message and with a returned error", async () => {
-    const limit = makeFakeClaude([{ json: { subtype: "error_max_turns", is_error: true } }]);
-    await expect(runClaudeCode(call({}, withFake(limit)))).rejects.toThrow(/turn limit/);
+  it("fails with the turn-limit message and with a returned error, keeping turns and API price", async () => {
+    const limit = makeFakeClaude([
+      { json: { subtype: "error_max_turns", is_error: true, num_turns: 5, total_cost_usd: 0.75 } },
+    ]);
+    const limitErr = await runClaudeCode(call({}, withFake(limit))).catch((e: unknown) => e);
+    expect(limitErr).toBeInstanceOf(AgentError);
+    expect((limitErr as AgentError).message).toMatch(/turn limit/);
+    expect((limitErr as AgentError).turns).toBe(5);
+    expect((limitErr as AgentError).apiPriceUsd).toBeCloseTo(0.75);
+    expect((limitErr as AgentError).usage).toEqual({ input: 1110, output: 20 });
+
     const broken = makeFakeClaude([{ json: { is_error: true, result: "Not logged in" } }]);
     await expect(runClaudeCode(call({}, withFake(broken)))).rejects.toThrow(/Not logged in/);
   });
+
+  it("leaves apiPriceUsd undefined when Claude Code omits total_cost_usd", async () => {
+    const fake = makeFakeClaude([{ omit: ["total_cost_usd"] }]);
+    const result = await runClaudeCode(call({}, withFake(fake)));
+    expect(result.apiPriceUsd).toBeUndefined();
+  });
+
+  it("reports unknown usage, turns and price on timeout and shares one stage deadline across repairs", async () => {
+    const slow = makeFakeClaude([{ delayMs: 2_000 }]);
+    const timedOut = await runClaudeCode(call({ timeoutMs: 120 }, withFake(slow))).catch(
+      (e: unknown) => e,
+    );
+    expect(timedOut).toBeInstanceOf(AgentError);
+    expect((timedOut as AgentError).message).toMatch(/timed out/);
+    expect((timedOut as AgentError).usage).toBeNull();
+    expect((timedOut as AgentError).turns).toBeUndefined();
+    expect((timedOut as AgentError).apiPriceUsd).toBeUndefined();
+
+    // Shared deadline: initial call takes ~500 ms and repair takes ~900 ms (each fits inside 1,200 ms alone,
+    // so only a shared 1,200 ms stage deadline times out on the repair call).
+    const shared = makeFakeClaude([{ delayMs: 500 }, { delayMs: 900 }]);
+    const repairTimeout = await runClaudeCode(
+      call(
+        {
+          timeoutMs: 1_200,
+          finalCheck: async () => "still broken",
+        },
+        withFake(shared),
+      ),
+    ).catch((e: unknown) => e);
+    expect(repairTimeout).toBeInstanceOf(AgentError);
+    expect((repairTimeout as AgentError).message).toMatch(/timed out/);
+    // First call's turns, tokens and API price were kept even though the repair timed out.
+    expect((repairTimeout as AgentError).turns).toBe(2);
+    expect((repairTimeout as AgentError).apiPriceUsd).toBeCloseTo(0.5);
+    expect((repairTimeout as AgentError).usage).toEqual({ input: 1110, output: 20 });
+  });
 });
 
-describe.skipIf(!onUnixLike)("a whole run in Claude mode with a fake claude", () => {
+describe("a whole run in Claude mode with a fake claude", () => {
   const SPEC = `ready
 ## Spec
 ### Behavior 1: health address
@@ -374,5 +458,27 @@ it("answers ok", () => {
       "Claude Code is not installed / not signed in on this PC: run claude and sign in",
     );
     expect(fake.calls()).toHaveLength(0);
+  });
+
+  it("copies turns and API price into the stage record and comment when a Claude stage fails", async () => {
+    const fake = makeFakeClaude([
+      {
+        json: {
+          subtype: "error_max_turns",
+          is_error: true,
+          num_turns: 8,
+          total_cost_usd: 1.25,
+        },
+      },
+    ]);
+    const { deps } = setup();
+    deps.env = { ...deps.env, PATH: `${fake.dir}${delimiter}${process.env.PATH}` };
+    const result = await runBlueprint(31, deps);
+    expect(result.status).toBe("stage-failed");
+    expect(result.stages[0]?.turns).toBe(8);
+    expect(result.stages[0]?.apiPriceUsd).toBeCloseTo(1.25);
+    const comment = issueComment(result);
+    expect(comment).toContain("| 8 | 1,110 | 20 | $1.25 |");
+    expect(comment).toContain("API price total: $1.25.");
   });
 });

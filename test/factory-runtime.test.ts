@@ -11,6 +11,7 @@ import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { unsupportedFeatures } from "../factory-runtime/support.ts";
 import type { RawIssue } from "../factory-runtime/ticket.ts";
 import { parsePlainTicket, ticketText } from "../factory-runtime/ticket.ts";
+import { keepEdits } from "../factory-runtime/worktree.ts";
 import { initTelemetry } from "../src/telemetry.ts";
 import { git, makeTempRepo } from "./helpers/tempRepo.ts";
 
@@ -596,6 +597,8 @@ describe("spec repair and the comment", () => {
     const result = await runBlueprint(44, deps);
     expect(result.status, result.message).toBe("finished");
     expect(calls[1]?.prompt).toContain("names no file");
+    expect(calls[1]?.prompt).toContain("Write the whole answer again");
+    expect(calls[1]?.prompt).not.toContain("Your previous changes were undone.");
     expect(result.stages[0]?.attempts).toBe(2);
     expect(result.stages[0]?.spec).toBe(SPEC);
     expect(result.stages[0]?.specNotes).toBeUndefined();
@@ -608,10 +611,78 @@ describe("spec repair and the comment", () => {
     const result = await runBlueprint(45, deps);
     expect(result.status, result.message).toBe("finished");
     expect(result.stages[0]?.attempts).toBe(2);
+    expect(result.stages[0]?.specNotes?.[0]).not.toContain("Write the whole answer again");
     const comment = issueComment(result);
     expect(comment).toContain("still found problems in this spec");
+    expect(comment).not.toContain("Write the whole answer again");
     expect(comment).not.toContain("copied by the model");
     expect(comment.match(/Do not change/g)?.length ?? 0).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("git identity and cyclic blueprint guard", () => {
+  it("respects configured git identity instead of overriding it with software-factory", async () => {
+    const repo = makeTempRepo({ "src/a.ts": "export const a = 1;\n" });
+    git(repo, "config", "user.name", "moonbeam-factory[bot]");
+    git(repo, "config", "user.email", "bot@example.com");
+    writeFileSync(join(repo, "src/a.ts"), "export const a = 2;\n");
+    const sha = await keepEdits(repo, "test commit");
+    expect(sha).toBeTruthy();
+    expect(git(repo, "log", "-1", "--format=%an <%ae>").trim()).toBe(
+      "moonbeam-factory[bot] <bot@example.com>",
+    );
+  });
+
+  it("stops a cyclic blueprint with stage-failed after the 20-step cap", async () => {
+    const repoRoot = makeTempRepo({ "package.json": "{}\n", "src/a.ts": "export const a = 1;\n" });
+    const cycleFactory = join(repoRoot, "cycle-factory");
+    writeFileSync(
+      join(cycleFactory, "factory.yaml"),
+      `schemaVersion: "0.2.0"
+name: cycle-demo
+repositories:
+  - owner: someone
+    name: something
+codeForges: [github]
+workerDefaults:
+  harness:
+    type: ollama
+    model: qwen2.5-coder:14b
+blueprint:
+  worker: foreman
+  start:
+    to: step-a
+  stages:
+    step-a:
+      worker: foreman
+      prompt: "a"
+      to:
+        - stage: step-b
+          when: "ready"
+        - stage: end
+          when: "done"
+    step-b:
+      worker: foreman
+      prompt: "b"
+      to: step-a
+`,
+    );
+    writeFileSync(
+      join(cycleFactory, "workers/foreman/worker.md"),
+      "---\nworkerRole: foreman\n---\nLoop.\n",
+    );
+    const result = await runBlueprint(99, {
+      repoRoot,
+      factoryRoot: cycleFactory,
+      agent: "ollama",
+      env: { PATH: process.env.PATH },
+      fetchIssue: async () => issue(99),
+      runHarness: async () => "ready\nloop",
+      commandRunner: () => async () => ({ ok: true, exitCode: 0, output: "ok" }),
+    });
+    expect(result.status).toBe("stage-failed");
+    expect(result.message).toContain('did not reach "end" after 20 stage steps');
+    expect(result.stages).toHaveLength(20);
   });
 });
 

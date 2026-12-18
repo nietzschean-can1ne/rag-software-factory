@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { CHECK_NAMES } from "./checks.ts";
+import { EFFORT_LEVELS } from "./claude-code-agent.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 
 /**
@@ -151,9 +152,9 @@ export function unsupportedFeatures(tree: FactoryTree): string[] {
     const claude = defaults["x-claude-code"];
     if (isMapping(claude)) {
       checkModelName("factory.yaml workerDefaults x-claude-code", claude.model, out);
-      if (!["low", "medium", "high", "xhigh", "max"].includes(String(claude.effort ?? "medium"))) {
+      if (!(EFFORT_LEVELS as readonly string[]).includes(String(claude.effort ?? "medium"))) {
         out.push(
-          `factory.yaml workerDefaults x-claude-code: "effort" must be low, medium, high, xhigh or max`,
+          `factory.yaml workerDefaults x-claude-code: "effort" must be ${EFFORT_LEVELS.slice(0, -1).join(", ")} or ${EFFORT_LEVELS.at(-1)}`,
         );
       }
     }

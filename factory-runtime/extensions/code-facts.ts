@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 /**
  * Our own addition to the Open Factory Spec, not part of it: the facts the factory finds in the code
@@ -142,6 +142,34 @@ function testBlocks(code: string): { name: string; body: string }[] {
   }));
 }
 
+/** End index of one statement starting at `start`, ignoring semicolons inside strings and keeping chained lines. */
+function statementEnd(body: string, start: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = start; i < body.length; i++) {
+    const ch = body[i] as string;
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+    } else if (ch === "(" || ch === "[" || ch === "{") {
+      depth++;
+    } else if (ch === ")" || ch === "]" || ch === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (depth === 0 && ch === ";") {
+      return i + 1;
+    } else if (depth === 0 && ch === "\n") {
+      const rest = body.slice(i + 1).trimStart();
+      if (!rest.startsWith(".")) return i;
+    }
+  }
+  return body.length;
+}
+
 /**
  * True when a test body has `expect(fn(...)...).toEqual(...)` (or another exact check) in one
  * statement. A function that is merely called in a test that also checks something else is not pinned.
@@ -149,10 +177,18 @@ function testBlocks(code: string): { name: string; body: string }[] {
 function checksExactOutputOf(name: string, body: string): boolean {
   const start = new RegExp(`expect\\(\\s*(?:await\\s+)?${name}\\s*\\(`, "g");
   for (const match of body.matchAll(start)) {
-    const statement = body.slice(match.index, body.indexOf(";", match.index) + 1 || undefined);
+    const statement = body.slice(match.index, statementEnd(body, match.index));
     if (EXACT_CHECK.test(statement)) return true;
   }
   return false;
+}
+
+/** True when a test file references the source file's module basename (for example in an import). */
+function referencesModule(code: string, sourcePath: string): boolean {
+  const file = basename(sourcePath);
+  if (code.includes(file)) return true;
+  const stem = basename(sourcePath, ".ts").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`["'][^"'\\n]*(?:^|[/\\\\])${stem}(?:\\.ts)?["']`).test(code);
 }
 
 /** Tests (outside test/acceptance/) that call an exported function and check its output exactly. */
@@ -161,12 +197,15 @@ export function pinnedTests(
   files: { path: string; functions: FunctionFact[] }[],
 ): PinnedFact[] {
   const testFiles = listFiles(root, "test").filter(
-    (path) => path.endsWith(".test.ts") && !path.startsWith("test/acceptance/"),
+    (path) =>
+      path.endsWith(".test.ts") && !path.startsWith("test/acceptance/") && !FACTORY_TEST.test(path),
   );
   const pinned: PinnedFact[] = [];
   for (const testFile of testFiles) {
-    const blocks = testBlocks(readFileSync(join(root, testFile), "utf8"));
+    const code = readFileSync(join(root, testFile), "utf8");
+    const blocks = testBlocks(code);
     for (const file of files) {
+      if (file.functions.length === 0 || !referencesModule(code, file.path)) continue;
       for (const fn of file.functions) {
         const block = blocks.find((b) => checksExactOutputOf(fn.name, b.body));
         if (block) {
@@ -185,20 +224,24 @@ export function gatherCodeFacts(root: string, ticket: string): CodeFacts {
     for (const path of listFiles(root, dir))
       contents.set(path, readFileSync(join(root, path), "utf8"));
   }
-  const files = [...contents.entries()]
-    .filter(([path]) => path.endsWith(".ts"))
-    .map(([path, code]) => ({ path, functions: exportedFunctions(code) }));
+  const files = [...contents.entries()].map(([path, code]) => ({
+    path,
+    functions: path.endsWith(".ts") ? exportedFunctions(code) : [],
+  }));
+
+  const ranked = rankFiles(contents, ticket);
+  const relevant = ranked.slice(0, MAX_RELEVANT_FILES);
 
   // Full files, most relevant first, while they fit after the signatures.
   const fullFiles: CodeFacts["fullFiles"] = [];
-  let room = FACTS_CHAR_BUDGET - Math.min(signatureText(files, []).length, SIGNATURES_CHAR_BUDGET);
-  for (const path of rankFiles(contents, ticket)) {
+  let room =
+    FACTS_CHAR_BUDGET - Math.min(signatureText(files, relevant).length, SIGNATURES_CHAR_BUDGET);
+  for (const path of ranked) {
     const content = contents.get(path) as string;
     if (content.length > room) continue;
     fullFiles.push({ path, content });
     room -= content.length;
   }
-  const relevant = rankFiles(contents, ticket).slice(0, MAX_RELEVANT_FILES);
   return { files, fullFiles, pinned: pinnedTests(root, files), relevant };
 }
 
@@ -257,8 +300,8 @@ export function reportFactsOf(facts: CodeFacts): ReportFacts {
   };
 }
 
-/** Tests of the factory itself test the factory, not the app, so the comment leaves them out. */
-const FACTORY_TEST = /^test\/factory-/;
+/** Tests of the factory itself test the factory, not the app, so the facts leave them out. */
+const FACTORY_TEST = /^test\/(?:factory-|ollama-agent\.test\.ts$)/;
 
 /** One line per function, listing every test that pins it. */
 function pinnedReportText(pinned: PinnedFact[]): string {
@@ -287,9 +330,11 @@ export function factsForReport(facts: ReportFacts, changedFiles: readonly string
   const files = facts.files.filter((file) => about.has(file.path));
   const pinned = facts.pinned.filter((p) => about.has(p.file));
   const listed = facts.givenFiles.map((path) => `\`${path}\``).join(", ");
+  const signatures = boundedSignatures({ files, relevant: files.map((file) => file.path) });
+  const body = [signatures, pinnedReportText(pinned)].filter(Boolean).join("\n\n");
   return [
     "**Facts the factory found in the code** (built by the factory, not by the model)",
-    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures({ files, relevant: files.map((file) => file.path) })}\n\n${pinnedReportText(pinned)}\n\n</details>`,
+    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${body}\n\n</details>`,
     listed ? `Files given to the spec stage in full: ${listed}.` : "",
   ]
     .filter(Boolean)

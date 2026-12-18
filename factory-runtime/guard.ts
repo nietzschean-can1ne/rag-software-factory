@@ -60,7 +60,7 @@ export async function listChanges(cwd: string): Promise<ChangedFile[]> {
     if (entry.length < 4) continue;
     const code = entry.slice(0, 2);
     const path = entry.slice(3);
-    // The worktree's node_modules is a link to the main checkout's, not a change.
+    // The worktree's installed node_modules is not a repository change.
     if (path === "node_modules" || path.startsWith("node_modules/")) continue;
     const status = code.includes("D") ? "D" : code === "??" || code.includes("A") ? "A" : "M";
     changes.push({ status, path });

@@ -11,9 +11,11 @@ import {
   exportedFunctions,
   FACTS_CHAR_BUDGET,
   factsForPrompt,
+  factsForReport,
   gatherCodeFacts,
+  reportFactsOf,
 } from "../factory-runtime/extensions/code-facts.ts";
-import { specAimProblems } from "../factory-runtime/extensions/spec-aim.ts";
+import { specAim, specAimProblems } from "../factory-runtime/extensions/spec-aim.ts";
 import { makeTempRepo } from "./helpers/tempRepo.ts";
 
 const SERVER = `import { chunkText } from "./chunk.ts";
@@ -147,6 +149,31 @@ expect(body).toEqual({ ok: true });
     expect(failed.output).not.toContain('"404"');
     expect((await acceptanceMatchesSpec(ctx('The error says "Source not found".'))).ok).toBe(true);
   });
+  it("ignores HTTP 200, non-status numbers and negated assertions, and gives 2xx guidance for 201", async () => {
+    const code = `expect(res.status).toBe(200);
+expect(chunks.length).toBe(100);
+expect(maxChars).toEqual(500);
+expect(body.text).not.toContain("error");
+expect(res.status).not.toBe(404);
+expect(res.status).toBe(201);
+`;
+    expect(assertedLiterals(code)).toEqual(["201"]);
+    const root = makeTempRepo({ "package.json": "{}\n" });
+    const path = join(root, "test/acceptance/issue-9.test.ts");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, code);
+    const failed = await acceptanceMatchesSpec({
+      cwd: root,
+      issueNumber: 9,
+      ticketText: "Creating an item succeeds.",
+      spec: "",
+    } as CheckContext);
+    expect(failed.ok).toBe(false);
+    expect(failed.output).toContain("expect(res.status).toBeGreaterThanOrEqual(200);");
+    expect(failed.output).toContain("expect(res.status).toBeLessThan(300);");
+    expect(failed.output).not.toContain("toBeGreaterThanOrEqual(400)");
+    expect(failed.output).not.toContain("Keep every other line");
+  });
 });
 
 describe("a function that is only called in a test is not pinned", () => {
@@ -160,11 +187,36 @@ import { other } from "../src/other.ts";
 it("calls both but pins one", () => {
   const made = other();
   expect(made).toBeGreaterThan(0);
+  expect(chunkText("a;b")).toEqual(["a;b"]);
+});
+`,
+      // Does not import src/chunk.ts: must not pin chunkText.
+      "test/unrelated.test.ts": `it("calls local helper", () => {
   expect(chunkText("a")).toEqual(["a"]);
 });
 `,
+      // Factory tests (including ollama-agent.test.ts) are ignored by pinnedTests itself.
+      "test/ollama-agent.test.ts": `import { other } from "../src/other.ts";
+it("factory test", () => {
+  expect(other()).toBe(1);
+});
+`,
+      // Semicolon-free statements must not bleed into the next expect.
+      "test/no-semis.test.ts": `import { other } from "../src/other.ts";
+it("no semicolons", () => {
+  expect(other()).toBeGreaterThan(0)
+  expect(1).toEqual(1)
+});
+`,
     });
-    expect(gatherCodeFacts(root, "x").pinned.map((p) => p.functionName)).toEqual(["chunkText"]);
+    expect(gatherCodeFacts(root, "x").pinned).toEqual([
+      {
+        functionName: "chunkText",
+        file: "src/chunk.ts",
+        testFile: "test/mixed.test.ts",
+        testName: "calls both but pins one",
+      },
+    ]);
   });
 });
 
@@ -204,8 +256,10 @@ describe("facts are deduplicated and aimed at the ticket", () => {
       "package.json": "{}\n",
       "src/config.ts": "export function loadSettings(): number {\n  return 1;\n}\n",
       "src/chunk.ts": CHUNK,
-      "test/a.test.ts": 'it("a", () => { expect(loadSettings()).toEqual(1); });\n',
-      "test/b.test.ts": 'it("b", () => { expect(loadSettings()).toEqual(1); });\n',
+      "test/a.test.ts":
+        'import { loadSettings } from "../src/config.ts";\nit("a", () => { expect(loadSettings()).toEqual(1); });\n',
+      "test/b.test.ts":
+        'import { loadSettings } from "../src/config.ts";\nit("b", () => { expect(loadSettings()).toEqual(1); });\n',
     });
     const facts = gatherCodeFacts(root, "Change how loadSettings reads the port");
     const text = factsForPrompt(facts);
@@ -270,5 +324,57 @@ describe("spec-aim looks for a badly aimed spec", () => {
     );
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("the chat page");
+  });
+
+  it("allows proposing a brand-new function in a TypeScript file", () => {
+    const problems = specAimProblems(
+      "- Where to change it: src/server.ts, add `handleHealth`\n- Where to change it: src/prompt.ts, new function `formatLink`",
+      "Add a route.",
+      facts(),
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it("includes public/index.html from real gatherCodeFacts so spec-aim works on chat-page tickets", () => {
+    const root = makeTempRepo({
+      "package.json": "{}\n",
+      "src/server.ts": "export function createAppServer(): void {}\n",
+      "public/index.html": "<!doctype html><html><body><div id='sources'></div></body></html>\n",
+    });
+    const realFacts = gatherCodeFacts(root, "Make each source a clickable link on the chat page.");
+    expect(realFacts.files).toContainEqual({ path: "public/index.html", functions: [] });
+    expect(
+      specAimProblems(
+        "- Where to change it: public/index.html, the sources list",
+        "Make each source a clickable link on the chat page.",
+        realFacts,
+      ),
+    ).toEqual([]);
+    expect(
+      specAimProblems(
+        "- Where to change it: src/server.ts, `createAppServer`",
+        "Make each source a clickable link on the chat page.",
+        realFacts,
+      )[0],
+    ).toContain("public/index.html");
+    const report = factsForReport(reportFactsOf(realFacts), []);
+    expect(report).toContain("- public/index.html");
+    const emptyReport = factsForReport({ files: [], givenFiles: [], pinned: [] }, []);
+    expect(emptyReport).not.toContain("</summary>\n\n\n");
+  });
+
+  it("flags an empty spec after ready without including model repair wrappers in specAim output", async () => {
+    const failed = await specAim({
+      cwd: ".",
+      issueNumber: 1,
+      stageOutput: "ready\n",
+      spec: "",
+      ticketText: "Add a route.",
+      facts: facts(),
+      runCommand: async () => ({ ok: true, exitCode: 0, output: "" }),
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.output).toContain("no spec");
+    expect(failed.output).not.toContain("Write the whole answer again");
   });
 });

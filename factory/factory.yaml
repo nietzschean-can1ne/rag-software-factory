@@ -7,19 +7,21 @@ codeForges: [github]
 repositories:
   - owner: nietzschean-can1ne
     name: rag-software-factory
-# Outbound network: GitHub and the npm registry. Ollama is on this computer (localhost), so the model
-# needs no outside host.
+# Outbound network: GitHub and the npm registry for git and package installs. Local Ollama runs on
+# this computer (localhost); when FACTORY_AGENT is claude (the default) or a hosted provider
+# (gemini, openai, grok), model requests also go to that provider's host.
 networkPolicy:
   allowedHosts:
     - github.com
     - api.github.com
     - registry.npmjs.org
 workerDefaults:
-  # Every model call is Ollama's qwen2.5-coder:14b: free, runs offline, and needs about 12 GB of memory.
-  # The factory's own small agent loop (factory-runtime/agent.ts) talks to it; no agent program is
-  # started. Before the first stage the runtime checks Ollama is running and the model is pulled:
+  # Default Ollama model when FACTORY_AGENT=ollama: free, runs offline, and needs about 12 GB of
+  # memory. The factory's own small agent loop (factory-runtime/agent.ts) talks to Ollama or to a
+  # hosted provider (gemini, openai, grok). In Ollama mode, before the first stage the runtime checks
+  # that Ollama is running and the model is pulled:
   #   ollama pull qwen2.5-coder:14b
-  # OLLAMA_HOST (default http://localhost:11434) says where Ollama runs.
+  # OLLAMA_HOST (default http://localhost:11434) says where Ollama runs; FACTORY_MODEL overrides the model.
   harness:
     type: ollama
     model: qwen2.5-coder:14b
@@ -43,8 +45,8 @@ workerDefaults:
 #                      card writes roughly 5 to 15 tokens per second, so a long file takes minutes; the limits
 #                      below are several times what a graphics card needs (the 14B model is about twice as slow as the
 #                      7B one was, so implement gets 60 minutes). 15 when not set.
-#   x-read-only        true for a stage that only reads: the agent gets list_files and read_file but no write_file or
-#                      run_tests, so triage and handoff cannot change files. Off when not set.
+#   x-read-only        true for a stage that only reads: the agent can inspect files but cannot edit files or
+#                      run tests, so triage and handoff cannot change files. Off when not set.
 #   x-code-facts       true for the spec stage (triage): before the prompt is built the runtime reads the worktree and adds the
 #                      source files with their exported functions, the files the ticket most likely changes, and which tests
 #                      check exact output (extensions/code-facts.ts). The stage's answer, after "ready", is the spec.

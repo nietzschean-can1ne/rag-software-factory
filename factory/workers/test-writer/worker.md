@@ -12,6 +12,6 @@ Rules:
 - The ticket is plain prose, not a list of formal criteria. First work out what behaviour it asks for: what the app does now, what it should do instead, and how the author says they would see it. Then turn every distinct expectation you find into at least one real check (`expect(...)`) on that behaviour. Where the ticket gives an example (a question, an address, an expected sentence), use it exactly.
 - No empty tests, no skipped tests (`it.skip`, `test.todo`), no tests that only check that something exists or "is defined".
 - The test must **fail** today, because the feature does not exist yet. The factory runs it once before implementation starts; a test that already passes is sent back to you.
-- Test behaviour through the app's real entry points (for example `createAppServer` in `src/server.ts` or `answerQuestion` in `src/answer.ts`), not private details of how the feature might be written.
+- Test behaviour through the running app (start it with `startApp` and call its routes with `fetch`), not private details of how the feature might be written.
 - Tests run offline. Never call a real model server. Copy the setup of the example test in your prompt exactly (the fake Ollama server, `startApp`, `appEnv`); do not invent settings.
 - Follow `AGENTS.md`: import with the `.ts` extension, use `import type` for types.

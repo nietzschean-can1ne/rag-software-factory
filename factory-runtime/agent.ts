@@ -60,8 +60,9 @@ const LIST_LIMIT = 200;
 const SYSTEM_PROMPT =
   "You are a coding agent working in one repository. Use the tools to read and change files. " +
   "Call one tool at a time. Never read the same file twice: you already have its content. " +
-  "To change a file that exists, read it once, then call edit_file to replace the lines you need (never rewrite the whole file). " +
-  "Use write_file only for a new file. " +
+  "To change a file that exists, read it once, then call edit_file with the exact lines from read_file in old_text and the replacement in new_text (never rewrite the whole file). " +
+  'Example: {"name": "edit_file", "arguments": {"path": "src/a.ts", "old_text": "const x = 1;", "new_text": "const x = 2;"}}. ' +
+  "Use write_file only for a new file, and run_tests to run the stage's test command. " +
   "When the work is done, answer with a short summary and no tool call.";
 
 /** Short descriptions on purpose: a small model follows short prompts best. */
@@ -172,10 +173,16 @@ export async function checkOllama(host: string, model: string): Promise<void> {
 export function insideRoot(root: string, path: string): string {
   const full = resolve(root, path);
   const rel = relative(root, full);
-  if (rel.startsWith("..") || isAbsolute(rel)) {
+  if (
+    rel === ".." ||
+    (rel.startsWith("..") && (rel[2] === "/" || rel[2] === "\\")) ||
+    isAbsolute(rel)
+  ) {
     throw new Error(`Path "${path}" is outside the repository folder.`);
   }
-  if (rel.split(/[\\/]/)[0] === ".git") throw new Error("The .git folder is off limits.");
+  if (rel.split(/[\\/]/)[0]?.toLowerCase() === ".git") {
+    throw new Error("The .git folder is off limits.");
+  }
   return full;
 }
 
@@ -291,8 +298,8 @@ export interface AgentOptions {
   timeoutMs: number;
   /** One line per event: each turn, tool call and result size. Written to the stage's agent log. */
   log: (line: string) => void;
-  /** If the final answer fails `accepts`, send `ask` once in the same conversation and use the new answer. */
-  repair?: { accepts: (answer: string) => boolean; ask: string };
+  /** Hosted providers only: resolves the API (application programming interface) key without exposing secrets in `env`. */
+  resolveApiKey?: (provider: ProviderName) => string;
   /**
    * Looked at when the model gives its final answer: returns the problems to fix (the model gets
    * them and may repair, `MAX_REPAIRS` times at most), or null when all is well. After the last
@@ -631,7 +638,7 @@ async function hostedChat(
   deadline: number,
 ): Promise<ChatReply> {
   const { label, baseUrl } = PROVIDERS[provider];
-  const key = apiKeyFor(provider);
+  const key = options.resolveApiKey ? options.resolveApiKey(provider) : apiKeyFor(provider);
   const plain = (text: string) =>
     (key ? text.split(key).join("[key]") : text).replace(/\s+/g, " ").trim().slice(0, 300);
   const url = `${(options.baseUrl ?? baseUrl).replace(/\/+$/, "")}/chat/completions`;
@@ -693,44 +700,58 @@ async function hostedChat(
  * failure (so the report can still show them) and, when the final check gave up, its problems.
  */
 export class AgentError extends Error {
-  usage: TokenUsage = { input: 0, output: 0 };
+  usage: TokenUsage | null = null;
   /** The final check's problems, when the agent gave up after its repairs. */
   problems?: string;
+  /** Claude Code only: turns taken before failing. */
+  turns?: number;
+  /** Claude Code only: session API (application programming interface) price in US dollars before failing. */
+  apiPriceUsd?: number;
+  /** Claude Code only: session identifier, so resumed session prices are not double-counted. */
+  sessionId?: string;
+}
+
+interface UsageState {
+  usage: TokenUsage;
+  sawUsage: boolean;
 }
 
 /** Runs the loop and returns the model's final message with the tokens all turns used. */
 export async function runAgent(options: AgentOptions): Promise<HarnessResult> {
-  const usage: TokenUsage = { input: 0, output: 0 };
+  const state: UsageState = { usage: { input: 0, output: 0 }, sawUsage: false };
   try {
-    return await agentLoop(options, usage);
+    return await agentLoop(options, state);
   } catch (error) {
     const failure =
       error instanceof AgentError
         ? error
         : new AgentError(error instanceof Error ? error.message : String(error), { cause: error });
-    failure.usage = usage;
+    failure.usage = state.sawUsage ? state.usage : null;
     throw failure;
   }
 }
 
-async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<HarnessResult> {
+async function agentLoop(options: AgentOptions, state: UsageState): Promise<HarnessResult> {
   const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
   const provider = options.provider ?? "ollama";
-  if (provider !== "ollama") apiKeyFor(provider); // a missing key fails before any request
+  if (provider !== "ollama") {
+    if (options.resolveApiKey) options.resolveApiKey(provider);
+    else apiKeyFor(provider); // a missing key fails before any request
+  }
   const deadline = Date.now() + options.timeoutMs;
   const messages: ChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: options.prompt },
   ];
-  let repaired = false;
   let repairs = 0;
   let savedAFile = false;
   let askedToSave = false;
   const repeats = repeatedCallGuard();
   const cycles = editCycleGuard();
   const reads = readBeforeEditGuard();
+  const contextNote = provider === "ollama" ? `, context ${NUM_CTX} tokens` : "";
   options.log(
-    `agent start: model ${options.model}, up to ${maxTurns} turns, context ${NUM_CTX} tokens, prompt ${options.prompt.length} characters`,
+    `agent start: ${PROVIDERS[provider].label}, model ${options.model}, up to ${maxTurns} turns${contextNote}, prompt ${options.prompt.length} characters`,
   );
 
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -767,8 +788,11 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
         throw error;
       }
     }
-    usage.input += reply.prompt_eval_count ?? 0;
-    usage.output += reply.eval_count ?? 0;
+    if (reply.prompt_eval_count !== undefined || reply.eval_count !== undefined) {
+      state.sawUsage = true;
+      state.usage.input += reply.prompt_eval_count ?? 0;
+      state.usage.output += reply.eval_count ?? 0;
+    }
 
     const content = reply.message?.content ?? "";
     let calls: ToolCall[] = (reply.message?.tool_calls ?? []).flatMap((c) =>
@@ -786,13 +810,6 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
     options.log(`  assistant: ${shorten(content.trim().replace(/\s+/g, " "), 500) || "(empty)"}`);
 
     if (calls.length === 0) {
-      const { repair } = options;
-      if (repair && !repaired && !repair.accepts(content)) {
-        repaired = true;
-        options.log(`  answer not accepted; asking once more: ${repair.ask}`);
-        messages.push({ role: "assistant", content }, { role: "user", content: repair.ask });
-        continue;
-      }
       const saveAsk = saveRepairMessage(options.mustWriteFile, savedAFile, askedToSave);
       if (saveAsk) {
         askedToSave = true;
@@ -823,7 +840,7 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
         );
         continue;
       }
-      return { message: content.trim(), usage };
+      return { message: content.trim(), usage: state.sawUsage ? state.usage : null };
     }
 
     messages.push({
@@ -853,8 +870,9 @@ async function agentLoop(options: AgentOptions, usage: TokenUsage): Promise<Harn
       messages.push({ role: "tool", tool_name: call.name, content: result });
     }
   }
+  const used = state.sawUsage ? `${state.usage.input} in, ${state.usage.output} out` : "unknown";
   throw new Error(
-    `The agent stopped after reaching its limit of ${maxTurns} turns (tokens used: ${usage.input} in, ${usage.output} out).`,
+    `The agent stopped after reaching its limit of ${maxTurns} turns (tokens used: ${used}).`,
   );
 }
 
@@ -864,5 +882,6 @@ function shorten(text: string, max = 120): string {
 
 function timedOut(options: AgentOptions): string {
   const minutes = Number((options.timeoutMs / 60_000).toFixed(2));
-  return `The ollama agent timed out after ${minutes} minutes and was stopped.`;
+  const label = PROVIDERS[options.provider ?? "ollama"].label;
+  return `The ${label} agent timed out after ${minutes} minutes and was stopped.`;
 }

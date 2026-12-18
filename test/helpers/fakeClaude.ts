@@ -14,12 +14,15 @@ import { join } from "node:path";
 export interface FakeClaudeReply {
   /** The JSON fields to print; type "result" and a session id are added when missing. */
   json?: Record<string, unknown>;
+  /** Default JSON keys to remove before printing (for example `["total_cost_usd"]`). */
+  omit?: string[];
+  /** Optional delay in milliseconds before printing the reply (for timeout tests). */
+  delayMs?: number;
   /** Files to write (relative to the folder `claude` runs in) before answering. */
   write?: Record<string, string>;
 }
 
-const SCRIPT = `#!/usr/bin/env node
-const fs = require("node:fs");
+const SCRIPT = `const fs = require("node:fs");
 const path = require("node:path");
 const dir = __dirname;
 const args = process.argv.slice(2);
@@ -36,11 +39,27 @@ process.stdin.on("end", () => {
   const env = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN };
   fs.appendFileSync(callsFile, JSON.stringify({ args, prompt, env, cwd: process.cwd() }) + "\\n");
   const reply = state.replies[Math.min(calls.length, state.replies.length - 1)] || {};
-  for (const [file, text] of Object.entries(reply.write || {})) {
-    fs.mkdirSync(path.dirname(path.join(process.cwd(), file)), { recursive: true });
-    fs.writeFileSync(path.join(process.cwd(), file), text);
-  }
-  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok", session_id: "session-" + (calls.length + 1), num_turns: 2, total_cost_usd: 0.5 * (calls.length + 1), usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }, ...reply.json }));
+  const finish = () => {
+    for (const [file, text] of Object.entries(reply.write || {})) {
+      fs.mkdirSync(path.dirname(path.join(process.cwd(), file)), { recursive: true });
+      fs.writeFileSync(path.join(process.cwd(), file), text);
+    }
+    const payload = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "ok",
+      session_id: "session-" + (calls.length + 1),
+      num_turns: 2,
+      total_cost_usd: 0.5 * (calls.length + 1),
+      usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 },
+      ...reply.json,
+    };
+    for (const key of reply.omit || []) delete payload[key];
+    process.stdout.write(JSON.stringify(payload));
+  };
+  if (reply.delayMs > 0) setTimeout(finish, reply.delayMs);
+  else finish();
 });
 `;
 
@@ -51,14 +70,16 @@ export interface FakeClaudeCall {
   cwd: string;
 }
 
-/** Writes the pretend `claude` into a new folder. Put `dir` first on the PATH. */
+/** Writes the pretend `claude` (Unix shell wrapper and Windows `.cmd` shim) into a new folder. Put `dir` first on the PATH. */
 export function makeFakeClaude(replies: FakeClaudeReply[] = [{}], signedIn = true) {
   const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "state.json"), JSON.stringify({ replies, signedIn }));
-  const file = join(dir, "claude");
-  writeFileSync(file, SCRIPT);
-  chmodSync(file, 0o755);
+  writeFileSync(join(dir, "claude.js"), SCRIPT);
+  const unix = join(dir, "claude");
+  writeFileSync(unix, '#!/bin/sh\nexec node "$(dirname "$0")/claude.js" "$@"\n');
+  chmodSync(unix, 0o755);
+  writeFileSync(join(dir, "claude.cmd"), '@node "%~dp0claude.js" %*\r\n');
   return {
     dir,
     calls(): FakeClaudeCall[] {
