@@ -2,6 +2,7 @@ import { ollamaUrl, runAgent } from "./agent.ts";
 import { appendAgentLog } from "./agent-log.ts";
 import { runClaudeCode } from "./claude-code-agent.ts";
 import { claudeCodeSettings, type FactoryAgent } from "./extensions/factory-agent.ts";
+import { modelFor, type ProviderName } from "./providers.ts";
 import type { FactoryTree, Mapping } from "./spec.ts";
 import type { HARNESS_TYPES } from "./support.ts";
 import type { HarnessResult } from "./usage.ts";
@@ -16,7 +17,7 @@ export interface Harness {
   /** Claude Code only: the `--effort` level. */
   effort?: string;
   /** Our own loop only: the company whose model it talks to (FACTORY_AGENT: gemini, openai or grok). Unset means Ollama. */
-  provider?: string;
+  provider?: Exclude<ProviderName, "ollama">;
   auth: { source: "secret"; secretName: string } | { source: "environment" } | null;
 }
 
@@ -56,7 +57,7 @@ export function resolveHarness(
   if (agent === "claude") {
     return { type: "claude-code", ...claudeCodeSettings(defaults), auth: null };
   }
-  if (agent !== "ollama") return { ...harness, model: "", provider: agent };
+  if (agent !== "ollama") return { ...harness, model: modelFor(agent), provider: agent };
   return harness;
 }
 
@@ -108,17 +109,11 @@ export const DEFAULT_TIMEOUT_MINUTES = 15;
  */
 const runOllama: RunHarness = async (call) => {
   const log = (line: string) => call.logFile && appendAgentLog(call.logFile, line);
-  // Until the provider option of the loop (providers.ts) is merged, the loop talks to Ollama only.
-  // After it: pass `provider: call.harness.provider` to runAgent below and delete this check.
-  if (call.harness.provider) {
-    throw new Error(
-      `FACTORY_AGENT=${call.harness.provider} is not available yet: this loop only runs Ollama. Use claude or ollama.`,
-    );
-  }
-  log(`--- ollama call at ${new Date().toISOString()} ---`);
+  log(`--- ${call.harness.provider ?? "ollama"} call at ${new Date().toISOString()} ---`);
   try {
     return await runAgent({
       host: ollamaUrl(call.env.OLLAMA_HOST),
+      provider: call.harness.provider,
       model: call.harness.model,
       prompt: call.prompt,
       cwd: call.cwd,

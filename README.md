@@ -341,6 +341,22 @@ One setting, `FACTORY_AGENT`, picks what runs each stage:
 
 Every model call in the factory goes to **Ollama** on the runner's computer with the model **`qwen2.5-coder:14b`**, at temperature 0 (so the same issue gives the same result). It is free and offline, needs no key, and needs about 12 GB of memory (16 GB of RAM, random access memory, is a comfortable minimum) and a download of about 9 GB. The factory's own small agent loop (`factory-runtime/agent.ts`) talks to Ollama directly; no other agent program is involved. Before the first stage the runtime checks that Ollama is running and the model is pulled (`ollama pull qwen2.5-coder:14b`).
 
+### Hosted models: Gemini, OpenAI and Grok
+
+These are the `gemini`, `openai` and `grok` choices of `FACTORY_AGENT` (the table above lists all five; Claude stays the default). The factory's own loop (`factory-runtime/agent.ts`) asks the hosted model. All three speak an **OpenAI-compatible endpoint** (see the glossary), so one piece of code covers them. `factory-runtime/providers.ts` is the one table of web address, key name and default model for each provider. Set `FACTORY_MODEL` in `.env` to use another model. Put the key in `.env` (or the runner's environment) before you choose the provider; with no key the run stops with one line.
+
+| Provider | Key in `.env` | Default model | Cost | Get a key |
+| --- | --- | --- | --- | --- |
+| Gemini (Google) | `GEMINI_API_KEY` | `gemini-4-hydrogen` | Free tier (no credit card), then pay per token | <https://aistudio.google.com/apikey> |
+| OpenAI | `OPENAI_API_KEY` | `gpt-6.2-sol` | Pay per token (about $2 per million tokens in, $10 out when we checked); needs a credit balance | <https://platform.openai.com/api-keys> |
+| Grok (xAI) | `XAI_API_KEY` | `grok-4.7` | Pay per token (about $2 per million tokens in, $6 out when we checked); needs a credit balance | <https://console.x.ai> |
+
+Prices and model names change; `providers.ts` links the pages where we checked them.
+
+- **Gemini's free tier has tight limits** on requests per minute and per day, and Google changes them (see <https://ai.google.dev/gemini-api/docs/rate-limits>). A factory stage makes many requests, so it hits them. Earlier runs retried without end and hung for 27 to 49 minutes. Now the loop retries HTTP (HyperText Transfer Protocol) 429 (too many requests) and 503 (service unavailable) twice after a short wait, then fails the stage with one line such as `Gemini answered HTTP 429 after 3 tries`. Wait a few minutes and comment `/factory`, or add billing.
+- **Keys** are read only from the environment (`.env`), never printed, never put in issue comments, logs or artifacts, and never given to the checks. A missing key stops the run with one line: `Set GEMINI_API_KEY in .env to use Gemini`.
+- A hosted model sends your issue text and the files it reads to that company. Ollama keeps everything on your computer.
+
 ### Our extensions to the spec
 
 The Open Factory Spec has no place for what a small local model needs: it loops, invents packages, writes code that does not parse, and undoes its own edits. So we added our own pieces. In `factory/factory.yaml` they are the keys that start with `x-`, and the code for each is one file in [`factory-runtime/extensions/`](factory-runtime/extensions/). **They are our additions to the Warp spec, not part of it.**
@@ -409,6 +425,7 @@ data/              created at run time: lancedb/ and usage.jsonl (ignored by Git
 - **Hallucination:** fluent but false text from a model.
 - **LLM (large language model):** a program that writes the text most likely to follow its input.
 - **Ollama:** a program that runs models on your own computer.
+- **OpenAI-compatible endpoint:** a web address that accepts the same chat requests as OpenAI's service (a list of messages and tools in, a reply and token counts out). Gemini and Grok offer one, so one piece of code can talk to all three.
 - **OTLP (OpenTelemetry protocol):** the standard way to send spans to a viewer.
 - **Prompt:** the text sent to the model: rules, passages and question.
 - **RAG (retrieval-augmented generation):** find relevant passages, give them to the model, have it answer from them.

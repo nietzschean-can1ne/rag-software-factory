@@ -6,7 +6,13 @@ import { createEventLog } from "../factory-runtime/events.ts";
 import { commandGate, runGates, scrubbedEnv, trimOutput } from "../factory-runtime/gates.ts";
 
 const cwd = process.cwd();
-const KEYS = ["GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LANGFUSE_SECRET_KEY"];
+const KEYS = [
+  "GEMINI_API_KEY",
+  "OPENAI_API_KEY",
+  "XAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "LANGFUSE_SECRET_KEY",
+];
 
 afterEach(() => {
   for (const name of KEYS) delete process.env[name];
@@ -45,7 +51,7 @@ describe("runGates", () => {
     for (const name of KEYS) process.env[name] = `not-a-real-key-${name}`;
     process.env.SOME_SECRET_TOKEN = "hunter2";
     const probe =
-      "node -e \"console.log(['GEMINI_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','LANGFUSE_SECRET_KEY','SOME_SECRET_TOKEN','CI'].map((n) => String(process.env[n])).join('|'))\"";
+      "node -e \"console.log(['GEMINI_API_KEY','OPENAI_API_KEY','XAI_API_KEY','ANTHROPIC_API_KEY','LANGFUSE_SECRET_KEY','SOME_SECRET_TOKEN','CI'].map((n) => String(process.env[n])).join('|'))\"";
 
     // Control: with the full environment the probe does see the secrets (so the test can fail).
     const [leaky] = await runGates([commandGate("probe", probe, { cwd, env: process.env })]);
@@ -53,7 +59,7 @@ describe("runGates", () => {
     for (const name of KEYS) expect(leaky?.output).toContain(`not-a-real-key-${name}`);
 
     const [clean] = await runGates([commandGate("probe", probe, { cwd, env: scrubbedEnv() })]);
-    expect(clean?.output).toBe("undefined|undefined|undefined|undefined|undefined|true");
+    expect(clean?.output).toBe("undefined|undefined|undefined|undefined|undefined|undefined|true");
   });
 
   it("writes events and keeps the secret out of them", async () => {
