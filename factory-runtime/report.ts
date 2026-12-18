@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { factsForReport } from "./extensions/code-facts.ts";
 import type { RunResult } from "./run.ts";
 import { formatTokens } from "./usage.ts";
 
@@ -17,15 +18,6 @@ export function inGitHubActions(env: NodeJS.ProcessEnv): boolean {
 export function sandboxAllowed(argv: string[], env: NodeJS.ProcessEnv): boolean {
   return inGitHubActions(env) || argv.includes("--unsandboxed");
 }
-
-const HEADLINES: Record<RunResult["status"], string> = {
-  finished: "The factory built this and every check passed.",
-  "not-built": "The factory did not build this yet: the issue needs more detail.",
-  "checks-failed": "The factory tried, but its checks failed, so no pull request was opened.",
-  "ticket-rejected": "The factory could not accept this issue.",
-  refused: "The factory could not start.",
-  "stage-failed": "The factory stopped because a stage failed.",
-};
 
 /** The three status labels. Exactly one is on an issue after a run. */
 export const STATUS_LABELS = ["factory: done", "factory: needs info", "factory: failed"] as const;
@@ -159,7 +151,8 @@ function modelSummary(result: RunResult): string {
 
 /** What the factory found in the code (built by code), shown with the other facts. */
 function codeFactsSection(result: RunResult): string {
-  return result.stages.find((record) => record.factsReport)?.factsReport ?? "";
+  const found = result.stages.find((record) => record.codeFacts)?.codeFacts;
+  return found ? factsForReport(found, result.changedFiles ?? []) : "";
 }
 
 /** The spec the model wrote, labelled so nobody mistakes it for a result. Empty when there is none. */
@@ -168,10 +161,10 @@ function specSection(result: RunResult): string {
   return spec ? `### Spec written by the model (not checked)\n\n${spec}` : "";
 }
 
-/** The comment for the issue: the headline, then the facts, then the model's summary under its own heading. */
+/** The comment for the issue: the run and its result (said once), then the facts, then the model's summary under its own heading. */
 export function issueComment(result: RunResult): string {
   return `${[
-    `**Factory run for #${result.issue}:** ${HEADLINES[result.status]}`,
+    `**Factory run for #${result.issue}**`,
     `**Result:** ${result.message}`,
     pathLine(result),
     facts(result),

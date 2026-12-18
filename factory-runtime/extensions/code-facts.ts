@@ -238,12 +238,55 @@ export function factsForPrompt(facts: CodeFacts): string {
     .join("\n\n");
 }
 
-/** The facts as the issue comment shows them: no file contents, they are in the repository. */
-export function factsForReport(facts: CodeFacts): string {
-  const listed = facts.fullFiles.map((file) => `\`${file.path}\``).join(", ");
+/** What the issue comment keeps of the facts: no file contents (they are in the repository). */
+export interface ReportFacts {
+  files: CodeFacts["files"];
+  /** The files given to the spec stage in full. */
+  givenFiles: string[];
+  pinned: PinnedFact[];
+}
+
+export function reportFactsOf(facts: CodeFacts): ReportFacts {
+  return {
+    files: facts.files,
+    givenFiles: facts.fullFiles.map((file) => file.path),
+    pinned: facts.pinned,
+  };
+}
+
+/** Tests of the factory itself test the factory, not the app, so the comment leaves them out. */
+const FACTORY_TEST = /^test\/factory-/;
+
+/** One line per function, listing every test that pins it. */
+function pinnedReportText(pinned: PinnedFact[]): string {
+  const byFunction = new Map<string, PinnedFact[]>();
+  for (const p of pinned) {
+    if (FACTORY_TEST.test(p.testFile)) continue;
+    const key = `${p.file}\0${p.functionName}`;
+    byFunction.set(key, [...(byFunction.get(key) ?? []), p]);
+  }
+  if (byFunction.size === 0) return "- None found.";
+  return [...byFunction.values()]
+    .map((tests) => {
+      const [first] = tests as [PinnedFact, ...PinnedFact[]];
+      const list = tests.map((t) => `${t.testFile} "${t.testName}"`).join("; ");
+      return `- Do not change the output of \`${first.functionName}\` (${first.file}): ${tests.length === 1 ? `test ${list} checks` : `tests ${list} check`} its exact output.`;
+    })
+    .join("\n");
+}
+
+/**
+ * The facts as the issue comment shows them: only the files the issue is about, meaning the files
+ * given to the spec stage and the files the stages changed (known only at the end of the run).
+ */
+export function factsForReport(facts: ReportFacts, changedFiles: readonly string[]): string {
+  const about = new Set([...facts.givenFiles, ...changedFiles]);
+  const files = facts.files.filter((file) => about.has(file.path));
+  const pinned = facts.pinned.filter((p) => about.has(p.file));
+  const listed = facts.givenFiles.map((path) => `\`${path}\``).join(", ");
   return [
     "**Facts the factory found in the code** (built by the factory, not by the model)",
-    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures(facts.files)}\n\n${pinnedText(facts.pinned)}\n\n</details>`,
+    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures(files)}\n\n${pinnedReportText(pinned)}\n\n</details>`,
     listed ? `Files given to the spec stage in full: ${listed}.` : "",
   ]
     .filter(Boolean)
