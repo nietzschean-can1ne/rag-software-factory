@@ -38,8 +38,8 @@ export function isFactoryCommand(body: string): boolean {
 
 const no = (reason: string): Trigger => ({ start: false, reason });
 
-function hasLabel(issue: { labels: { name: string }[] }, name: string): boolean {
-  return issue.labels.some((label) => label.name === name);
+function hasLabel(issue: { labels?: { name: string }[] }, name: string): boolean {
+  return issue.labels?.some((label) => label.name === name) ?? false;
 }
 
 export function decideTrigger(eventName: string, payload: EventPayload): Trigger {
@@ -53,6 +53,18 @@ export function decideTrigger(eventName: string, payload: EventPayload): Trigger
   }
 
   if (!issue || issue.pull_request) return no("not an issue");
+
+  if (eventName === "issues" && payload.action === "opened") {
+    // When an issue is opened already carrying the `factory` label, GitHub also sends an
+    // `issues.labeled` event. Skip `opened` so the `labeled` event starts the factory once.
+    if (hasLabel(issue, "factory")) {
+      return no("already labelled factory (the labeled event starts the run)");
+    }
+    if (!TRUSTED_AUTHORS.includes(issue.author_association)) {
+      return no("the author is not a trusted person");
+    }
+    return { start: true, issue: issue.number };
+  }
 
   if (eventName === "issues" && payload.action === "labeled") {
     // GitHub lets only people with write access add labels.

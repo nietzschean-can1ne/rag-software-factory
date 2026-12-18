@@ -53,12 +53,20 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(full).toContain("{ os: windows-latest, name: windows }");
     expect(full).toContain("{ os: macos-latest, name: macos }");
     expect(full).not.toContain("if: false");
+    expect(full).not.toContain("never get the key");
   });
 
-  it("starts a new issue only for the owner, a member or a collaborator", () => {
+  it("decides newly opened issues through trigger.ts and labels them factory in gate", () => {
     const factory = workflow("factory.yml");
+    const gate = factory.slice(factory.indexOf("  gate:"), factory.indexOf("  build:"));
     expect(factory).toContain("types: [opened, labeled, edited]");
-    expect(factory).toContain("OWNER|MEMBER|COLLABORATOR)");
+    expect(gate).toContain("run: node factory-runtime/trigger.ts");
+    expect(gate).not.toContain("decide-new");
+    expect(gate).not.toContain("github.event.action != 'opened'");
+    expect(gate).toContain(
+      "if: steps.decide.outputs.start == 'true' && github.event_name == 'issues' && github.event.action == 'opened'",
+    );
+    expect(gate).toContain('--add-label "factory"');
   });
 
   it("needs no API key, no Gemini install and no jq on the runner", () => {
@@ -71,27 +79,73 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(factory).not.toContain("jq -r");
   });
 
-  it("in Claude mode (the default) checks that claude is signed in and refuses an API key", () => {
+  it("normalizes FACTORY_AGENT and in Claude mode checks sign-in and refuses an API key", () => {
     const factory = workflow("factory.yml");
-    expect(factory).toContain("FACTORY_AGENT: ${{ vars.FACTORY_AGENT }}");
+    expect(factory).toMatch(/FACTORY_AGENT: \$\{\{ vars\.FACTORY_AGENT \}\}/);
     const build = factory.slice(factory.indexOf("  build:"));
+    const prepare = build.indexOf("Prepare the run and normalize FACTORY_AGENT");
     const check = build.indexOf("Check that Claude Code is installed and signed in");
-    expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(build.indexOf("actions/checkout"));
-    expect(build).toContain("if: env.FACTORY_AGENT == '' || env.FACTORY_AGENT == 'claude'");
+    const checkout = build.indexOf("actions/checkout");
+    expect(prepare).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(prepare);
+    expect(check).toBeLessThan(checkout);
+    expect(build).toContain("tr '[:upper:]' '[:lower:]'");
+    expect(build).toContain("if: steps.prepare.outputs.agent == 'claude'");
     expect(build).toContain(
       "Claude Code is not installed / not signed in on this PC: run claude and sign in",
     );
-    expect(build).toContain('[ -n "${ANTHROPIC_API_KEY:-}" ]');
+    expect(build).toMatch(/\[ -n "\$\{ANTHROPIC_API_KEY:-\}" \]/);
   });
 
-  it("checks Ollama and the model first, in Ollama mode", () => {
+  it("checks Ollama and the model first, in Ollama mode, honoring OLLAMA_HOST", () => {
     const factory = workflow("factory.yml");
-    expect(factory).toContain("http://localhost:11434/api/tags");
+    expect(factory).toMatch(/OLLAMA_HOST:-http:\/\/localhost:11434/);
+    expect(factory).not.toContain("http://localhost:11434/api/tags");
     expect(factory).toContain("qwen2.5-coder:14b");
     const build = factory.slice(factory.indexOf("  build:"));
-    expect(build.indexOf("Check that Ollama")).toBeLessThan(build.indexOf("actions/checkout"));
-    expect(build).toContain("if: env.FACTORY_AGENT == 'ollama'");
+    const prepare = build.indexOf("Prepare the run and normalize FACTORY_AGENT");
+    const check = build.indexOf("Check that Ollama");
+    expect(check).toBeGreaterThan(prepare);
+    expect(check).toBeLessThan(build.indexOf("actions/checkout"));
+    expect(build).toContain("if: steps.prepare.outputs.agent == 'ollama'");
+  });
+
+  it("prevents failed prechecks from reusing stale run files on a self-hosted runner", () => {
+    const factory = workflow("factory.yml");
+    const build = factory.slice(factory.indexOf("  build:"));
+    expect(build).toMatch(/rm -rf "\.factory\/runs\/issue-\$\{ISSUE\}"/);
+    expect(build).toContain("if: always() && steps.factory.outcome != 'skipped'");
+    expect(build).toMatch(
+      /if \[ "\$\{FACTORY_OUTCOME\}" != "skipped" \] && \[ -f "\$\{dir\}\/comment\.md" \]/,
+    );
+    expect(build).toMatch(
+      /if \[ "\$\{FACTORY_OUTCOME\}" != "skipped" \] && \[ -f "\.factory\/runs\/issue-\$\{ISSUE\}\/result\.json" \]/,
+    );
+  });
+
+  it("pushes without writing tokens to .git/config and reuses an existing open pull request", () => {
+    const factory = workflow("factory.yml");
+    const build = factory.slice(factory.indexOf("  build:"));
+    expect(build).not.toContain("git remote set-url");
+    expect(build).toMatch(
+      /git push --force "https:\/\/x-access-token:\$\{GH_TOKEN\}@github\.com\/\$\{GITHUB_REPOSITORY\}\.git" "\$\{branch\}"/,
+    );
+    expect(build).toMatch(
+      /gh pr list --head "\$\{branch\}" --state open --json url --jq '\.\[0\]\.url'/,
+    );
+    expect(build).toMatch(/gh pr edit "\$\{url\}"/);
+    expect(build).toContain("gh pr create --draft");
+  });
+
+  it("strips carriage returns when reading labels and budgets enough job timeout for all stages", () => {
+    const factory = workflow("factory.yml");
+    const build = factory.slice(factory.indexOf("  build:"));
+    expect(build).toMatch(
+      /gh issue view "\$\{ISSUE\}" --json labels --jq '\.labels\[\]\.name' \| tr -d '\\r'/,
+    );
+    const timeoutMatch = build.match(/timeout-minutes:\s*(\d+)/);
+    expect(timeoutMatch).not.toBeNull();
+    expect(Number(timeoutMatch?.[1])).toBeGreaterThanOrEqual(120);
   });
 });
 

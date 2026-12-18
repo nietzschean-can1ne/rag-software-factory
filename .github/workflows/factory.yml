@@ -14,7 +14,8 @@
 # issue, an author who is the owner, a member or a collaborator), and ci.yml never uses it.
 #
 # Six things start a run (the `gate` job below decides, see factory-runtime/trigger.ts):
-#   0. a trusted person opens an issue (handled by the `Decide a new issue` step below),
+#   0. a trusted person opens an issue without the `factory` label (the `gate` job adds `factory`
+#      so later retries and edits work; if the issue already has `factory`, rule 1 starts it once),
 #   1. the `factory` label is added to an issue,
 #   2. an issue labelled `factory` and `factory: needs info` is edited (fixing the ticket),
 #   3. someone trusted comments exactly `/factory` on an issue labelled `factory` (manual retry),
@@ -56,10 +57,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write # only to react to the /factory comment
+      issues: write # react to /factory comments and add the `factory` label on newly opened issues
     outputs:
-      start: ${{ steps.decide.outputs.start || steps.decide-new.outputs.start }}
-      issue: ${{ steps.decide.outputs.issue || steps.decide-new.outputs.issue }}
+      start: ${{ steps.decide.outputs.start }}
+      issue: ${{ steps.decide.outputs.issue }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,31 +70,19 @@ jobs:
           node-version: 26
       - name: Decide
         id: decide
-        if: github.event.action != 'opened'
         run: node factory-runtime/trigger.ts
 
-      # A newly opened issue starts the factory only when its author is trusted: the repository
-      # owner, a member of its organization or a collaborator (the same people factory-runtime
-      # trusts for tickets, TRUSTED_AUTHORS). GitHub fills in author_association; the issue text
-      # is not used here. A stranger's issue starts nothing, so nothing reaches the self-hosted runner.
-      - name: Decide a new issue
-        id: decide-new
-        if: github.event.action == 'opened'
-        shell: bash
+      # Issues opened without `factory` still need that label so later `/factory` comments,
+      # `factory: needs info` edits and automatic retries in factory-retry.yml recognise them.
+      # Using github.token here does not start a second `issues.labeled` workflow run.
+      - name: Add the factory label to a newly opened issue
+        if: steps.decide.outputs.start == 'true' && github.event_name == 'issues' && github.event.action == 'opened'
         env:
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ASSOCIATION: ${{ github.event.issue.author_association }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ steps.decide.outputs.issue }}
         run: |
-          case "${ASSOCIATION}" in
-            OWNER|MEMBER|COLLABORATOR)
-              echo "Starting a run for the new issue #${ISSUE_NUMBER}"
-              printf 'start=true\nissue=%s\n' "${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Not starting: the author is not the owner, a member or a collaborator (${ASSOCIATION})"
-              echo "start=false" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
+          gh label create "factory" --color 5319e7 --description "Run the software factory on this issue" --force
+          gh issue edit "${ISSUE_NUMBER}" --add-label "factory"
 
       # The eyes reaction shows the commenter that the /factory comment was picked up.
       - name: React to the /factory comment
@@ -110,7 +99,8 @@ jobs:
     if: needs.gate.outputs.start == 'true'
     # The student's own computer (Windows, macOS or Linux). Steps use bash (Git for Windows has it).
     runs-on: self-hosted
-    timeout-minutes: 60
+    # 110 minutes of stage timeouts in factory/factory.yaml (10 + 30 + 60 + 10) plus setup and reporting.
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -133,11 +123,25 @@ jobs:
       # Set it under Settings, Secrets and variables, Actions, Variables. See docs/factory-guide.md.
       FACTORY_AGENT: ${{ vars.FACTORY_AGENT }}
     steps:
+      # Clear leftover files from any earlier run for this issue on the persistent self-hosted
+      # runner, and normalize FACTORY_AGENT (trim whitespace, lowercase, default to claude) to
+      # match factory-runtime/extensions/factory-agent.ts.
+      - name: Prepare the run and normalize FACTORY_AGENT
+        id: prepare
+        run: |
+          if [ -n "${ISSUE}" ]; then
+            rm -rf ".factory/runs/issue-${ISSUE}"
+          fi
+          agent="$(printf '%s' "${FACTORY_AGENT:-}" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "${agent}" ]; then
+            agent="claude"
+          fi
+          echo "agent=${agent}" >> "$GITHUB_OUTPUT"
       # First step in Claude mode (the default): Claude Code runs on this computer with the owner's
       # own sign-in, so fail early, in one line, when it is missing. A key would be billed per token,
       # so a key on the runner is refused.
       - name: Check that Claude Code is installed and signed in
-        if: env.FACTORY_AGENT == '' || env.FACTORY_AGENT == 'claude'
+        if: steps.prepare.outputs.agent == 'claude'
         run: |
           if [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
             echo "::error title=API key on the runner::ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set on this computer. A key is billed per token, but the factory must use your Claude subscription. Remove the variable from this runner and run this workflow again."
@@ -151,21 +155,25 @@ jobs:
       # First step in Ollama mode: the model runs on this computer, so fail early, with the fix, when Ollama
       # (the program that runs the model) is not ready. Needs only curl, which Windows, macOS and Linux have.
       - name: Check that Ollama is running and the model is pulled
-        if: env.FACTORY_AGENT == 'ollama'
+        if: steps.prepare.outputs.agent == 'ollama'
         env:
           OLLAMA_MODEL: qwen2.5-coder:14b
         run: |
-          if ! tags="$(curl --silent --show-error --fail --max-time 10 http://localhost:11434/api/tags)"; then
-            echo "::error title=Ollama is not reachable::Nothing answered at http://localhost:11434. Install Ollama (https://ollama.com), start it, then run this workflow again."
+          host="${OLLAMA_HOST:-http://localhost:11434}"
+          host="${host%/}"
+          model="${FACTORY_MODEL:-${OLLAMA_MODEL}}"
+          if ! tags="$(curl --silent --show-error --fail --max-time 10 "${host}/api/tags")"; then
+            echo "::error title=Ollama is not reachable::Nothing answered at ${host}. Install Ollama (https://ollama.com), start it, then run this workflow again."
             exit 1
           fi
-          if ! grep -qF "\"${OLLAMA_MODEL}\"" <<<"${tags}"; then
-            echo "::error title=Model not pulled::Ollama is running but the model ${OLLAMA_MODEL} is not downloaded. Run: ollama pull ${OLLAMA_MODEL}"
+          if ! grep -qF "\"${model}\"" <<<"${tags}"; then
+            echo "::error title=Model not pulled::Ollama is running but the model ${model} is not downloaded. Run: ollama pull ${model}"
             exit 1
           fi
-          echo "Ollama is running and ${OLLAMA_MODEL} is available."
+          echo "Ollama is running and ${model} is available."
       # persist-credentials: false keeps the token out of .git/config, where an agent working in
-      # the checkout could read it. The push step passes the token explicitly instead.
+      # the checkout could read it. The push step passes the token directly to git push without
+      # saving it to .git/config.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -186,24 +194,32 @@ jobs:
         run: node factory-runtime/run.ts "$ISSUE"
 
       - name: Upload the event log
-        if: always()
+        if: always() && steps.factory.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: factory-issue-${{ env.ISSUE }}
           path: .factory/runs/issue-${{ env.ISSUE }}/
           if-no-files-found: warn
 
-      # The runtime writes pull-request.md only when every check passed.
+      # The runtime writes pull-request.md only when every check passed. Push directly to the
+      # tokenized Uniform Resource Locator (URL) without writing GH_TOKEN into .git/config, and
+      # update any existing open pull request on retries instead of failing.
       - name: Push the branch and open a draft pull request
         id: pr
+        env:
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           dir=".factory/runs/issue-${ISSUE}"
           if [ -f "${dir}/pull-request.md" ]; then
             branch="factory/issue-${ISSUE}"
-            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-            git push origin "${branch}"
-            title="$(gh issue view "${ISSUE}" --json title --jq .title)"
-            url="$(gh pr create --draft --base "${{ github.event.repository.default_branch }}" --head "${branch}" --title "${title}" --body-file "${dir}/pull-request.md")"
+            git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${branch}"
+            title="$(gh issue view "${ISSUE}" --json title --jq .title | tr -d '\r')"
+            url="$(gh pr list --head "${branch}" --state open --json url --jq '.[0].url' | tr -d '\r')"
+            if [ -n "${url}" ]; then
+              gh pr edit "${url}" --title "${title}" --body-file "${dir}/pull-request.md"
+            else
+              url="$(gh pr create --draft --base "${BASE_BRANCH}" --head "${branch}" --title "${title}" --body-file "${dir}/pull-request.md" | tr -d '\r')"
+            fi
             echo "url=${url}" >> "$GITHUB_OUTPUT"
             echo "branch=${branch}" >> "$GITHUB_OUTPUT"
           fi
@@ -217,15 +233,20 @@ jobs:
 
       - name: Comment on the issue
         if: always()
+        env:
+          FACTORY_OUTCOME: ${{ steps.factory.outcome }}
+          PR_URL: ${{ steps.pr.outputs.url }}
         run: |
           dir=".factory/runs/issue-${ISSUE}"
-          if [ -f "${dir}/comment.md" ]; then
+          if [ "${FACTORY_OUTCOME}" != "skipped" ] && [ -f "${dir}/comment.md" ]; then
             cp "${dir}/comment.md" comment.md
+          elif [ "${FACTORY_OUTCOME}" = "skipped" ]; then
+            echo "**Factory run for #${ISSUE}:** stopped before the factory could start (a precheck or setup step failed on the runner). Read the run log for the reason." > comment.md
           else
             echo "**Factory run for #${ISSUE}:** the factory stopped with an error before it could report. Read the run log for the reason." > comment.md
           fi
-          if [ -n "${{ steps.pr.outputs.url }}" ]; then
-            printf '\nDraft pull request: %s\n' "${{ steps.pr.outputs.url }}" >> comment.md
+          if [ -n "${PR_URL}" ]; then
+            printf '\nDraft pull request: %s\n' "${PR_URL}" >> comment.md
           fi
           printf '\n[Run log and event log](%s)\n' "${RUN_URL}" >> comment.md
           gh issue comment "${ISSUE}" --body-file comment.md
@@ -235,18 +256,21 @@ jobs:
       # that crashed before writing it, or one that built a branch we could not push, is "failed".
       - name: Set the status label
         if: always()
+        env:
+          FACTORY_OUTCOME: ${{ steps.factory.outcome }}
+          PR_URL: ${{ steps.pr.outputs.url }}
         run: |
           label="factory: failed"
-          if [ -f ".factory/runs/issue-${ISSUE}/result.json" ]; then
-            label="$(node -p "require('./.factory/runs/issue-${ISSUE}/result.json').label")"
+          if [ "${FACTORY_OUTCOME}" != "skipped" ] && [ -f ".factory/runs/issue-${ISSUE}/result.json" ]; then
+            label="$(node -p "require('./.factory/runs/issue-${ISSUE}/result.json').label" | tr -d '\r')"
           fi
-          if [ "${label}" = "factory: done" ] && [ -z "${{ steps.pr.outputs.url }}" ]; then
+          if [ "${label}" = "factory: done" ] && [ -z "${PR_URL}" ]; then
             label="factory: failed"
           fi
           gh label create "factory: done" --color 0e8a16 --description "The factory opened a draft pull request" --force
           gh label create "factory: needs info" --color fbca04 --description "Triage said the ticket needs more detail" --force
           gh label create "factory: failed" --color d93f0b --description "The factory stopped: its checks failed, or it hit an error" --force
-          current="$(gh issue view "${ISSUE}" --json labels --jq '.labels[].name')"
+          current="$(gh issue view "${ISSUE}" --json labels --jq '.labels[].name' | tr -d '\r')"
           args=(--add-label "${label}")
           for other in "factory: done" "factory: needs info" "factory: failed"; do
             if [ "${other}" != "${label}" ] && grep -qxF "${other}" <<<"${current}"; then
