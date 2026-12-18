@@ -4,9 +4,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgent } from "../factory-runtime/agent.ts";
 import { commandGate, runGates, scrubbedEnv } from "../factory-runtime/gates.ts";
+import { resolveHarness, runHarness } from "../factory-runtime/harness.ts";
 import { modelFor, PROVIDERS, type ProviderName } from "../factory-runtime/providers.ts";
+import { loadFactoryTree } from "../factory-runtime/spec.ts";
 import { type ChatStep, startFakeChatEndpoint } from "./helpers/fakeChatEndpoint.ts";
 
+const FACTORY_ROOT = new URL("../factory/", import.meta.url).pathname.replace(
+  /^\/([A-Za-z]:)/,
+  "$1",
+);
 const KEY = "not-a-real-key";
 const HOSTED: ProviderName[] = ["gemini", "openai", "grok"];
 
@@ -160,4 +166,38 @@ describe("keeping keys safe", () => {
     const [gate] = await runGates([commandGate("probe", probe, { cwd, env: scrubbedEnv(env) })]);
     expect(gate?.output).toBe("undefined|undefined|undefined");
   });
+});
+
+describe("FACTORY_AGENT reaches the loop", () => {
+  it.each(HOSTED)(
+    "%s: the harness runs our loop with that provider, key and default model",
+    async (agent) => {
+      const tree = loadFactoryTree(FACTORY_ROOT).tree;
+      const harness = resolveHarness(tree, "triager", agent);
+      expect(harness).toMatchObject({
+        type: "ollama",
+        provider: agent,
+        model: PROVIDERS[agent].defaultModel,
+      });
+      const fake = await startFakeChatEndpoint([{ content: `hello from ${agent}` }]);
+      closers.push(fake.close);
+      const original = PROVIDERS[agent].baseUrl;
+      PROVIDERS[agent].baseUrl = fake.url;
+      try {
+        const result = await runHarness({
+          harness,
+          prompt: "Say hello.",
+          cwd: mkdtempSync(join(tmpdir(), "factory-harness-")),
+          env: { PATH: process.env.PATH },
+          timeoutMs: 20_000,
+        });
+        expect(typeof result === "string" ? result : result.message).toBe(`hello from ${agent}`);
+      } finally {
+        PROVIDERS[agent].baseUrl = original;
+      }
+      expect(fake.requests).toHaveLength(1);
+      expect(fake.requests[0]?.body.model).toBe(PROVIDERS[agent].defaultModel);
+      expect(fake.requests[0]?.authorization).toBe(`Bearer ${KEY}`);
+    },
+  );
 });

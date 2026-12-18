@@ -343,7 +343,7 @@ Every model call in the factory goes to **Ollama** on the runner's computer with
 
 ### Hosted models: Gemini, OpenAI and Grok
 
-Instead of Ollama, the factory's own loop (`factory-runtime/agent.ts`) can ask a hosted model. All three speak an **OpenAI-compatible endpoint** (see the glossary), so one piece of code covers them. `factory-runtime/providers.ts` is the one table of web address, key name and default model for each provider. Set `FACTORY_MODEL` in `.env` to use another model.
+These are the `gemini`, `openai` and `grok` choices of `FACTORY_AGENT` (the table above lists all five; Claude stays the default). The factory's own loop (`factory-runtime/agent.ts`) asks the hosted model. All three speak an **OpenAI-compatible endpoint** (see the glossary), so one piece of code covers them. `factory-runtime/providers.ts` is the one table of web address, key name and default model for each provider. Set `FACTORY_MODEL` in `.env` to use another model. Put the key in `.env` (or the runner's environment) before you choose the provider; with no key the run stops with one line.
 
 | Provider | Key in `.env` | Default model | Cost | Get a key |
 | --- | --- | --- | --- | --- |

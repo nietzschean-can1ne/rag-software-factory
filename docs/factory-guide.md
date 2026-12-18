@@ -51,9 +51,9 @@ So: **ask for one small thing**, give a real example of what you will see, and e
 - The factory workflow starts only for trusted people: the owner, organization members and collaborators. A stranger's issue, comment or label starts nothing. `ci.yml` always runs on GitHub's own computers, never on your runner.
 - Only add a runner to a repository you own, and remove it (Settings, Actions, Runners) when you stop.
 
-### Using Gemini, OpenAI or Grok instead of Ollama (optional)
+### Keys for `FACTORY_AGENT=gemini`, `openai` or `grok` (optional)
 
-If you do not want to download a model, the factory's own loop can ask a hosted model instead. Each one uses an **OpenAI-compatible endpoint** (a web address that accepts the same chat requests as OpenAI's service), so setup is only a key:
+The five choices are `claude` (the default), `ollama`, `gemini`, `openai` and `grok` (step 2 above). The last three run the factory's own loop against a hosted model. Each one uses an **OpenAI-compatible endpoint** (a web address that accepts the same chat requests as OpenAI's service), so setup is only a key:
 
 | Provider | Put this in `.env` | Default model |
 | --- | --- | --- |
