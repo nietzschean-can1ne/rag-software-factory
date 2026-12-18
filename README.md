@@ -41,7 +41,7 @@ Finding "relevant" passages needs a way to compare meaning, not just words. That
 - **Cosine similarity** measures how closely two vectors point the same way (1 means identical direction). "When do you close?" and "Opening hours: 7am to 6pm" end up close together even though they share no words.
 - A **vector database** stores vectors and answers "which stored vectors are closest to this one?" quickly.
 
-Two more terms you will meet: a **prompt** is the whole text we send the model (our rules, the passages, the question), and **temperature** is a dial for randomness. We set it to 0, so the same prompt gives the same answer.
+Two more terms you will meet: a **prompt** is the whole text we send the model (our rules, the passages, the question), and **temperature** is a dial for randomness. We set it to 0 where the model accepts it, so the same prompt gives as repeatable an answer as possible.
 
 ## 2. The tools, and why we chose each
 
@@ -49,8 +49,8 @@ Two more terms you will meet: a **prompt** is the whole text we send the model (
 | --- | --- | --- |
 | **Node.js 26** and **TypeScript** | Runs the app. Node strips the type annotations itself, so `node src/ask.ts` runs TypeScript directly; `tsc` only checks types and builds `dist/` for `npm start` | One language for the app, the tests and the factory. No separate compile step while developing. Version pinned in `.nvmrc` |
 | **Node's built-in `http` module** | The web server (`src/server.ts`, under 200 lines) | There is nothing to learn but the real mechanics of a web request. A framework (Express, Fastify) is a sensible later step, not a prerequisite |
-| **Plain HTML and JavaScript** (`public/index.html`) | The chat page | No build step and no framework |
-| **LanceDB** (`@lancedb/lancedb`) | The vector database | It runs inside our own program and keeps its data in one folder (`data/lancedb`). Chroma, Qdrant and Weaviate need a separate server; PostgreSQL with pgvector needs a database server; Pinecone needs an account. For about a dozen chunks a JSON file would also work, but it would teach nothing about real vector databases |
+| **Plain HTML (HyperText Markup Language) and JavaScript** (`public/index.html`) | The chat page | No build step and no framework |
+| **LanceDB** (`@lancedb/lancedb`) | The vector database | It runs inside our own program and keeps its data in one folder (`data/lancedb`). Chroma, Qdrant and Weaviate need a separate server; PostgreSQL with pgvector needs a database server; Pinecone needs an account. For about a dozen chunks a JSON (JavaScript Object Notation) file would also work, but it would teach nothing about real vector databases |
 | **Gemini** | Makes the embeddings (`gemini-embedding-001`) when Claude or Grok answers, and can answer itself (`gemini-3.5-flash-lite`) | Free key, nothing to download |
 | **Ollama** (optional) | Runs models on your own computer: `nomic-embed-text` for embeddings, `llama3.2` for answers | Offline, private, free, no key. The factory also uses it |
 | **Claude** (default), **OpenAI** and **Grok** | Choices for the model that answers | They show that adding a provider is one small file. Claude and Grok cannot make embeddings, so another provider (Gemini unless you say otherwise) makes the vectors for search |
@@ -69,7 +69,7 @@ Two more terms you will meet: a **prompt** is the whole text we send the model (
 `npm run ingest` runs `src/ingest.ts`:
 
 1. **Read** every `.md` and `.txt` file in `bakery-docs/`, sorted by name so results never depend on disk order.
-2. **Chunk:** `chunkText` (`src/chunk.ts`) cuts each file into windows of 500 characters that overlap by 100, so a sentence cut at one boundary appears whole in the next chunk. Each chunk gets an id such as `menu.md#0`. Windows line endings (CRLF) are normalized first so every computer produces the same chunks.
+2. **Chunk:** `chunkText` (`src/chunk.ts`) cuts each file into windows of 500 characters that overlap by 100, so a sentence cut at one boundary appears whole in the next chunk. Each chunk gets an id such as `menu.md#0`. Windows line endings (CRLF, carriage return and line feed) are normalized first so every computer produces the same chunks.
 3. **Embed:** `embed` (`src/llm.ts`) sends the chunk texts to the embedding provider and gets back one 768-number vector per chunk.
 4. **Store:** `writeChunks` (`src/store.ts`) replaces the LanceDB table `chunks` with the chunk text, source file and vector. It also writes `embedder.json` beside it, recording which provider and model made the vectors. Vectors from different models cannot be compared, so the app refuses to search a database made by another model and tells you to ingest again.
 
@@ -116,7 +116,7 @@ With the shipped documents this makes about a dozen chunks. `npm start` ingests 
 
 You need **Node.js 26 or newer** and **Git**. LanceDB ships ready-made binaries for Windows, Linux and Apple Silicon Macs, but not for Intel Macs, so use one of those.
 
-First get a free Gemini key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API key** and copy it. It makes the number lists (embeddings) used for search, whichever model answers. The first `npm start` then asks which model answers questions (Claude is the default and uses your Claude subscription; see section 5). Prefer no key at all? Choose Ollama in section 5.
+First get a free Gemini key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API (application programming interface) key** and copy it. It makes the number lists (embeddings) used for search, whichever model answers. The first `npm start` then asks which model answers questions: press Enter for **Claude** (the default — install [Claude Code](https://code.claude.com/docs/en/overview) and run `claude` once to sign in with your Claude subscription first), or type `3` (**Gemini**) if you only have the free Gemini key (see section 5). Prefer no key at all? Choose Ollama in section 5.
 
 ### Windows (PowerShell)
 
@@ -144,7 +144,7 @@ cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
 npm start
 ```
 
-If Homebrew installs an older Node, install [nvm](https://github.com/nvm-sh/nvm) and run `nvm install` in the project folder (it reads `.nvmrc`).
+If Homebrew installs an older Node, install [nvm](https://github.com/nvm-sh/nvm) (Node Version Manager) and run `nvm install` in the project folder (it reads `.nvmrc`).
 
 ### Linux (shell)
 
@@ -163,9 +163,10 @@ npm start
 ### What `npm start` does
 
 1. Builds the TypeScript into `dist/`.
-2. Ingests the documents if `data/lancedb` does not exist yet.
-3. Starts the server at `http://127.0.0.1:2253` (2253 spells B-A-K-E on a phone keypad).
-4. Opens your browser there. It stays quiet if the `CI` or `NO_OPEN` environment variable is set. Stop with `Ctrl+C`.
+2. On first launch in a terminal (when `LLM_PROVIDER` is empty), asks which model should answer questions and saves your choice in `.env`.
+3. Ingests the documents if `data/lancedb` does not exist yet.
+4. Starts the server at `http://127.0.0.1:2253` (2253 spells B-A-K-E on a phone keypad).
+5. Opens your browser there. It stays quiet if the `CI` or `NO_OPEN` environment variable is set. Stop with `Ctrl+C`.
 
 ### Using it
 
@@ -224,7 +225,7 @@ A ChatGPT subscription is **not** an API account: the API is billed separately. 
 
 | | Gemini (cloud) | Ollama (your computer) |
 | --- | --- | --- |
-| Setup | Paste a key | Install Ollama, download about 3 GB of models |
+| Setup | Paste a key | Install Ollama, download about 3 GB (gigabytes) of models |
 | Privacy | Your questions and the matching passages go to Google | Nothing leaves your computer |
 | Answer quality | Better, and follows instructions more reliably | Small models sometimes ignore the rules or answer anyway |
 | Speed | Fast, but needs internet and has rate limits | Depends on your hardware (about 4 GB of free memory) |
@@ -232,11 +233,11 @@ A ChatGPT subscription is **not** an API account: the API is billed separately. 
 
 To run offline: install Ollama (`winget install Ollama.Ollama` on Windows, `brew install ollama` then `brew services start ollama` on macOS, `curl -fsSL https://ollama.com/install.sh | sh` on Linux), run `ollama pull nomic-embed-text` and `ollama pull llama3.2`, set `LLM_PROVIDER=ollama`, then `npm run ingest` and `npm start`. Ollama's embedding model needs `search_document:` and `search_query:` prefixes on its input; `src/providers/ollama.ts` adds them.
 
-The software factory does not use these settings: it always uses local Ollama with a different, larger model (section 9).
+The software factory has its own model setting (`FACTORY_AGENT`, section 9; Claude Code by default), so changing `LLM_PROVIDER` never changes the factory.
 
 ### Adding a provider
 
-Write `src/providers/<name>.ts` implementing the interface in `src/providers/types.ts` (its models, its HTTP calls, its error advice), add one line to the map in `src/providers/index.ts`, add its key name to `.env.example`, and add a pretend server like `test/helpers/fakeOpenAi.ts` plus tests, so the fast tests stay offline. Any new key must also be added to the hidden-key test in `test/factory-gates.test.ts`.
+Write `src/providers/<name>.ts` implementing the interface in `src/providers/types.ts` (its models, its HTTP (HyperText Transfer Protocol) calls, its error advice), add one line to the map in `src/providers/index.ts`, add its key name to `.env.example`, and add a pretend server like `test/helpers/fakeOpenAi.ts` plus tests, so the fast tests stay offline. Any new key must also be added to the hidden-key test in `test/factory-gates.test.ts`.
 
 ## 6. Settings
 
@@ -246,15 +247,18 @@ Settings are environment variables; the app also reads a `.env` file. [`.env.exa
 | --- | --- | --- |
 | `LLM_PROVIDER` | empty: `npm start` asks once; without a terminal, `claude` | `claude`, `ollama`, `gemini`, `openai`, `grok` or `anthropic` (the Claude API) |
 | `EMBED_PROVIDER` | same as `LLM_PROVIDER`; `gemini` for `claude` and `grok` | Which provider makes the vectors (required for `anthropic`) |
+| `LLM_MODEL`, `LLM_EMBED_MODEL` | provider default | Override the app's answering or embedding model |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Secrets; set the one you need (`claude` needs none) |
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama runs |
 | `PORT` | `2253` | Web server port |
 | `NO_OPEN` | unset | Set to any value to stop `npm start` opening a browser |
 | `DOCS_DIR`, `DB_PATH` | `bakery-docs`, `data/lancedb` | Where documents and the database live |
 | `OTEL_TRACES_EXPORTER` | `none` in code, `console` in the example file | Print spans to the terminal |
+| `OTEL_SERVICE_NAME` | `moonbeam-bakery-assistant` | Service name on app traces |
 | `TRACE_CONTENT` | `false` in code, `true` in the example file | Record question, prompt and answer text on spans |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | unset, US cloud address | Send traces to Langfuse |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | Send traces to Grafana Cloud or any OTLP endpoint |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | unset, US (United States) cloud address | Send traces to Langfuse |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | Send traces to Grafana Cloud or any OTLP (OpenTelemetry Protocol) endpoint |
+| `FACTORY_AGENT`, `FACTORY_MODEL` | empty (`claude` default), provider default | Software factory mode (`claude`, `ollama`, `gemini`, `openai`, `grok`) and optional model override for `ollama` and hosted modes (section 9) |
 
 A bad value stops the app with a message that says what to fix.
 
@@ -269,7 +273,7 @@ POST /api/ask                              the whole request ("bakery-question")
  +- embeddings gemini-embedding-001        the question becomes numbers
  +- retrieval                              which chunks, and their scores
  +- prompt.build                           assembling the prompt
- +- text_completion gemini-3.5-flash-lite  the model writing the answer, with token counts
+ +- text_completion gemini-3.5-flash-lite  the model writing the answer, with token counts (or claude-opus-5-5 with the default Claude provider)
 ```
 
 `src/telemetry.ts` holds all of it. With nothing configured it installs nothing, so spans cost nothing.
@@ -308,25 +312,25 @@ A **token** is a small piece of text (roughly three quarters of a word) that a m
 
 `npm run verify` is the one command to run before you finish. It runs four gates, cheapest first, using the same code the factory uses (`factory-runtime/gates.ts`): `typecheck` (`tsc --noEmit`), `lint` (Biome), `test` (the fast Vitest suite) and `build`.
 
-- **`npm run test:unit`:** offline, fast and free. Pretend Gemini, Ollama, OpenAI and Anthropic servers (`test/helpers/fake*.ts`) mean it needs no key. A throwaway real Git repository (`test/helpers/tempRepo.ts`) tests the factory's Git steps without touching yours.
+- **`npm run test:unit`:** offline, fast and free. Pretend servers and commands for all providers (`test/helpers/fake*.ts`, including Gemini, Ollama, OpenAI, Anthropic, Claude Code and the OpenAI-compatible factory endpoint) mean it needs no key. A throwaway real Git repository (`test/helpers/tempRepo.ts`) tests the factory's Git steps without touching yours.
 - **`npm test`:** the unit tests, then a Playwright browser test and a screenshot gallery in `screenshots/<branch>-<commit>/index.html`. Run `npx playwright install chromium` once first. The browser test uses real Gemini when `GEMINI_API_KEY` is set, otherwise the pretend one.
-- **Pull request checks** (`.github/workflows/ci.yml`) run on Ubuntu: typecheck, lint, unit tests, build and gitleaks. The browser screenshots and the Windows and macOS runs are off to keep pull requests fast; start the full set by hand with `.github/workflows/ci-full.yml` (Actions tab -> CI (full) -> Run workflow), which needs the repository secret `GEMINI_API_KEY`.
+- **Pull request checks** (`.github/workflows/ci.yml`) run on Ubuntu: typecheck, lint, unit tests, build and gitleaks. The browser screenshots and the Windows and macOS runs are off to keep pull requests fast; start the full set by hand with `.github/workflows/ci-full.yml` (Actions tab -> CI (full) -> Run workflow), which uses the repository secret `GEMINI_API_KEY` when set (otherwise the fake Gemini).
 
 ## 9. The software factory
 
-The factory turns a plain-language issue into a draft pull request. It follows the **Open Factory Spec**, an open format from Warp for describing such a factory in YAML and Markdown files (spec: <https://github.com/warpdotdev/open-factory-spec>; our reading of it is in [`docs/design/open-factory.md`](docs/design/open-factory.md)). The description files are in `factory/`; the program that runs them is `factory-runtime/`.
+The factory turns a plain-language issue into a draft pull request. It follows the **Open Factory Spec**, an open format from Warp for describing such a factory in YAML (YAML Ain't Markup Language) and Markdown files (spec: <https://github.com/warpdotdev/open-factory-spec>; our reading of it is in [`docs/design/open-factory.md`](docs/design/open-factory.md)). The description files are in `factory/`; the program that runs them is `factory-runtime/`.
 
 ### From issue to pull request
 
 ```text
-you open an issue -> GitHub -> runner on your computer -> factory runtime + Ollama -> draft pull request
+you open an issue -> GitHub -> runner on your computer -> factory runtime + Claude Code (or Ollama / hosted model) -> draft pull request
 ```
 
 1. **You write an issue** in plain words: what should change, how you would see it, how you would know it works. No code, no form.
 2. **A trusted person starts it.** Opening the issue (as the owner, a member or a collaborator), adding the `factory` label, or commenting `/factory` starts a run. A stranger's issue starts nothing, because the factory runs code on your computer.
 3. **The runner picks it up.** The **self-hosted runner** is a small GitHub program on your computer (`runs-on: self-hosted` in `.github/workflows/factory.yml`). It holds a connection open to GitHub, like a game client to a game server, so GitHub never connects into your computer. Your computer must be on, with the runner running.
 4. **The runtime works in a private copy** (a Git *worktree* on branch `factory/issue-N`) and runs the stages below.
-5. **The workflow publishes.** If the run finished it pushes the branch, opens a **draft pull request** ("Closes #N"), comments on the issue with a table of what each stage did and cost, sets exactly one label (`factory: done`, `factory: needs info` or `factory: failed`), and starts the normal checks on the branch.
+5. **The workflow publishes.** If the run finished it pushes the branch, opens a **draft pull request** ("Closes #N"), comments on the issue with the measured facts (result, path, stage table of time and tokens, checks, changed and thrown-away files, code facts, the model's spec and summary, and on errors the end of the agent log), sets exactly one label (`factory: done`, `factory: needs info` or `factory: failed`), and starts the normal checks on the branch.
 6. **You review and merge** (or comment `/factory` to try again). Nothing merges itself. After a push to `main`, a failed issue gets another try on the new code, at most twice per issue (`.github/workflows/factory-retry.yml`).
 
 ### The stages
@@ -367,7 +371,7 @@ One setting, `FACTORY_AGENT`, picks what runs each stage:
 
 ### The model in Ollama mode: `qwen2.5-coder:14b`
 
-Every model call in the factory goes to **Ollama** on the runner's computer with the model **`qwen2.5-coder:14b`**, at temperature 0 (so the same issue gives the same result). It is free and offline, needs no key, and needs about 12 GB of memory (16 GB of RAM, random access memory, is a comfortable minimum) and a download of about 9 GB. The factory's own small agent loop (`factory-runtime/agent.ts`) talks to Ollama directly; no other agent program is involved. Before the first stage the runtime checks that Ollama is running and the model is pulled (`ollama pull qwen2.5-coder:14b`).
+When `FACTORY_AGENT=ollama`, every model call in the factory goes to **Ollama** on the runner's computer with the model **`qwen2.5-coder:14b`**, at temperature 0 (so the same issue gives the same result). It is free and offline, needs no key, and needs about 12 GB of memory (16 GB of RAM, random access memory, is a comfortable minimum) and a download of about 9 GB. The factory's own small agent loop (`factory-runtime/agent.ts`) talks to Ollama directly; no other agent program is involved. Before the first stage the runtime checks that Ollama is running and the model is pulled (`ollama pull qwen2.5-coder:14b`).
 
 ### Hosted models: Gemini, OpenAI and Grok
 
@@ -407,12 +411,14 @@ The Open Factory Spec has no place for what a small local model needs: it loops,
 | `repeated-call-nudge` | Repeating one tool call forever |
 | `installed-packages` | Inventing packages the project does not use |
 | `auto-retry` | An issue left failed when `main` has since changed |
+| `factory-agent` | Choosing the harness per run via `FACTORY_AGENT` (`claude` default, or `ollama`, `gemini`, `openai`, `grok`) and `x-claude-code` |
+| `first-launch` | Asking once at a terminal which model the factory should use when `FACTORY_AGENT` is unset, and saving it to `.env` |
 
 `factory/` itself is protected: the factory may never edit it. The spec files are checked against the spec's own JSON schemas in `factory-runtime/spec-schemas/` (copied unchanged).
 
 ## 10. What the factory can and cannot do today
 
-Be realistic: it is a 14-billion-parameter model on a laptop, not a senior engineer.
+The measurements below are from local Ollama mode (`qwen2.5-coder:14b`, a 14-billion-parameter model on a laptop, not a senior engineer). Claude mode (the default) is much stronger, though a human still reviews every draft pull request.
 
 - **Works:** a simple, one-place change described in plain language. Example: add a small `/health` address that returns `ok`. The factory writes the test, writes the code, and opens a passing draft pull request.
 - **Works with the spec stage (latest local results):** plain issue 50, written in plain words with no code, passes end to end now that triage writes a spec first.
@@ -439,30 +445,30 @@ data/              created at run time: lancedb/ and usage.jsonl (ignored by Git
 
 ## 12. Glossary
 
-- **Claude Code:** Anthropic's coding agent that runs in your terminal. In print mode (`claude -p`) it runs one task and prints the result. The factory uses it as its default mode, signed in with your subscription.
-- **FACTORY_AGENT:** the setting that picks what runs each stage: `claude` (default), `ollama`, `gemini`, `openai` or `grok`.
-- **Subscription (versus API billing):** a subscription is a monthly plan with usage limits, and Claude Code can sign in with it. API billing charges for each token and needs an API key. The factory uses the subscription only.
 - **Acceptance test:** the test the factory writes first. It fails before the feature exists and must pass after. Locked once written.
 - **API (application programming interface) key:** a secret password for an online service. Never commit it.
 - **Chunk:** a 500-character piece of a document, with a 100-character overlap on the next.
 - **CI (continuous integration):** the automatic checks GitHub runs on every pull request.
+- **Claude Code:** Anthropic's coding agent that runs in your terminal. In print mode (`claude -p`) it runs one task and prints the result. The factory uses it as its default mode, signed in with your subscription.
 - **Cosine similarity:** how closely two vectors point the same way.
 - **Draft pull request:** a proposed change nobody has merged yet.
 - **Embedding / vector:** a list of numbers (768 here) that represents the meaning of a text.
 - **Extension (`x-` key):** something we added to the Open Factory Spec.
+- **FACTORY_AGENT:** the setting that picks what runs each stage: `claude` (default), `ollama`, `gemini`, `openai` or `grok`.
 - **Flat search:** comparing the question with every stored vector exactly.
 - **Hallucination:** fluent but false text from a model.
 - **LLM (large language model):** a program that writes the text most likely to follow its input.
 - **Ollama:** a program that runs models on your own computer.
 - **OpenAI-compatible endpoint:** a web address that accepts the same chat requests as OpenAI's service (a list of messages and tools in, a reply and token counts out). Gemini and Grok offer one, so one piece of code can talk to all three.
-- **OTLP (OpenTelemetry protocol):** the standard way to send spans to a viewer.
+- **OTLP (OpenTelemetry Protocol):** the standard way to send spans to a viewer.
 - **Prompt:** the text sent to the model: rules, passages and question.
 - **RAG (retrieval-augmented generation):** find relevant passages, give them to the model, have it answer from them.
 - **Runner:** the small GitHub program on your computer that takes factory jobs.
 - **Span / trace:** one step of a request / the tree of all its steps.
-- **Stage:** one step of a factory run: triage (which also writes the spec), write-tests, implement, handoff.
 - **Spec (factory):** the plain description of each behavior (input, expected result, where to change it) that the triage stage writes from the ticket and facts gathered by code. Not to be confused with the Open Factory Spec.
-- **Temperature:** the model's randomness dial; we use 0.
+- **Stage:** one step of a factory run: triage (which also writes the spec), write-tests, implement, handoff.
+- **Subscription (versus API billing):** a subscription is a monthly plan with usage limits, and Claude Code can sign in with it. API billing charges for each token and needs an API key. The factory uses the subscription only.
+- **Temperature:** the model's randomness dial; we use 0 where the model accepts it.
 - **Token:** a piece of text about three quarters of a word long.
 - **Vector database:** a store that finds the vectors closest to a given one. We use LanceDB.
 - **Worktree:** a second working folder of the same Git repository, used so the factory never touches your own files.

@@ -1,8 +1,8 @@
 # Backlog: what is still open
 
-The owner's menu of future work for the Moonbeam Bakery Assistant, its monitoring and the factory. Only open items are listed; a built feature is deleted from here (the git history keeps it). Checked against the code and against the open GitHub issues and pull requests on 2026-12-17: there are no open issues and no open factory pull requests (60, read before edit, and 61, the spec stage, are merged). Nothing below is a promise.
+The owner's menu of future work for the Moonbeam Bakery Assistant, its monitoring and the factory. Only open items are listed; a built feature is deleted from here (the git history keeps it). Checked against the code and against the open GitHub issues and pull requests on 2026-12-18: there are no open issues and no open factory pull requests (pull requests 60 through 68 are merged: read-before-edit, spec stage rounds 1 and 2, documentation rewrites, hosted factory models, first-launch app model picker, Claude Code factory default, and tidy issue comments). Nothing below is a promise.
 
-Already built, so not listed: clickable sources (issue 22, pull request 59), the health check route (issue 50, pull request 53), Langfuse export and the OTLP (OpenTelemetry Protocol) exporter, the `npm run usage` token log, four answer providers, and automatic retry of failed factory issues.
+Already built, so not listed: clickable sources (issue 22, pull request 59), the health check route (issue 50, pull request 53), Langfuse export and the OTLP (OpenTelemetry Protocol) exporter, the `npm run usage` token log, six answer providers (Claude Code, Ollama, Gemini, OpenAI, Grok and Anthropic application programming interface (API)) with first-launch model selection, and automatic retry of failed factory issues.
 
 Tickets are plain-language GitHub issues (see [`factory-guide.md`](factory-guide.md)). For the words used here see the glossary in [`design/README.md`](design/README.md).
 
@@ -13,15 +13,15 @@ Tickets are plain-language GitHub issues (see [`factory-guide.md`](factory-guide
   - **Fits:** only allowed files, no dependency.
   - **Partly:** needs a human for one piece (a new setting in `.env.example`, a document change, a decision).
   - **Needs a dependency** or **Not yet** (an account, a key, another item first): a person must do the first step.
-- **Be honest about the model.** "Fits" means allowed, not easy. A small model (`qwen2.5-coder:14b`) built a one-place change from plain words, but a change across several files passed only with a code-like "Where to change it" section ([`design/factory.md`](design/factory.md) section 9). Prefer one item per ticket, and expect to add that section to a Medium or Large item.
+- **Be honest about the model.** "Fits" means allowed, not easy. The factory now defaults to Claude Code (`claude-opus-5-5`), which is much stronger, while in Ollama mode (`FACTORY_AGENT=ollama`, `qwen2.5-coder:14b`) a small local model built a one-place change from plain words but a change across several files passed only with a code-like "Where to change it" section ([`design/factory.md`](design/factory.md) section 9). Prefer one item per ticket, and in Ollama mode expect to add that section to a Medium or Large item.
 
 ## App
 
-| ID | Feature | What you would see | Size | Files it likely touches | Dependency? | Factory fit |
+| ID (identifier) | Feature | What you would see | Size | Files it likely touches | Dependency? | Factory fit |
 | --- | --- | --- | --- | --- | --- | --- |
 | A2 | Streaming answers | The answer appears word by word. `answerQuestion` must stay the single path | Large | `src/llm.ts` and `src/providers/*`, `src/answer.ts`, `src/server.ts`, `public/index.html` | No | Fits, but large |
 | A3 | Chat history | Earlier questions are remembered, so "and on Sunday?" makes sense. Needs a decision: how much history, and does it change the search? | Large | `src/answer.ts`, `src/prompt.ts`, `src/server.ts`, `src/types.ts`, `public/index.html` | No | Partly (decision) |
-| A4 | PDF upload | A person uploads a PDF on the page and asks about it. Builds on D1 | Large | `src/server.ts`, `src/ingest.ts`, `src/store.ts`, `public/index.html` | Yes (a PDF reader) | Needs a dependency |
+| A4 | PDF (Portable Document Format) upload | A person uploads a PDF on the page and asks about it. Builds on D1 | Large | `src/server.ts`, `src/ingest.ts`, `src/store.ts`, `public/index.html` | Yes (a PDF reader) | Needs a dependency |
 | A5 | Allergen filter | A customer picks an allergen and answers never recommend items with it. A health promise: it must fail safe ("ask the staff") and never claim certainty the documents do not give | Medium | `src/answer.ts`, `src/prompt.ts`, `src/store.ts`, `bakery-docs/menu.md` (mark allergens), `public/index.html` | No | Partly (document change and a decision) |
 
 ## Search and answer quality
@@ -54,7 +54,7 @@ Today `ask` takes only the question (`src/ask.ts` joins its arguments). Each opt
 | C3 | `--model` | Choose the answering model | Small | No | Fits |
 | C4 | `--filter` | Limit the search to some documents. The meaning needs an owner decision | Medium | No | Fits once decided |
 | C5 | `--show-context` | Print the passages the model was given | Small | No | Fits |
-| C6 | `--json` | Print the answer and sources as JSON | Small | No | Fits |
+| C6 | `--json` | Print the answer and sources as JSON (JavaScript Object Notation) | Small | No | Fits |
 | C7 | `--stream` | Print the answer as it is written. After A2 | Medium | No | Fits |
 
 ## Monitoring
@@ -73,7 +73,7 @@ From [`design/monitoring.md`](design/monitoring.md). Never put vectors, keys or 
 
 | ID | Item | Why | Notes |
 | --- | --- | --- | --- |
-| F1 | Make a plain multi-file ticket pass the spec stage | Issue 22 passed only with a code-like "Where to change it" section. With the spec stage (pull request 61), plain issue 50 passes, but plain issue 22 fails at write-tests: the test writer asserts error messages the issue never states ("Passage not found", "Missing id parameter", "Method not allowed"), which `acceptance-test-matches-spec` catches, so implement never runs. The spec is also vague about where to change the code and leaves out the chat page and the database lookup | The main open problem: a better spec (all files involved, and no invented messages), then run issue 22 again with its plain text |
+| F1 | Make a plain multi-file ticket pass the spec stage in Ollama mode | Issue 22 passed in Ollama mode only with a code-like "Where to change it" section. After spec stage round 2 (pull request 64: `spec-aim` check, copyable test fix, deduplicated facts), plain issue 50 passes end to end, and plain issue 22 now passes `write-tests` in Ollama mode (`qwen2.5-coder:14b`) before failing at `implement` (default Claude Code mode passes plain issue 22) | The main open problem for local Ollama mode: help a small local model turn the aimed spec into a passing `implement` stage, then run issue 22 again with its plain text |
 | F2 | Enforce the `networkPolicy` | `factory.yaml` lists hosts but nothing blocks others | Needs a design |
 | F3 | Scorers and benchmarks from the spec | Grade finished runs, replay tasks at fixed commits, to measure the factory | Refused today (`support.ts`) |
 | F4 | Factory traces in Langfuse | The run trace is already recorded; sending it needs the same keys as the app | Small |
