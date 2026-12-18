@@ -8,6 +8,8 @@ export const TOP_K = 3;
 export const MAX_QUESTION_LENGTH = 500;
 export const DEFAULT_PORT = 2253;
 export const HOST = "127.0.0.1";
+/** What answers when `LLM_PROVIDER` is empty (it runs Claude Code on the user's own Claude subscription). */
+export const DEFAULT_PROVIDER: ProviderName = "claude";
 
 export interface Settings {
   /** Which LLM (large language model) provider to use: the `LLM_PROVIDER` setting. */
@@ -21,9 +23,11 @@ export interface Settings {
   geminiApiKey: string | undefined;
   openaiApiKey: string | undefined;
   anthropicApiKey: string | undefined;
+  xaiApiKey: string | undefined;
   geminiBaseUrl: string;
   openaiBaseUrl: string;
   anthropicBaseUrl: string;
+  xaiBaseUrl: string;
   ollamaHost: string;
   docsDir: string;
   dbPath: string;
@@ -39,6 +43,12 @@ export interface Settings {
   /** Any OTLP endpoint (Grafana Cloud), on only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. */
   otlp: OtlpOptions | undefined;
 }
+
+/** Providers that answer but cannot make vectors use this one for search unless `EMBED_PROVIDER` says otherwise (it was the default before Claude and Grok were added). */
+const DEFAULT_EMBED_PROVIDER: Partial<Record<ProviderName, ProviderName>> = {
+  claude: "gemini",
+  grok: "gemini",
+};
 
 const quoted = (names: string[]) =>
   names
@@ -84,15 +94,16 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       "MODEL_PROVIDER was renamed to LLM_PROVIDER. Rename it in your .env file or environment (the values stay the same).",
     );
   }
-  const provider = trimmed(env.LLM_PROVIDER) ?? "gemini";
+  const provider = trimmed(env.LLM_PROVIDER) ?? DEFAULT_PROVIDER;
   if (!(PROVIDER_NAMES as string[]).includes(provider)) {
     throw new Error(`LLM_PROVIDER must be ${quoted(PROVIDER_NAMES)}, got "${provider}".`);
   }
-  const embedProvider = trimmed(env.EMBED_PROVIDER) ?? provider;
+  const embedProvider =
+    trimmed(env.EMBED_PROVIDER) ?? DEFAULT_EMBED_PROVIDER[provider as ProviderName] ?? provider;
   if (!(EMBED_PROVIDER_NAMES as string[]).includes(embedProvider)) {
     throw new Error(
-      embedProvider === "anthropic"
-        ? "Claude has no embedding model, so another provider must turn documents into numbers for search. Add EMBED_PROVIDER=gemini, EMBED_PROVIDER=openai or EMBED_PROVIDER=ollama to your .env file."
+      ["anthropic", "claude", "grok"].includes(embedProvider)
+        ? `${embedProvider === "grok" ? "Grok" : "Claude"} has no embedding model, so another provider must turn documents into numbers for search. Add EMBED_PROVIDER=gemini, EMBED_PROVIDER=openai or EMBED_PROVIDER=ollama to your .env file.`
         : `EMBED_PROVIDER must be ${quoted(EMBED_PROVIDER_NAMES)}, got "${embedProvider}".`,
     );
   }
@@ -133,9 +144,11 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     geminiApiKey: trimmed(env.GEMINI_API_KEY),
     openaiApiKey: trimmed(env.OPENAI_API_KEY),
     anthropicApiKey: trimmed(env.ANTHROPIC_API_KEY),
+    xaiApiKey: trimmed(env.XAI_API_KEY),
     geminiBaseUrl: url(env.GEMINI_BASE_URL, "https://generativelanguage.googleapis.com/v1beta"),
     openaiBaseUrl: url(env.OPENAI_BASE_URL, "https://api.openai.com/v1"),
     anthropicBaseUrl: url(env.ANTHROPIC_BASE_URL, "https://api.anthropic.com/v1"),
+    xaiBaseUrl: url(env.XAI_BASE_URL, "https://api.x.ai/v1"),
     ollamaHost: (env.OLLAMA_HOST ?? "http://localhost:11434").replace(/\/+$/, ""),
     docsDir: resolve(env.DOCS_DIR ?? "bakery-docs"),
     dbPath,

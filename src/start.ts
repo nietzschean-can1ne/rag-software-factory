@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { HOST, loadSettings } from "./config.ts";
+import { chooseModelOnFirstLaunch } from "./first-launch.ts";
 import { ingest } from "./ingest.ts";
 import { assertLlmReady } from "./llm.ts";
 import { openBrowser } from "./open-browser.ts";
@@ -8,6 +10,14 @@ import { startTelemetry } from "./telemetry.ts";
 import { setUsageCommand } from "./usage.ts";
 
 async function main(): Promise<void> {
+  // The same .env that `npm start` loads (the current folder).
+  await chooseModelOnFirstLaunch(
+    process.env,
+    resolve(".env"),
+    process.stdin,
+    process.stdout,
+    Boolean(process.stdin.isTTY),
+  );
   const settings = loadSettings();
   assertLlmReady(settings);
   const shutdownTelemetry = startTelemetry(settings);

@@ -190,6 +190,7 @@ describe("Anthropic with another provider for search", () => {
     await ingest(settings);
     // Same embed provider and model, different answer provider: the database still matches.
     const geminiOnly = loadSettings({
+      LLM_PROVIDER: "gemini", // the default answer provider is now Claude
       GEMINI_API_KEY: "g-key",
       GEMINI_BASE_URL: gemini.url,
       DB_PATH: settings.dbPath,

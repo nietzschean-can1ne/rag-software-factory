@@ -24,6 +24,7 @@ beforeAll(async () => {
   ollama = await startFakeOllama();
   tmp = await mkdtemp(join(tmpdir(), "bakery-gemini-"));
   settings = loadSettings({
+    LLM_PROVIDER: "gemini", // the default answer provider is now Claude
     GEMINI_API_KEY: KEY,
     GEMINI_BASE_URL: gemini.url,
     DB_PATH: join(tmp, "db"),
@@ -42,11 +43,11 @@ beforeEach(() => {
 });
 
 describe("settings", () => {
-  it("defaults to Gemini and rejects unknown providers", () => {
-    expect(loadSettings({}).provider).toBe("gemini");
+  it("defaults to Claude and rejects unknown providers", () => {
+    expect(loadSettings({}).provider).toBe("claude");
     expect(loadSettings({ LLM_PROVIDER: "ollama" }).provider).toBe("ollama");
     expect(() => loadSettings({ LLM_PROVIDER: "mistral" })).toThrow(
-      /LLM_PROVIDER must be "gemini", "openai", "anthropic" or "ollama", got "mistral"/,
+      /LLM_PROVIDER must be "gemini", "openai", "anthropic", "claude", "grok" or "ollama", got "mistral"/,
     );
   });
 
@@ -127,7 +128,11 @@ describe("Gemini answers", () => {
 
 describe("missing key", () => {
   it("is explained when asking, ingesting and starting", async () => {
-    const env = appEnv({ DB_PATH: join(tmp, "nokey"), GEMINI_BASE_URL: gemini.url });
+    const env = appEnv({
+      LLM_PROVIDER: "gemini",
+      DB_PATH: join(tmp, "nokey"),
+      GEMINI_BASE_URL: gemini.url,
+    });
     for (const script of [["src/ingest.ts"], ["src/ask.ts", "hi"], ["src/start.ts"]]) {
       const result = await runNode(script, env);
       expect(result.code).toBe(1);
