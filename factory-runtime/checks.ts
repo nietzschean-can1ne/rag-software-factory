@@ -10,8 +10,10 @@ import {
   acceptanceTestOnly,
   lockedTestUnchanged,
 } from "./extensions/acceptance-test.ts";
+import type { CodeFacts } from "./extensions/code-facts.ts";
 import { filesChanged } from "./extensions/files-changed.ts";
 import { protectedPaths } from "./extensions/protected-paths.ts";
+import { specAim } from "./extensions/spec-aim.ts";
 import { tokenBudget } from "./extensions/token-budget.ts";
 import { commandGate, trimOutput } from "./gates.ts";
 import { type ChangedFile, checkDiff } from "./guard.ts";
@@ -28,6 +30,7 @@ export const CHECK_NAMES = [
   "acceptance-test-only",
   "acceptance-test-is-real",
   "acceptance-test-matches-spec",
+  "spec-aim",
   "acceptance-test-fails",
   "protected-paths",
   "locked-test-unchanged",
@@ -51,6 +54,8 @@ export interface CheckContext {
   /** The ticket text and the spec the first stage wrote: what "acceptance-test-matches-spec" compares the test with. */
   ticketText?: string;
   spec?: string;
+  /** The facts the code found (spec stage only), for "spec-aim". */
+  facts?: CodeFacts;
   /** The stage's name, for messages. */
   stage?: string;
   /** What the stage's agent calls have used so far (all attempts); null when the program did not say. */
@@ -83,6 +88,7 @@ const CHECKS: Record<CheckName, (ctx: CheckContext) => Promise<Omit<CommandResul
   "acceptance-test-only": acceptanceTestOnly,
   "acceptance-test-is-real": acceptanceTestIsReal,
   "acceptance-test-matches-spec": acceptanceMatchesSpec,
+  "spec-aim": specAim,
   "acceptance-test-fails": acceptanceTestFails,
   "protected-paths": protectedPaths,
   "locked-test-unchanged": lockedTestUnchanged,

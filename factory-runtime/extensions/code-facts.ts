@@ -40,8 +40,14 @@ export interface CodeFacts {
   files: { path: string; functions: FunctionFact[] }[];
   /** Files whose full content is in the prompt, most relevant first. */
   fullFiles: { path: string; content: string }[];
+  /** Every test outside test/acceptance/ that pins an exported function's exact output. */
   pinned: PinnedFact[];
+  /** The files the ticket's words point at; only their functions and warnings are listed in full. */
+  relevant: string[];
 }
+
+/** How many files the ticket may point at; the rest are listed by path only. */
+const MAX_RELEVANT_FILES = 6;
 
 const SOURCE_DIRS = ["src", "public"];
 const SKIPPED = new Set(["node_modules", ".git", "dist"]);
@@ -185,42 +191,39 @@ export function gatherCodeFacts(root: string, ticket: string): CodeFacts {
 
   // Full files, most relevant first, while they fit after the signatures.
   const fullFiles: CodeFacts["fullFiles"] = [];
-  let room = FACTS_CHAR_BUDGET - Math.min(signatureText(files).length, SIGNATURES_CHAR_BUDGET);
+  let room = FACTS_CHAR_BUDGET - Math.min(signatureText(files, []).length, SIGNATURES_CHAR_BUDGET);
   for (const path of rankFiles(contents, ticket)) {
     const content = contents.get(path) as string;
     if (content.length > room) continue;
     fullFiles.push({ path, content });
     room -= content.length;
   }
-  return { files, fullFiles, pinned: pinnedTests(root, files) };
+  const relevant = rankFiles(contents, ticket).slice(0, MAX_RELEVANT_FILES);
+  return { files, fullFiles, pinned: pinnedTests(root, files), relevant };
 }
 
-function signatureText(files: CodeFacts["files"]): string {
+function signatureText(files: CodeFacts["files"], relevant: string[]): string {
   return files
-    .map((file) =>
-      file.functions.length > 0
+    .map((file) => {
+      if (!relevant.includes(file.path)) return `- ${file.path}`;
+      return file.functions.length > 0
         ? `- ${file.path}\n${file.functions.map((fn) => `    ${fn.signature}`).join("\n")}`
-        : `- ${file.path} (no exported functions)`,
-    )
+        : `- ${file.path} (no exported functions)`;
+    })
     .join("\n");
 }
 
 /** The signatures, cut to their budget (a project with very many functions is cut, not overflowed). */
-function boundedSignatures(files: CodeFacts["files"]): string {
-  const text = signatureText(files);
+function boundedSignatures(facts: Pick<CodeFacts, "files" | "relevant">): string {
+  const text = signatureText(facts.files, facts.relevant);
   return text.length <= SIGNATURES_CHAR_BUDGET
     ? text
     : `${text.slice(0, SIGNATURES_CHAR_BUDGET)}\n    ... (cut: the list is too long)`;
 }
 
-function pinnedText(pinned: PinnedFact[]): string {
-  if (pinned.length === 0) return "- None found.";
-  return pinned
-    .map(
-      (p) =>
-        `- Do not change the output of \`${p.functionName}\` (${p.file}): test ${p.testFile} "${p.testName}" checks its exact output.`,
-    )
-    .join("\n");
+/** The warnings for the files the ticket points at, one line per function. */
+function pinnedText(facts: CodeFacts): string {
+  return pinnedReportText(facts.pinned.filter((p) => facts.relevant.includes(p.file)));
 }
 
 /** The facts as the spec stage's prompt shows them: the map, the warnings and the files themselves. */
@@ -230,8 +233,8 @@ export function factsForPrompt(facts: CodeFacts): string {
     .join("\n\n");
   return [
     "## Facts the factory found in the code (built by code, not by a model: they are correct)",
-    `### Source files and their exported functions\n${boundedSignatures(facts.files)}`,
-    `### Existing tests that check exact output\n${pinnedText(facts.pinned)}`,
+    `### Source files and their exported functions\n${boundedSignatures(facts)}`,
+    `### Existing tests that check exact output\n${pinnedText(facts)}`,
     full ? `### Full content of the files this ticket most likely changes\n${full}` : "",
   ]
     .filter(Boolean)
@@ -286,7 +289,7 @@ export function factsForReport(facts: ReportFacts, changedFiles: readonly string
   const listed = facts.givenFiles.map((path) => `\`${path}\``).join(", ");
   return [
     "**Facts the factory found in the code** (built by the factory, not by the model)",
-    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures(files)}\n\n${pinnedReportText(pinned)}\n\n</details>`,
+    `<details>\n<summary>Source files, exported functions and tests that pin exact output</summary>\n\n${boundedSignatures({ files, relevant: files.map((file) => file.path) })}\n\n${pinnedReportText(pinned)}\n\n</details>`,
     listed ? `Files given to the spec stage in full: ${listed}.` : "",
   ]
     .filter(Boolean)

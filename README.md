@@ -395,7 +395,8 @@ The Open Factory Spec has no place for what a small local model needs: it loops,
 | `files-changed` | A stage that "finishes" without changing any file |
 | `acceptance-test` | A test that does not compile, tests nothing, already passes, or touches other files |
 | `code-facts` | A small model that cannot explore the code. With no model involved, code lists the files in `src/` and `public/` with their exported functions, copies in full the files the ticket's words point at, and finds the existing tests that check a function's exact output. The triage model writes its spec from these facts, so it cannot invent files or libraries |
-| `acceptance-matches-spec` | A test that asserts an exact message or status code that is in neither the issue nor the spec (invented). The stage gets one more try with the text named, then fails |
+| `acceptance-matches-spec` | A test that asserts an exact message or status code that is in neither the issue nor the spec (invented). The stage gets one more try; the message names each invented text and gives the line to write instead (a status check or `toBeDefined()`, or the strings the issue does state), then it fails |
+| `spec-aim` | A spec whose "Where to change it" line names no file and function, points at a function a test pins to its exact output, or misses a place the issue names (the chat page, the route, the database lookup). Triage gets one repair turn with the exact problem; if the spec is still wrong the run goes on and the comment says so (it never fails the run alone) |
 | `compile-gate` | An acceptance test that does not even compile |
 | `protected-paths` | Edits outside `src/**`, `public/**` and new test files |
 | `syntax-gate` | A `.ts` file left unparseable after an edit |
@@ -415,7 +416,7 @@ Be realistic: it is a 14-billion-parameter model on a laptop, not a senior engin
 
 - **Works:** a simple, one-place change described in plain language. Example: add a small `/health` address that returns `ok`. The factory writes the test, writes the code, and opens a passing draft pull request.
 - **Works with the spec stage (latest local results):** plain issue 50, written in plain words with no code, passes end to end now that triage writes a spec first.
-- **Still fails:** plain issue 22, a change across several files. It stops at **write-tests**, because the test writer asserts error messages it invented. Before the spec stage, issue 22 passed only when the ticket included a code-like **"Where to change it"** section naming the files and functions; the spec stage is meant to write that section itself, but it does not yet do so well enough for this issue.
+- **Still fails:** plain issue 22, a change across several files. It now gets past **write-tests** (the check gives the model the exact line to write instead of invented error strings), then stops at **implement** on a small local model. Before the spec stage, issue 22 passed only when the ticket included a code-like **"Where to change it"** section naming the files and functions; the spec stage is meant to write that section itself, but a small local model does not yet aim it well enough for this issue.
 - **Cannot be relied on:** large or vague tickets, anything that needs design judgment, and changes outside `src/**`, `public/**` and new tests (docs, workflows and `factory/` are off limits by design).
 - **Always:** a human reads the draft pull request. Passing checks mean the code compiles, lints and passes its tests, not that it is what you wanted.
 

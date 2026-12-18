@@ -13,7 +13,7 @@ Write `ready` on the first line alone. Then write the spec, in this form, in pla
 ### Behavior 1: <short name>
 - Input: <what the person or caller sends>
 - Expected result: <what they get back; use an exact status code or message only if the ticket states it, copied word for word>
-- Where to change it: <file and function from the facts, for example "src/server.ts, the function that handles requests">
+- Where to change it: <a file path and a function from the facts, for example "src/server.ts, `createAppServer`"; never only a description such as "the function that handles requests">
 ### Behavior 2: ...
 ### Do not change
 - <each function the facts say a test checks exactly, and why; leave this out if there are none>
@@ -24,4 +24,6 @@ Write `ready` on the first line alone. Then write the spec, in this form, in pla
 Rules for the spec:
 - Use only file and function names that appear in the facts. Never invent a library, a function or a file.
 - Never invent an exact message or status code. If the ticket does not state one, write what the result must mean (for example "an error status in the 400s with a short message"), or ask a question instead.
+- Cover every place the ticket names: the route, the chat page (`public/index.html`), a lookup in the store, each with its own "Where to change it" line.
+- Never point at a function the facts say a test checks exactly; change another function, or add a new one.
 - One behavior per thing the ticket asks for; keep every line short.
