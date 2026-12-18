@@ -45,7 +45,7 @@ docs/               these documents, the guide and the backlog
 
 | Setting | Meaning |
 | --- | --- |
-| `LLM_PROVIDER` | `gemini` (default), `openai`, `anthropic` or `ollama`: who writes answers |
+| `LLM_PROVIDER` | `claude` (default), `ollama`, `gemini`, `openai`, `grok` or `anthropic`: who writes answers (asked once on first launch) |
 | `EMBED_PROVIDER` | Who makes vectors; defaults to `LLM_PROVIDER`; required with `anthropic` |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Keys, each sent only to its own company |
 | `LLM_MODEL`, `LLM_EMBED_MODEL` | Override the default models |

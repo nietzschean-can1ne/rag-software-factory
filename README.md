@@ -10,7 +10,7 @@ It is a teaching project. Every part is small enough to read in one sitting, and
 2. [The tools, and why we chose each](#2-the-tools-and-why-we-chose-each)
 3. [How the app works, step by step](#3-how-the-app-works-step-by-step)
 4. [Install and run](#4-install-and-run)
-5. [Choosing a provider: Gemini, Ollama and the others](#5-choosing-a-provider-gemini-ollama-and-the-others)
+5. [Choosing a model: Claude, Ollama and the others](#5-choosing-a-model-claude-ollama-and-the-others)
 6. [Settings](#6-settings)
 7. [Seeing inside: tracing](#7-seeing-inside-tracing)
 8. [Tests and checks](#8-tests-and-checks)
@@ -51,9 +51,9 @@ Two more terms you will meet: a **prompt** is the whole text we send the model (
 | **Node's built-in `http` module** | The web server (`src/server.ts`, under 200 lines) | There is nothing to learn but the real mechanics of a web request. A framework (Express, Fastify) is a sensible later step, not a prerequisite |
 | **Plain HTML and JavaScript** (`public/index.html`) | The chat page | No build step and no framework |
 | **LanceDB** (`@lancedb/lancedb`) | The vector database | It runs inside our own program and keeps its data in one folder (`data/lancedb`). Chroma, Qdrant and Weaviate need a separate server; PostgreSQL with pgvector needs a database server; Pinecone needs an account. For about a dozen chunks a JSON file would also work, but it would teach nothing about real vector databases |
-| **Gemini** (default) | Makes embeddings (`gemini-embedding-001`) and answers (`gemini-3.5-flash-lite`) | Free key, nothing to download |
+| **Gemini** | Makes the embeddings (`gemini-embedding-001`) when Claude or Grok answers, and can answer itself (`gemini-3.5-flash-lite`) | Free key, nothing to download |
 | **Ollama** (optional) | Runs models on your own computer: `nomic-embed-text` for embeddings, `llama3.2` for answers | Offline, private, free, no key. The factory also uses it |
-| **OpenAI and Claude** (optional) | More choices of provider | They show that adding a provider is one small file. Claude cannot make embeddings, so it needs another provider for search |
+| **Claude** (default), **OpenAI** and **Grok** | Choices for the model that answers | They show that adding a provider is one small file. Claude and Grok cannot make embeddings, so another provider (Gemini unless you say otherwise) makes the vectors for search |
 | **OpenTelemetry** | Records a trace of each request (the steps and how long each took) | The open standard for tracing. Our spans can go to the terminal, to Langfuse, or to Grafana Cloud without a vendor library |
 | **Langfuse** and **Grafana Cloud** (optional) | Dashboards for the traces | Langfuse understands model calls (prompts, answers, token counts); Grafana is a general trace viewer |
 | **Vitest** | The fast, offline unit tests (`npm run test:unit`) | Quick, TypeScript works out of the box. Tests talk to pretend model servers in `test/helpers/`, so they need no key and no internet |
@@ -87,7 +87,7 @@ With the shipped documents this makes about a dozen chunks. `npm start` ingests 
  LanceDB, cosine search over every chunk  ->  the 3 closest chunks, each with a score
         |  3. buildPrompt (src/prompt.ts): rules + [1] [2] [3] passages + question
         v
- the answer model, temperature 0   ->  "The Comet Croissant costs $4.50. [1]"
+ the answer model (the one you picked: Claude by default)   ->  "The Comet Croissant costs $4.50. [1]"
         |  4. package: answer text + the source of each passage
         v
  { answer, sources: [{ id: "menu.md#0", score: 0.712, url: "/api/passage?id=menu.md%230" }] }
@@ -116,7 +116,7 @@ With the shipped documents this makes about a dozen chunks. `npm start` ingests 
 
 You need **Node.js 26 or newer** and **Git**. LanceDB ships ready-made binaries for Windows, Linux and Apple Silicon Macs, but not for Intel Macs, so use one of those.
 
-First get a free key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API key** and copy it. (Prefer no key? Skip to the Ollama option in section 5.)
+First get a free Gemini key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API key** and copy it. It makes the number lists (embeddings) used for search, whichever model answers. The first `npm start` then asks which model answers questions (Claude is the default and uses your Claude subscription; see section 5). Prefer no key at all? Choose Ollama in section 5.
 
 ### Windows (PowerShell)
 
@@ -179,18 +179,44 @@ Try: *How much is a Comet Croissant?*, *What is the Wi-Fi password?*, *Who found
 | `npm run usage` | Tokens this app used today and in the last 28 days, per model (`-- --days 7` changes the window) |
 | `npm run verify` | typecheck, lint, test and build in one go |
 
-## 5. Choosing a provider: Gemini, Ollama and the others
+## 5. Choosing a model: Claude, Ollama and the others
 
-Set `LLM_PROVIDER` in `.env`. After changing it, run `npm run ingest` again, because each provider's embeddings are incompatible.
+The first time `npm start` runs in a terminal, it asks once which model should answer questions:
+
+```text
+Which model should answer questions? 1) Claude (default) 2) Ollama 3) Gemini 4) OpenAI 5) Grok
+```
+
+Press Enter for Claude, or type a number (or a name). The answer is saved as `LLM_PROVIDER=...` in your `.env` file and the question is never asked again. When there is no terminal to answer (a test, or CI (continuous integration)), the app does not ask and uses Claude.
+
+To change your mind later, edit `LLM_PROVIDER` in `.env` (or empty it to be asked again). Only the model that **answers** changes. The model that turns text into numbers for search is chosen separately by `EMBED_PROVIDER`.
+
+| Choice (`LLM_PROVIDER`) | Cost | What you need |
+| --- | --- | --- |
+| `claude` (default) | Included in a Claude subscription (Pro or Max); no per-question charge | Install [Claude Code](https://code.claude.com/docs/en/overview) and sign in once by running `claude`. No key |
+| `ollama` | Free | Ollama installed with its models downloaded (see below). Works offline, no key |
+| `gemini` | Free tier with limits | `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey) |
+| `openai` | Paid, prepaid credits | `OPENAI_API_KEY` |
+| `grok` | Paid, prepaid credits | `XAI_API_KEY` from [console.x.ai](https://console.x.ai) |
+
+`claude` runs `claude -p` (Claude Code in its non-interactive "print" mode) with the same prompt every provider gets, no tools, and the model `claude-opus-5-5`. The app removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from that process, so it always uses your subscription and can never bill an API (application programming interface) account per token. If `claude` is not installed or not signed in, the app says so in one line and names the other choices. (`anthropic` is still available for people who do have a Claude API key.)
+
+**Which model makes the embeddings when Claude answers?** Claude has no embedding model, so the vectors for search come from Gemini (`gemini-embedding-001`), and you need a `GEMINI_API_KEY` (free). The same applies to Grok. To use something else, set `EMBED_PROVIDER=openai` or `EMBED_PROVIDER=ollama` (for example, `LLM_PROVIDER=claude` with `EMBED_PROVIDER=ollama` keeps your documents' vectors on your own computer).
+
+After changing the embedding provider, run `npm run ingest` again, because each provider's embeddings are incompatible. Changing only the answering model needs no new ingest.
+
+More details per provider:
 
 | `LLM_PROVIDER` | Key | Cost | Models used by default |
 | --- | --- | --- | --- |
-| `gemini` (default) | `GEMINI_API_KEY` | Free tier (rate limits, no credit card) | `gemini-embedding-001`, `gemini-3.5-flash-lite` |
+| `claude` (default) | none (your Claude subscription) | Subscription | `claude-opus-5-5` (answers only) |
+| `gemini` | `GEMINI_API_KEY` | Free tier (rate limits, no credit card) | `gemini-embedding-001`, `gemini-3.5-flash-lite` |
 | `ollama` | none | Free, runs offline | `nomic-embed-text`, `llama3.2` |
 | `openai` | `OPENAI_API_KEY` | Prepaid credits | `text-embedding-3-small`, `gpt-6-luna` |
-| `anthropic` (Claude) | `ANTHROPIC_API_KEY` | Prepaid credits | `claude-haiku-5-5` (answers only) |
+| `grok` | `XAI_API_KEY` | Prepaid credits | `grok-4.7` (answers only) |
+| `anthropic` (the Claude API) | `ANTHROPIC_API_KEY` | Prepaid credits | `claude-haiku-5-5` (answers only) |
 
-A claude.ai or ChatGPT subscription is **not** an API account: the API is billed separately. Claude makes no embeddings, so with `LLM_PROVIDER=anthropic` you must also set `EMBED_PROVIDER=gemini`, `openai` or `ollama`. `LLM_MODEL` and `LLM_EMBED_MODEL` override the default models.
+A ChatGPT subscription is **not** an API account: the API is billed separately. With `LLM_PROVIDER=anthropic` you must also set `EMBED_PROVIDER=gemini`, `openai` or `ollama`. `LLM_MODEL` and `LLM_EMBED_MODEL` override the default models.
 
 ### Gemini versus Ollama: the tradeoff
 
@@ -216,9 +242,9 @@ Settings are environment variables; the app also reads a `.env` file. [`.env.exa
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `anthropic` or `ollama` |
-| `EMBED_PROVIDER` | same as `LLM_PROVIDER` | Which provider makes the vectors (required for `anthropic`) |
-| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Secrets; set the one you need |
+| `LLM_PROVIDER` | empty: `npm start` asks once; without a terminal, `claude` | `claude`, `ollama`, `gemini`, `openai`, `grok` or `anthropic` (the Claude API) |
+| `EMBED_PROVIDER` | same as `LLM_PROVIDER`; `gemini` for `claude` and `grok` | Which provider makes the vectors (required for `anthropic`) |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Secrets; set the one you need (`claude` needs none) |
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama runs |
 | `PORT` | `2253` | Web server port |
 | `NO_OPEN` | unset | Set to any value to stop `npm start` opening a browser |
