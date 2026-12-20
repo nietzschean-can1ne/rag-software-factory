@@ -4,7 +4,7 @@ import { chunkText } from "./chunk.ts";
 import { CHUNK_OVERLAP, CHUNK_SIZE, loadSettings, type Settings } from "./config.ts";
 import { AppError } from "./errors.ts";
 import { embed } from "./llm.ts";
-import { type StoredChunk, writeChunks, writeIndexInfo } from "./store.ts";
+import { removeIndexInfo, type StoredChunk, writeChunks, writeIndexInfo } from "./store.ts";
 import { startTelemetry, withSpan } from "./telemetry.ts";
 import { setUsageCommand } from "./usage.ts";
 
@@ -42,6 +42,7 @@ export async function ingest(settings: Settings): Promise<{ files: number; chunk
         400,
       );
     }
+    await removeIndexInfo(settings.dbPath);
     await withSpan("lancedb.write", { "rag.chunks": rows.length }, () =>
       writeChunks(settings.dbPath, rows),
     );

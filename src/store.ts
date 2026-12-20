@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as lancedb from "@lancedb/lancedb";
 import type { Settings } from "./config.ts";
@@ -55,6 +55,11 @@ const describe = (info: IndexInfo) =>
 
 function currentInfo(settings: Settings, dimensions: number): IndexInfo {
   return { ...embedderOf(settings), dimensions };
+}
+
+/** Deletes the record of which model built the chunks. Call before `writeChunks`, so a crash never leaves old info beside new chunks. */
+export async function removeIndexInfo(dbPath: string): Promise<void> {
+  await rm(join(dbPath, INFO_FILE), { force: true });
 }
 
 /** Records, next to the chunks, which provider and model built them. Call after `writeChunks`. */

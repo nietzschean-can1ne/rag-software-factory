@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** One model call, as one line of `data/usage.jsonl`. Token counts are `null` when the provider gave none: never a guess. */
@@ -16,6 +16,36 @@ export interface UsageRecord {
 
 let currentCommand = "other";
 
+/** Usage lines older than this many days are dropped from the log. */
+export const USAGE_KEEP_DAYS = 90;
+
+/** Log files already trimmed by this process, so each is trimmed once, before its first append. */
+const trimmed = new Set<string>();
+
+/**
+ * Drops lines older than `USAGE_KEEP_DAYS`. Unreadable lines are kept as they are (never lost by a trim).
+ * Writes a temporary file and renames it over the log, so a crash never loses the whole log.
+ */
+export async function trimUsageLog(logPath: string, now: Date = new Date()): Promise<void> {
+  let text: string;
+  try {
+    text = await readFile(logPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const cutoff = now.getTime() - USAGE_KEEP_DAYS * 24 * 60 * 60 * 1000;
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const kept = lines.filter((line) => {
+    const record = parseRecord(line);
+    return !record || Date.parse(record.time) >= cutoff;
+  });
+  if (kept.length === lines.length) return;
+  const temp = `${logPath}.tmp`;
+  await writeFile(temp, kept.length > 0 ? `${kept.join("\n")}\n` : "");
+  await rename(temp, logPath);
+}
+
 /** Each command (`ask`, `ingest`, `start`) says who it is once, so every logged call carries it. */
 export function setUsageCommand(command: "server" | "ask" | "ingest"): void {
   currentCommand = command;
@@ -29,6 +59,10 @@ export async function recordUsage(
   const record: UsageRecord = { time: new Date().toISOString(), ...call, command: currentCommand };
   try {
     await mkdir(dirname(logPath), { recursive: true });
+    if (!trimmed.has(logPath)) {
+      trimmed.add(logPath);
+      await trimUsageLog(logPath);
+    }
     await appendFile(logPath, `${JSON.stringify(record)}\n`);
   } catch (error) {
     console.warn(
