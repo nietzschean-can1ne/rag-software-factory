@@ -8,8 +8,8 @@ export const TOP_K = 3;
 export const MAX_QUESTION_LENGTH = 500;
 export const DEFAULT_PORT = 2253;
 export const HOST = "127.0.0.1";
-/** What answers when `LLM_PROVIDER` is empty (it runs Claude Code on the user's own Claude subscription). */
-export const DEFAULT_PROVIDER: ProviderName = "claude";
+/** What answers when `LLM_PROVIDER` is empty (Google Gemini, using a free key from Google AI (artificial intelligence) Studio). */
+export const DEFAULT_PROVIDER: ProviderName = "gemini";
 
 export interface Settings {
   /** Which LLM (large language model) provider to use: the `LLM_PROVIDER` setting. */
@@ -44,7 +44,7 @@ export interface Settings {
   otlp: OtlpOptions | undefined;
 }
 
-/** Providers that answer but cannot make vectors use this one for search unless `EMBED_PROVIDER` says otherwise (it was the default before Claude and Grok were added). */
+/** Providers that answer but cannot make vectors use Gemini for search unless `EMBED_PROVIDER` says otherwise. */
 const DEFAULT_EMBED_PROVIDER: Partial<Record<ProviderName, ProviderName>> = {
   claude: "gemini",
   grok: "gemini",

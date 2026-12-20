@@ -24,7 +24,6 @@ beforeAll(async () => {
   ollama = await startFakeOllama();
   tmp = await mkdtemp(join(tmpdir(), "bakery-gemini-"));
   settings = loadSettings({
-    LLM_PROVIDER: "gemini", // the default answer provider is now Claude
     GEMINI_API_KEY: KEY,
     GEMINI_BASE_URL: gemini.url,
     DB_PATH: join(tmp, "db"),
@@ -43,8 +42,9 @@ beforeEach(() => {
 });
 
 describe("settings", () => {
-  it("defaults to Claude and rejects unknown providers", () => {
-    expect(loadSettings({}).provider).toBe("claude");
+  it("defaults to Gemini and rejects unknown providers", () => {
+    expect(loadSettings({}).provider).toBe("gemini");
+    expect(loadSettings({}).embedProvider).toBe("gemini");
     expect(loadSettings({ LLM_PROVIDER: "ollama" }).provider).toBe("ollama");
     expect(() => loadSettings({ LLM_PROVIDER: "mistral" })).toThrow(
       /LLM_PROVIDER must be "gemini", "openai", "anthropic", "claude", "grok" or "ollama", got "mistral"/,

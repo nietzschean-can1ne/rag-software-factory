@@ -80,23 +80,24 @@ describe("first launch", () => {
     return { shown, saved: await readFile(envFile, "utf8") };
   }
 
-  it("asks once, and Enter picks Claude", async () => {
+  it("asks once, and Enter picks Gemini", async () => {
     const env: NodeJS.ProcessEnv = {};
     const { shown, saved } = await launch([""], env);
     expect(shown).toContain(
-      "Which model should answer questions? 1) Claude (default) 2) Ollama 3) Gemini 4) OpenAI 5) Grok",
+      "Which model should answer questions? 1) Gemini (default) 2) Claude 3) Ollama 4) OpenAI 5) Grok",
     );
-    expect(saved).toBe("PORT=2253\nLLM_PROVIDER=claude\n");
-    expect(env.LLM_PROVIDER).toBe("claude");
+    expect(saved).toBe("PORT=2253\nLLM_PROVIDER=gemini\n");
+    expect(env.LLM_PROVIDER).toBe("gemini");
   });
 
   it("takes a number, asks again after a typo, and changes nothing else in .env", async () => {
     const env: NodeJS.ProcessEnv = {};
     const { shown, saved } = await launch(["9", "5"], env);
-    expect(shown).toContain("Please type 1, 2, 3, 4 or 5");
+    expect(shown).toContain("Please type 1, 2, 3, 4 or 5 (or press Enter for Gemini).");
     expect(saved).toBe("PORT=2253\nLLM_PROVIDER=grok\n");
     expect(parseChoice("Ollama")).toBe("ollama");
-    expect(parseChoice("3")).toBe("gemini");
+    expect(parseChoice("2")).toBe("claude");
+    expect(parseChoice("3")).toBe("ollama");
   });
 
   it("never asks when stdin is not a terminal, or when the setting is already there", async () => {
@@ -110,10 +111,11 @@ describe("first launch", () => {
     }
   });
 
-  it("uses Claude when the setting is empty", () => {
-    expect(loadSettings({}).provider).toBe("claude");
+  it("uses Gemini when the setting is empty", () => {
+    expect(loadSettings({}).provider).toBe("gemini");
     expect(loadSettings({}).embedProvider).toBe("gemini");
-    expect(loadSettings({ LLM_PROVIDER: "" }).provider).toBe("claude");
+    expect(loadSettings({ LLM_PROVIDER: "" }).provider).toBe("gemini");
+    expect(loadSettings({ LLM_PROVIDER: "claude" }).embedProvider).toBe("gemini");
   });
 
   it("preserves CRLF (carriage return and line feed) line endings in saveChoice", async () => {

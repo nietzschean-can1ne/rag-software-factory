@@ -46,7 +46,7 @@ docs/               these documents, the guide and the backlog
 
 | Setting | Meaning |
 | --- | --- |
-| `LLM_PROVIDER` | `claude` (default), `ollama`, `gemini`, `openai`, `grok` or `anthropic`: who writes answers (asked once on first launch) |
+| `LLM_PROVIDER` | `gemini` (default), `claude`, `ollama`, `openai`, `grok` or `anthropic`: who writes answers (asked once on first launch) |
 | `EMBED_PROVIDER` | Who makes vectors; defaults to `LLM_PROVIDER`, except `claude` and `grok` default to `gemini`; required with `anthropic` |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `ANTHROPIC_API_KEY` | Keys, each sent only to its own company (`claude` and `ollama` need none) |
 | `LLM_MODEL`, `LLM_EMBED_MODEL` | Override the default models |
@@ -66,7 +66,7 @@ In addition to `FACTORY_AGENT` and `FACTORY_MODEL`, the factory reads `OLLAMA_HO
 - **Chunk:** a 500-character piece of a document (100 characters overlap the next).
 - **Cosine similarity:** how close two embeddings are, from -1 to 1.
 - **LanceDB:** the small database file that stores the chunks and their vectors.
-- **Provider:** a company or program that supplies a model (Claude via Claude Code, Gemini, OpenAI, Grok, Anthropic application programming interface (API), Ollama).
+- **Provider:** a company or program that supplies a model (Gemini, Claude via Claude Code, Ollama, OpenAI, Grok, Anthropic application programming interface (API)).
 - **Ollama:** a program that runs models on your own computer.
 - **OTel (OpenTelemetry), trace, span:** an open standard for recording what a program did; a trace is one request, a span is one step of it.
 - **Factory, stage, worker, check:** see [`factory.md`](factory.md).

@@ -2,7 +2,7 @@
 
 The owner's menu of future work for the Moonbeam Bakery Assistant, its monitoring and the factory. Only open items are listed; a built feature is deleted from here (the git history keeps it). Checked against the code and against the open GitHub issues and pull requests on 2026-12-18: there are no open issues and no open factory pull requests (pull requests 60 through 68 are merged: read-before-edit, spec stage rounds 1 and 2, documentation rewrites, hosted factory models, first-launch app model picker, Claude Code factory default, and tidy issue comments). Nothing below is a promise.
 
-Already built, so not listed: clickable sources (issue 22, pull request 59), the health check route (issue 50, pull request 53), Langfuse export and the OTLP (OpenTelemetry Protocol) exporter, the `npm run usage` token log, six answer providers (Claude Code, Ollama, Gemini, OpenAI, Grok and Anthropic application programming interface (API)) with first-launch model selection, and automatic retry of failed factory issues.
+Already built, so not listed: clickable sources (issue 22, pull request 59), the health check route (issue 50, pull request 53), Langfuse export and the OTLP (OpenTelemetry Protocol) exporter, the `npm run usage` token log, six answer providers (Gemini, Claude Code, Ollama, OpenAI, Grok and Anthropic application programming interface (API)) with first-launch model selection, and automatic retry of failed factory issues.
 
 Tickets are plain-language GitHub issues (see [`factory-guide.md`](factory-guide.md)). For the words used here see the glossary in [`design/README.md`](design/README.md).
 
