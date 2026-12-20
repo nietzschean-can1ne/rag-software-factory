@@ -19,7 +19,7 @@ It is a teaching project. Every part is small enough to read in one sitting, and
 11. [Project map](#11-project-map)
 12. [Glossary](#12-glossary)
 
-More depth lives in [`docs/design/README.md`](docs/design/README.md) (decisions and designs), [`docs/factory-guide.md`](docs/factory-guide.md) (the factory step by step) and [`docs/backlog.md`](docs/backlog.md) (planned features). Agents working on the code should read [`AGENTS.md`](AGENTS.md).
+More depth lives in [`docs/design/architecture-pipeline.md`](docs/design/architecture-pipeline.md) (high-level architecture and end-to-end data flow), [`docs/design/README.md`](docs/design/README.md) (decisions and designs), [`docs/factory-guide.md`](docs/factory-guide.md) (the factory step by step) and [`docs/backlog.md`](docs/backlog.md) (planned features). Agents working on the code should read [`AGENTS.md`](AGENTS.md).
 
 ---
 
