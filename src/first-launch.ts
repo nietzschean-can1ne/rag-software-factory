@@ -4,9 +4,9 @@ import { DEFAULT_PROVIDER } from "./config.ts";
 
 /** The choices, in the order they are shown. The first is the default. */
 const CHOICES = [
+  { name: "gemini", label: "Gemini" },
   { name: "claude", label: "Claude" },
   { name: "ollama", label: "Ollama" },
-  { name: "gemini", label: "Gemini" },
   { name: "openai", label: "OpenAI" },
   { name: "grok", label: "Grok" },
 ] as const;
@@ -15,7 +15,7 @@ export const QUESTION = `Which model should answer questions? ${CHOICES.map(
   (choice, index) => `${index + 1}) ${choice.label}${index === 0 ? " (default)" : ""}`,
 ).join(" ")}\n> `;
 
-/** Turns what was typed into a provider name: Enter is Claude, a number or a name picks one, anything else is undefined. */
+/** Turns what was typed into a provider name: Enter is Gemini, a number or a name picks one, anything else is undefined. */
 export function parseChoice(typed: string): string | undefined {
   const text = typed.trim().toLowerCase();
   if (!text) return DEFAULT_PROVIDER;
@@ -36,7 +36,7 @@ export function saveChoice(envFile: string, name: string): void {
 /**
  * The first time the server starts (`LLM_PROVIDER` empty) and a person is at the terminal, asks which model
  * answers questions, saves the choice in `.env` so it is never asked again, and applies it to this run.
- * When nobody can answer (tests, CI (continuous integration)) it asks nothing: the default (Claude) is used.
+ * When nobody can answer (tests, CI (continuous integration)) it asks nothing: the default (Gemini) is used.
  */
 export async function chooseModelOnFirstLaunch(
   env: NodeJS.ProcessEnv,
@@ -67,7 +67,7 @@ export async function chooseModelOnFirstLaunch(
         throw error;
       }
       choice = parseChoice(answer);
-      if (!choice) output.write("Please type 1, 2, 3, 4 or 5 (or press Enter for Claude).\n");
+      if (!choice) output.write("Please type 1, 2, 3, 4 or 5 (or press Enter for Gemini).\n");
     }
     saveChoice(envFile, choice);
     env.LLM_PROVIDER = choice;

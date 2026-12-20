@@ -20,6 +20,8 @@ describe("loadSettings blank environment values and endpoint validation", () => 
       NO_OPEN: "",
       CI: "",
     });
+    expect(settings.provider).toBe("gemini");
+    expect(settings.embedProvider).toBe("gemini");
     expect(settings.port).toBe(DEFAULT_PORT);
     expect(settings.dbPath).toBe(resolve("data/lancedb"));
     expect(settings.docsDir).toBe(resolve("bakery-docs"));

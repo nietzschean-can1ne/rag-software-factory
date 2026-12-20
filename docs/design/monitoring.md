@@ -20,7 +20,7 @@ ingest
 └── lancedb.write
 ```
 
-Attributes follow the OTel generative-AI (artificial intelligence) conventions where they exist: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model` and token counts. The embeddings span records the embed provider and the `text_completion` span the answer provider (they can differ, for example Claude Code answers with Gemini embeddings, the default, or Anthropic answers with Gemini embeddings). Other attributes: the root span has `http.request.method`, `http.route`, `http.response.status_code`, `rag.answer.refused`, `rag.sources.count`; `retrieval` has the ids and scores of the passages; `ingest` has `rag.files` and `rag.chunks`; Ollama calls add `rag.ollama.load_ms` (time to load the model). A failure sets the span status to error and records the exception.
+Attributes follow the OTel generative-AI (artificial intelligence) conventions where they exist: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model` and token counts. The embeddings span records the embed provider and the `text_completion` span the answer provider (both default to Gemini, and they can differ — for example, Claude Code or Anthropic answering with Gemini embeddings). Other attributes: the root span has `http.request.method`, `http.route`, `http.response.status_code`, `rag.answer.refused`, `rag.sources.count`; `retrieval` has the ids and scores of the passages; `ingest` has `rag.files` and `rag.chunks`; Ollama calls add `rag.ollama.load_ms` (time to load the model). A failure sets the span status to error and records the exception.
 
 ## What is never recorded
 

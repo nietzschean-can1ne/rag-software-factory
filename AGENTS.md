@@ -1,6 +1,6 @@
 # AGENTS.md: guide for coding agents
 
-Moonbeam Bakery Assistant is a small TypeScript retrieval-augmented generation (RAG) web app. A customer asks a question; the app finds the most relevant passages in `bakery-docs/` and has a model (Claude by default, asked once on first launch; Ollama, Gemini, OpenAI, Grok or Anthropic application programming interface (API) optional) answer from them, showing its sources. A software factory (`factory/`, `factory-runtime/`) turns plain-language GitHub issues into draft pull requests. [`README.md`](README.md) explains the concepts; this file is the quick map.
+Moonbeam Bakery Assistant is a small TypeScript retrieval-augmented generation (RAG) web app. A customer asks a question; the app finds the most relevant passages in `bakery-docs/` and has a model (Gemini by default, asked once on first launch; Claude, Ollama, OpenAI, Grok or Anthropic application programming interface (API) optional) answer from them, showing its sources. A software factory (`factory/`, `factory-runtime/`) turns plain-language GitHub issues into draft pull requests. [`README.md`](README.md) explains the concepts; this file is the quick map.
 
 ## Commands
 
@@ -11,7 +11,7 @@ Moonbeam Bakery Assistant is a small TypeScript retrieval-augmented generation (
 | `npm test` | Unit tests, then the Playwright browser test and a screenshot gallery (needs `npx playwright install chromium`) |
 | `npm run typecheck` / `npm run lint` / `npm run build` | `tsc --noEmit` / `biome ci .` / `tsc` to `dist/` |
 | `npm run format` | Fix formatting (Biome) |
-| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (asks which model to use on first launch; default Claude uses Claude Code + Gemini embeddings, or set `LLM_PROVIDER=ollama` for offline) |
+| `npm run ingest` / `npm run ask "question"` / `npm start` | Run the app (asks which model to use on first launch; default Gemini uses `GEMINI_API_KEY` for both embeddings and answers, or pick `claude`, `ollama` for offline, `openai`, `grok` or `anthropic`) |
 | `npm run usage [-- --days N]` | Tokens this app used, per model |
 | `npm run open-factory -- <issue#> --unsandboxed` | Run the factory by hand; humans only, uses `FACTORY_AGENT` (default `claude` via Claude Code, or `ollama` / `gemini` / `openai` / `grok`; asks once on first launch). Never run it in tests or continuous integration (CI) |
 
