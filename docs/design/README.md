@@ -11,6 +11,7 @@ The repository holds two things:
 
 | Document | Read it for |
 | --- | --- |
+| [`architecture-pipeline.md`](architecture-pipeline.md) | High-level architecture and end-to-end data flow (ingestion, live requests, observability, software factory) |
 | [`rag-app.md`](rag-app.md) | App flow, files, decisions, tests |
 | [`monitoring.md`](monitoring.md) | Traces (OpenTelemetry, Langfuse), the token log, the factory's event log |
 | [`factory.md`](factory.md) | One factory run, stages, workers, checks, extensions, workflows, automatic retry, limits |
