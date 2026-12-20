@@ -41,7 +41,7 @@ Chosen by environment variables (all listed in `.env.example`):
 
 ## Token usage log
 
-`recordUsage` in `src/usage.ts`, called only from `src/llm.ts`, appends one line per model call to `data/usage.jsonl` (time, provider, model, embed or generate, input and output tokens, which command made it). Tokens a provider did not report are stored as `null`, never guessed. It never throws. `npm run usage [-- --days N]` (`src/show-usage.ts`) prints today and the last 28 days per model. It counts only this app's calls on this computer; the factory's tokens are separate.
+`recordUsage` in `src/usage.ts`, called only from `src/llm.ts`, appends one line per model call to `data/usage.jsonl` (time, provider, model, embed or generate, input and output tokens, which command made it). Tokens a provider did not report are stored as `null`, never guessed. It never throws. The first append in each process first drops lines older than 90 days (`USAGE_KEEP_DAYS`), through a temporary file renamed over the log. `npm run usage [-- --days N]` (`src/show-usage.ts`) prints today and the last 28 days per model. It counts only this app's calls on this computer; the factory's tokens are separate.
 
 ## What the factory records
 

@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { formatUsageReport } from "../src/show-usage.ts";
+import { recordUsage, trimUsageLog, USAGE_KEEP_DAYS } from "../src/usage.ts";
 import { type FakeGemini, startFakeGemini } from "./helpers/fakeGemini.ts";
 import { type FakeOllama, startFakeOllama } from "./helpers/fakeOllama.ts";
 import { appEnv, runNode } from "./helpers/run.ts";
@@ -173,5 +175,46 @@ describe("usage log (real commands, fake model servers)", () => {
     expect((await runNode(["src/ask.ts", "When are you open on Sunday?"], env)).code).toBe(0);
     const generate = (await lines(join(dir, "usage.jsonl"))).find((r) => r.kind === "generate");
     expect(generate).toMatchObject({ provider: "gemini", inputTokens: 11, outputTokens: 5 });
+  });
+});
+
+describe("usage log trimming", () => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+  const line = (time: string) =>
+    JSON.stringify({ time, provider: "gemini", model: "m", kind: "generate", command: "ask" });
+
+  it("drops lines older than USAGE_KEEP_DAYS and keeps recent ones", async () => {
+    const file = join(tmp, "trim-a.jsonl");
+    const old = line(daysAgo(USAGE_KEEP_DAYS + 1));
+    const recent = line(daysAgo(USAGE_KEEP_DAYS - 1));
+    await writeFile(file, `${old}\n${recent}\n`);
+    await trimUsageLog(file);
+    expect((await readFile(file, "utf8")).trim().split("\n")).toEqual([recent]);
+    expect(existsSync(`${file}.tmp`)).toBe(false);
+  });
+
+  it("keeps a malformed line instead of crashing", async () => {
+    const file = join(tmp, "trim-b.jsonl");
+    const old = line(daysAgo(USAGE_KEEP_DAYS + 5));
+    await writeFile(file, `not json\n${old}\n`);
+    await trimUsageLog(file);
+    expect(await readFile(file, "utf8")).toBe("not json\n");
+  });
+
+  it("ignores a missing log, and recordUsage trims before its first append", async () => {
+    await trimUsageLog(join(tmp, "does-not-exist.jsonl"));
+    const file = join(tmp, "trim-c.jsonl");
+    const recent = line(daysAgo(1));
+    await writeFile(file, `${line(daysAgo(200))}\n${recent}\n`);
+    await recordUsage(file, {
+      provider: "gemini",
+      model: "m",
+      kind: "embed",
+      inputTokens: null,
+      outputTokens: null,
+    });
+    const kept = (await readFile(file, "utf8")).trim().split("\n");
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toBe(recent);
   });
 });

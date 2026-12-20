@@ -33,7 +33,7 @@ writeChunks() + writeIndexInfo() (src/store.ts)
 
 - **Document loading (`src/ingest.ts`):** `listDocFiles` reads `.md` and `.txt` files from `bakery-docs/` (`history.md`, `location-and-contact.md`, `menu.md`, `opening-hours.md`, `staff-policies.txt`) sorted by filename so chunk order never depends on filesystem order.
 - **Chunking (`src/chunk.ts`, `src/config.ts`):** `chunkText` converts Windows line endings (`\r\n`) to `\n` and splits each file into overlapping windows of `500` characters (`CHUNK_SIZE`) with `100` characters of overlap (`CHUNK_OVERLAP`). Each chunk gets a stable identifier such as `menu.md#0`.
-- **Embedding (`src/llm.ts` -> `src/providers/*`):** `embed` sends chunk text to the active `EMBED_PROVIDER` (which defaults to `LLM_PROVIDER`, except `claude` and `grok` default to `gemini`, and `anthropic` requires `EMBED_PROVIDER` to be set explicitly). All embedding providers produce 768-dimensional vectors (overridable via `LLM_EMBED_MODEL`):
+- **Embedding (`src/llm.ts` -> `src/providers/*`):** `embed` sends chunk text to the active `EMBED_PROVIDER` (which defaults to `LLM_PROVIDER`, except `claude` and `grok` default to `gemini`, and `anthropic` requires `EMBED_PROVIDER` to be set explicitly). All embedding providers produce 768-dimensional vectors. The size is fixed in code (Gemini and OpenAI are asked for 768; `nomic-embed-text` makes 768), and `LLM_EMBED_MODEL` changes only the model name, never the size:
 
 | `EMBED_PROVIDER` | Default model | Vector size | Notes |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ writeChunks() + writeIndexInfo() (src/store.ts)
 | `ollama` (optional, local/offline) | `nomic-embed-text` | 768 | Prepends `search_document: ` / `search_query: `; no key required |
 | `openai` (optional) | `text-embedding-3-small` | 768 | Requests 768 dimensions; up to 2,048 texts per batch |
 
-- **Vector storage (`src/store.ts`):** `writeChunks` overwrites the `chunks` table inside the local embedded vector database LanceDB (`data/lancedb` by default) with chunk text, metadata (`id`, `source`, `index`), and vectors. `writeIndexInfo` writes `data/lancedb/embedder.json` beside the table to pin the provider, model, and vector dimensions used to build the index.
+- **Vector storage (`src/store.ts`):** `writeChunks` overwrites the `chunks` table inside the local embedded vector database LanceDB (`data/lancedb` by default) with chunk text, metadata (`id`, `source`, `index`), and vectors. `ingest` first removes the old `data/lancedb/embedder.json`, and `writeIndexInfo` writes a new one beside the table only after the chunks are saved, to pin the provider, model, and vector dimensions used to build the index. If ingest stops halfway, no `embedder.json` is left, so questions fail with "Run: npm run ingest" and `npm start` re-ingests by itself.
 - **When ingestion runs:** Run explicitly with `npm run ingest` after changing documents or switching `EMBED_PROVIDER`. `npm start` (`src/start.ts`) also runs `ingest` automatically when `data/lancedb/embedder.json` does not exist yet.
 
 ---
@@ -131,7 +131,7 @@ ingest
 
 ### Local Token Ledger (`src/usage.ts`, `src/show-usage.ts`)
 
-- `src/llm.ts` calls `recordUsage` after every `embed` and `generate` call, appending one JSON line (timestamp, provider, model, kind, input/output token counts or `null` when unreported, and command name) to `data/usage.jsonl`. Logging errors warn and never break an answer.
+- `src/llm.ts` calls `recordUsage` after every `embed` and `generate` call, appending one JSON line (timestamp, provider, model, kind, input/output token counts or `null` when unreported, and command name) to `data/usage.jsonl`. Before the first append in each process, lines older than 90 days (`USAGE_KEEP_DAYS`) are dropped by writing a temporary file and renaming it over the log. Logging errors warn and never break an answer.
 - `npm run usage [-- --days N]` summarizes today's usage and a rolling window (default `28` days, Pacific Time calendar days) per provider and model. This ledger tracks local app calls only; factory runs measure their own token usage separately.
 
 ### Verification and CI (Continuous Integration)

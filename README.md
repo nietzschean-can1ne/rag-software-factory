@@ -71,9 +71,9 @@ Two more terms you will meet: a **prompt** is the whole text we send the model (
 1. **Read** every `.md` and `.txt` file in `bakery-docs/`, sorted by name so results never depend on disk order.
 2. **Chunk:** `chunkText` (`src/chunk.ts`) cuts each file into windows of 500 characters that overlap by 100, so a sentence cut at one boundary appears whole in the next chunk. Each chunk gets an id such as `menu.md#0`. Windows line endings (CRLF, carriage return and line feed) are normalized first so every computer produces the same chunks.
 3. **Embed:** `embed` (`src/llm.ts`) sends the chunk texts to the embedding provider and gets back one 768-number vector per chunk.
-4. **Store:** `writeChunks` (`src/store.ts`) replaces the LanceDB table `chunks` with the chunk text, source file and vector. It also writes `embedder.json` beside it, recording which provider and model made the vectors. Vectors from different models cannot be compared, so the app refuses to search a database made by another model and tells you to ingest again.
+4. **Store:** `writeChunks` (`src/store.ts`) replaces the LanceDB table `chunks` with the chunk text, source file and vector. Just before this, ingest deletes the old `embedder.json`; it writes a new one beside the table only after the chunks are saved, recording which provider and model made the vectors. Vectors from different models cannot be compared, so the app refuses to search a database made by another model and tells you to ingest again.
 
-With the shipped documents this makes about a dozen chunks. `npm start` ingests automatically when `data/lancedb` does not exist yet.
+With the shipped documents this makes about a dozen chunks. If ingest stops halfway, no `embedder.json` is left, so questions say to run `npm run ingest`, and `npm start` ingests automatically when `embedder.json` is missing.
 
 ### Ask: one question
 
@@ -306,7 +306,7 @@ No Langfuse package is used: the app sends plain OTLP to Langfuse's endpoint (de
 
 ### Counting tokens
 
-A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes; hosted models are priced by it. Every model call is appended to `data/usage.jsonl`, and `npm run usage` sums it. It counts only this app's calls on this computer. Embedding calls report no token counts, so they show as unknown, never guessed.
+A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes; hosted models are priced by it. Every model call is appended to `data/usage.jsonl` (lines older than 90 days are dropped automatically), and `npm run usage` sums it. It counts only this app's calls on this computer. Embedding calls report no token counts, so they show as unknown, never guessed.
 
 ## 8. Tests and checks
 
