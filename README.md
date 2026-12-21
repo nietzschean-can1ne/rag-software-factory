@@ -4,20 +4,128 @@ A small web app that answers customers' questions about a fictional bakery, **us
 
 It is a teaching project. Every part is small enough to read in one sitting, and this guide explains each idea from zero. You do not need any background in artificial intelligence (AI) or web development.
 
+## Interactive visual explainer
+
+> [!TIP]
+> **Explore the whole repository visually:** **[Open the Interactive Visual Explainer](https://nietzschean-can1ne.github.io/rag-software-factory/)**
+>
+> - **16 interactive, zoomable diagrams** covering both the RAG (retrieval-augmented generation) app and the software factory end to end
+> - **Collapsible explanations** so you can skim the big picture first and expand deeper technical details when you want them
+> - **Clickable links straight to exact source lines** in this repository for every box, module, route, and factory stage
+
+## Quick start: install and run
+
+You need **Node.js 26 or newer**. LanceDB ships ready-made binaries for Windows, Linux and Apple Silicon Macs, but not for Intel Macs, so use one of those.
+
+First get a free Gemini API (application programming interface) key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API key** and copy it. By default, Gemini both makes the number lists (embeddings) used for search and answers questions. The first `npm start` asks which model answers questions: press Enter for **Gemini** (the default), or choose **Claude** (install [Claude Code](https://code.claude.com/docs/en/overview) and run `claude` once to sign in with your Claude subscription), **Ollama**, **OpenAI** or **Grok** (see [section 4](#4-choosing-a-model-gemini-claude-ollama-and-the-others)). Prefer no key at all? Choose Ollama in [section 4](#4-choosing-a-model-gemini-claude-ollama-and-the-others).
+
+Choose how to download the repository from GitHub:
+
+### Option A: Clone with Git (recommended)
+
+#### Windows (PowerShell)
+
+```powershell
+winget install OpenJS.NodeJS
+winget install Git.Git
+# close and reopen PowerShell, then:
+node --version          # must print v26 or higher
+git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
+cd rag-software-factory
+npm install
+copy .env.example .env  # then paste your key after GEMINI_API_KEY= in .env
+npm start
+```
+
+#### macOS (Terminal)
+
+```bash
+brew install node git
+node --version          # must print v26 or higher
+git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
+cd rag-software-factory
+npm install
+cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
+npm start
+```
+
+If Homebrew installs an older Node, install [nvm](https://github.com/nvm-sh/nvm) (Node Version Manager) and run `nvm install` in the project folder (it reads `.nvmrc`).
+
+#### Linux (shell)
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash   # then reopen the terminal
+git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
+cd rag-software-factory
+nvm install             # reads .nvmrc and installs Node 26
+npm install
+cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
+npm start
+```
+
+### Option B: Download ZIP (compressed archive) from GitHub (no Git needed)
+
+1. Install **Node.js 26 or newer** if you do not have it yet (`winget install OpenJS.NodeJS` on Windows, `brew install node` on macOS, or [nvm](https://github.com/nvm-sh/nvm) (Node Version Manager) on Linux).
+2. Click the green **Code** button at the top of this GitHub page, then click **Download ZIP**.
+3. Extract the downloaded folder:
+   - **Windows:** right-click `rag-software-factory-main.zip` and choose **Extract All**.
+   - **macOS:** double-click `rag-software-factory-main.zip`.
+   - **Linux:** run `unzip rag-software-factory-main.zip`.
+4. Open a terminal inside the extracted `rag-software-factory-main` folder, run `npm install`, copy `.env.example` to `.env`, add your free Gemini API (application programming interface) key after `GEMINI_API_KEY=`, and run `npm start`:
+   - **Windows (PowerShell):**
+     ```powershell
+     cd rag-software-factory-main
+     npm install
+     copy .env.example .env  # then paste your key after GEMINI_API_KEY= in .env
+     npm start
+     ```
+   - **macOS (Terminal) / Linux (shell):**
+     ```bash
+     cd rag-software-factory-main
+     npm install
+     cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
+     npm start
+     ```
+
+Git is only needed if you want to pull updates later or run the software factory.
+
+`.env` is ignored by Git, so your key is never committed. Never share it or paste it into an issue.
+
+### What `npm start` does
+
+1. Builds the TypeScript into `dist/`.
+2. On first launch in a terminal (when `LLM_PROVIDER` is empty), asks which model should answer questions and saves your choice in `.env`.
+3. Ingests the documents if `data/lancedb/embedder.json` does not exist yet.
+4. Starts the server at `http://127.0.0.1:2253` (2253 spells B-A-K-E on a phone keypad).
+5. Opens your browser there. It stays quiet if the `CI` (continuous integration) or `NO_OPEN` environment variable is set. Stop with `Ctrl+C`.
+
+### Using it
+
+Try: *How much is a Comet Croissant?*, *What is the Wi-Fi password?*, *Who founded the bakery?*, *What time do you close on Saturday?*, and *Who won the football match?* (the app should say it does not know).
+
+| Command | What it does |
+| --- | --- |
+| `npm start` | Build, ingest if needed, serve, open the browser |
+| `npm run ingest` | Read the documents again (needed after you change `bakery-docs/` or the provider) |
+| `npm run ask "question"` | Ask from the terminal, sources printed under the answer |
+| `npm run usage` | Tokens this app used today and in the last 28 days, per model (`-- --days 7` changes the window) |
+| `npm run verify` | typecheck, lint, test and build in one go |
+
+---
+
 **Contents**
 
 1. [What is RAG?](#1-what-is-rag)
 2. [The tools, and why we chose each](#2-the-tools-and-why-we-chose-each)
 3. [How the app works, step by step](#3-how-the-app-works-step-by-step)
-4. [Install and run](#4-install-and-run)
-5. [Choosing a model: Gemini, Claude, Ollama and the others](#5-choosing-a-model-gemini-claude-ollama-and-the-others)
-6. [Settings](#6-settings)
-7. [Seeing inside: tracing](#7-seeing-inside-tracing)
-8. [Tests and checks](#8-tests-and-checks)
-9. [The software factory](#9-the-software-factory)
-10. [What the factory can and cannot do today](#10-what-the-factory-can-and-cannot-do-today)
-11. [Project map](#11-project-map)
-12. [Glossary](#12-glossary)
+4. [Choosing a model: Gemini, Claude, Ollama and the others](#4-choosing-a-model-gemini-claude-ollama-and-the-others)
+5. [Settings](#5-settings)
+6. [Seeing inside: tracing](#6-seeing-inside-tracing)
+7. [Tests and checks](#7-tests-and-checks)
+8. [The software factory](#8-the-software-factory)
+9. [What the factory can and cannot do today](#9-what-the-factory-can-and-cannot-do-today)
+10. [Project map](#10-project-map)
+11. [Glossary](#11-glossary)
 
 More depth lives in [`docs/design/architecture-pipeline.md`](docs/design/architecture-pipeline.md) (high-level architecture and end-to-end data flow), [`docs/design/README.md`](docs/design/README.md) (decisions and designs), [`docs/factory-guide.md`](docs/factory-guide.md) (the factory step by step) and [`docs/backlog.md`](docs/backlog.md) (planned features). Agents working on the code should read [`AGENTS.md`](AGENTS.md).
 
@@ -53,14 +161,14 @@ Two more terms you will meet: a **prompt** is the whole text we send the model (
 | **LanceDB** (`@lancedb/lancedb`) | The vector database | It runs inside our own program and keeps its data in one folder (`data/lancedb`). Chroma, Qdrant and Weaviate need a separate server; PostgreSQL with pgvector needs a database server; Pinecone needs an account. For about a dozen chunks a JSON (JavaScript Object Notation) file would also work, but it would teach nothing about real vector databases |
 | **Gemini** (default) | Makes the embeddings (`gemini-embedding-001`) and answers questions (`gemini-3.5-flash-lite`) | Free key, nothing to download |
 | **Ollama** (optional) | Runs models on your own computer: `nomic-embed-text` for embeddings, `llama3.2` for answers | Offline, private, free, no key. The factory can also use it |
-| **Claude**, **OpenAI** and **Grok** (optional) | Other choices for the model that answers (Claude is the default for the software factory, section 9) | They show that adding a provider is one small file. Claude and Grok cannot make embeddings, so another provider (Gemini unless you say otherwise) makes the vectors for search |
+| **Claude**, **OpenAI** and **Grok** (optional) | Other choices for the model that answers (Claude is the default for the software factory, section 8) | They show that adding a provider is one small file. Claude and Grok cannot make embeddings, so another provider (Gemini unless you say otherwise) makes the vectors for search |
 | **OpenTelemetry** | Records a trace of each request (the steps and how long each took) | The open standard for tracing. Our spans can go to the terminal, to Langfuse, or to Grafana Cloud without a vendor library |
 | **Langfuse** and **Grafana Cloud** (optional) | Dashboards for the traces | Langfuse understands model calls (prompts, answers, token counts); Grafana is a general trace viewer |
 | **Vitest** | The fast, offline unit tests (`npm run test:unit`) | Quick, TypeScript works out of the box. Tests talk to pretend model servers in `test/helpers/`, so they need no key and no internet |
 | **Playwright** | The browser test (`browser/app.spec.ts`) and screenshots | Drives a real Chromium browser through the real page |
 | **Biome** | Linting (finding likely mistakes) and formatting | One fast tool instead of ESLint plus Prettier |
 | **gitleaks** | Scans for committed secrets in CI (continuous integration, the automatic checks GitHub runs) | A leaked key is the most expensive mistake a beginner can make |
-| **GitHub Actions** | Runs the checks and the factory | It lives next to the code. The factory job runs on your own computer through a *self-hosted runner* (section 9) |
+| **GitHub Actions** | Runs the checks and the factory | It lives next to the code. The factory job runs on your own computer through a *self-hosted runner* (section 8) |
 
 ## 3. How the app works, step by step
 
@@ -112,77 +220,9 @@ With the shipped documents this makes about a dozen chunks. If ingest stops half
 | Prompt, refusal sentence, source formatting | `src/prompt.ts` |
 | The whole question flow | `src/answer.ts` |
 
-## 4. Install and run
+## 4. Choosing a model: Gemini, Claude, Ollama and the others
 
-You need **Node.js 26 or newer** and **Git**. LanceDB ships ready-made binaries for Windows, Linux and Apple Silicon Macs, but not for Intel Macs, so use one of those.
-
-First get a free Gemini key: open [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sign in with a Google account, choose **Create API (application programming interface) key** and copy it. By default, Gemini both makes the number lists (embeddings) used for search and answers questions. The first `npm start` asks which model answers questions: press Enter for **Gemini** (the default), or choose **Claude** (install [Claude Code](https://code.claude.com/docs/en/overview) and run `claude` once to sign in with your Claude subscription), **Ollama**, **OpenAI** or **Grok** (see section 5). Prefer no key at all? Choose Ollama in section 5.
-
-### Windows (PowerShell)
-
-```powershell
-winget install OpenJS.NodeJS
-winget install Git.Git
-# close and reopen PowerShell, then:
-node --version          # must print v26 or higher
-git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
-cd rag-software-factory
-npm install
-copy .env.example .env  # then paste your key after GEMINI_API_KEY= in .env
-npm start
-```
-
-### macOS (Terminal)
-
-```bash
-brew install node git
-node --version          # must print v26 or higher
-git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
-cd rag-software-factory
-npm install
-cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
-npm start
-```
-
-If Homebrew installs an older Node, install [nvm](https://github.com/nvm-sh/nvm) (Node Version Manager) and run `nvm install` in the project folder (it reads `.nvmrc`).
-
-### Linux (shell)
-
-```bash
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash   # then reopen the terminal
-git clone https://github.com/nietzschean-can1ne/rag-software-factory.git
-cd rag-software-factory
-nvm install             # reads .nvmrc and installs Node 26
-npm install
-cp .env.example .env    # then paste your key after GEMINI_API_KEY= in .env
-npm start
-```
-
-`.env` is ignored by Git, so your key is never committed. Never share it or paste it into an issue.
-
-### What `npm start` does
-
-1. Builds the TypeScript into `dist/`.
-2. On first launch in a terminal (when `LLM_PROVIDER` is empty), asks which model should answer questions and saves your choice in `.env`.
-3. Ingests the documents if `data/lancedb` does not exist yet.
-4. Starts the server at `http://127.0.0.1:2253` (2253 spells B-A-K-E on a phone keypad).
-5. Opens your browser there. It stays quiet if the `CI` or `NO_OPEN` environment variable is set. Stop with `Ctrl+C`.
-
-### Using it
-
-Try: *How much is a Comet Croissant?*, *What is the Wi-Fi password?*, *Who founded the bakery?*, *What time do you close on Saturday?*, and *Who won the football match?* (the app should say it does not know).
-
-| Command | What it does |
-| --- | --- |
-| `npm start` | Build, ingest if needed, serve, open the browser |
-| `npm run ingest` | Read the documents again (needed after you change `bakery-docs/` or the provider) |
-| `npm run ask "question"` | Ask from the terminal, sources printed under the answer |
-| `npm run usage` | Tokens this app used today and in the last 28 days, per model (`-- --days 7` changes the window) |
-| `npm run verify` | typecheck, lint, test and build in one go |
-
-## 5. Choosing a model: Gemini, Claude, Ollama and the others
-
-This section is about the **app's** answer model (`LLM_PROVIDER`). The software factory has its own, separate model choice (`FACTORY_AGENT`, section 9, which defaults to Claude); changing one never changes the other.
+This section is about the **app's** answer model (`LLM_PROVIDER`). The software factory has its own, separate model choice (`FACTORY_AGENT`, section 8, which defaults to Claude); changing one never changes the other.
 
 The first time `npm start` runs in a terminal, it asks once which model should answer questions:
 
@@ -233,13 +273,13 @@ A ChatGPT subscription is **not** an API account: the API is billed separately. 
 
 To run offline: install Ollama (`winget install Ollama.Ollama` on Windows, `brew install ollama` then `brew services start ollama` on macOS, `curl -fsSL https://ollama.com/install.sh | sh` on Linux), run `ollama pull nomic-embed-text` and `ollama pull llama3.2`, set `LLM_PROVIDER=ollama`, then `npm run ingest` and `npm start`. Ollama's embedding model needs `search_document:` and `search_query:` prefixes on its input; `src/providers/ollama.ts` adds them.
 
-The software factory has its own model setting (`FACTORY_AGENT`, section 9; Claude Code by default), so changing `LLM_PROVIDER` never changes the factory.
+The software factory has its own model setting (`FACTORY_AGENT`, section 8; Claude Code by default), so changing `LLM_PROVIDER` never changes the factory.
 
 ### Adding a provider
 
 Write `src/providers/<name>.ts` implementing the interface in `src/providers/types.ts` (its models, its HTTP (HyperText Transfer Protocol) calls, its error advice), add one line to the map in `src/providers/index.ts`, add its key name to `.env.example`, and add a pretend server like `test/helpers/fakeOpenAi.ts` plus tests, so the fast tests stay offline. Any new key must also be added to the hidden-key test in `test/factory-gates.test.ts`.
 
-## 6. Settings
+## 5. Settings
 
 Settings are environment variables; the app also reads a `.env` file. [`.env.example`](.env.example) lists every one with its default and comments. The ones you will touch:
 
@@ -258,11 +298,11 @@ Settings are environment variables; the app also reads a `.env` file. [`.env.exa
 | `TRACE_CONTENT` | `false` in code, `true` in the example file | Record question, prompt and answer text on spans |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | unset, US (United States) cloud address | Send traces to Langfuse |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | unset | Send traces to Grafana Cloud or any OTLP (OpenTelemetry Protocol) endpoint |
-| `FACTORY_AGENT`, `FACTORY_MODEL` | empty (`claude` default), provider default | Software factory mode (`claude`, `ollama`, `gemini`, `openai`, `grok`) and optional model override for `ollama` and hosted modes (section 9) |
+| `FACTORY_AGENT`, `FACTORY_MODEL` | empty (`claude` default), provider default | Software factory mode (`claude`, `ollama`, `gemini`, `openai`, `grok`) and optional model override for `ollama` and hosted modes (section 8) |
 
 A bad value stops the app with a message that says what to fix.
 
-## 7. Seeing inside: tracing
+## 6. Seeing inside: tracing
 
 How do you know *why* the app gave an answer? A **trace** is a record of one request: the steps it took, how long each took, and key facts about each. Each step is a **span**, and spans nest like a tree. The standard for this is **OpenTelemetry** (OTel); **OTLP** (the OpenTelemetry protocol) is how spans are shipped to a viewer.
 
@@ -308,7 +348,7 @@ No Langfuse package is used: the app sends plain OTLP to Langfuse's endpoint (de
 
 A **token** is a small piece of text (roughly three quarters of a word) that a model reads or writes; hosted models are priced by it. Every model call is appended to `data/usage.jsonl` (lines older than 90 days are dropped automatically), and `npm run usage` sums it. It counts only this app's calls on this computer. Embedding calls report no token counts, so they show as unknown, never guessed.
 
-## 8. Tests and checks
+## 7. Tests and checks
 
 `npm run verify` is the one command to run before you finish. It runs four gates, cheapest first, using the same code the factory uses (`factory-runtime/gates.ts`): `typecheck` (`tsc --noEmit`), `lint` (Biome), `test` (the fast Vitest suite) and `build`.
 
@@ -316,7 +356,7 @@ A **token** is a small piece of text (roughly three quarters of a word) that a m
 - **`npm test`:** the unit tests, then a Playwright browser test and a screenshot gallery in `screenshots/<branch>-<commit>/index.html`. Run `npx playwright install chromium` once first. The browser test uses real Gemini when `GEMINI_API_KEY` is set, otherwise the pretend one.
 - **Pull request checks** (`.github/workflows/ci.yml`) run on Ubuntu: typecheck, lint, unit tests, build and gitleaks. The browser screenshots and the Windows and macOS runs are off to keep pull requests fast; start the full set by hand with `.github/workflows/ci-full.yml` (Actions tab -> CI (full) -> Run workflow), which uses the repository secret `GEMINI_API_KEY` when set (otherwise the fake Gemini).
 
-## 9. The software factory
+## 8. The software factory
 
 The factory turns a plain-language issue into a draft pull request. It follows the **Open Factory Spec**, an open format from Warp for describing such a factory in YAML (YAML Ain't Markup Language) and Markdown files (spec: <https://github.com/warpdotdev/open-factory-spec>; our reading of it is in [`docs/design/open-factory.md`](docs/design/open-factory.md)). The description files are in `factory/`; the program that runs them is `factory-runtime/`.
 
@@ -356,7 +396,7 @@ One setting, `FACTORY_AGENT`, picks what runs each stage:
 | `ollama` | The factory's own small agent loop with a local Ollama model (`qwen2.5-coder:14b`, below) | Free, offline |
 | `gemini`, `openai`, `grok` | The same agent loop, talking to that company's model | That company's API (application programming interface) bill |
 
-**How to switch.** This is a separate question from the app's "Which model should answer questions?" (section 5, `LLM_PROVIDER`). The first time you run `npm run open-factory` at a terminal with `FACTORY_AGENT` unset, the factory asks "Which model should the factory use?", saves your answer to `.env` and never asks again (Enter picks Claude). Edit `FACTORY_AGENT=` in `.env` to change it later. In GitHub Actions, set the repository variable `FACTORY_AGENT` (Settings, Secrets and variables, Actions, Variables); when it is empty the factory uses Claude.
+**How to switch.** This is a separate question from the app's "Which model should answer questions?" (section 4, `LLM_PROVIDER`). The first time you run `npm run open-factory` at a terminal with `FACTORY_AGENT` unset, the factory asks "Which model should the factory use?", saves your answer to `.env` and never asks again (Enter picks Claude). Edit `FACTORY_AGENT=` in `.env` to change it later. In GitHub Actions, set the repository variable `FACTORY_AGENT` (Settings, Secrets and variables, Actions, Variables); when it is empty the factory uses Claude.
 
 **Why there is no API key.** Claude Code can sign in two ways: with your **subscription** (you run `claude` once and sign in with your Claude account) or with an **API key**, which is billed for every token. The factory only ever uses the sign-in. It removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the environment of the `claude` program, and the workflow refuses to start when a key is set on the runner. The comment on the issue shows the tokens each stage used and the price Claude Code reports, labelled "what this would cost on the API; not billed on a subscription".
 
@@ -416,7 +456,7 @@ The Open Factory Spec has no place for what a small local model needs: it loops,
 
 `factory/` itself is protected: the factory may never edit it. The spec files are checked against the spec's own JSON schemas in `factory-runtime/spec-schemas/` (copied unchanged).
 
-## 10. What the factory can and cannot do today
+## 9. What the factory can and cannot do today
 
 The measurements below are from local Ollama mode (`qwen2.5-coder:14b`, a 14-billion-parameter model on a laptop, not a senior engineer). Claude mode (the default) is much stronger, though a human still reviews every draft pull request.
 
@@ -428,7 +468,7 @@ The measurements below are from local Ollama mode (`qwen2.5-coder:14b`, a 14-bil
 
 Tips for tickets: ask for one small thing, give a real example of what you expect to see, say what must not change, and, for anything that touches several files, add a "Where to change it" section. [`docs/factory-guide.md`](docs/factory-guide.md) has setup for the runner, the full troubleshooting table and a worked ticket.
 
-## 11. Project map
+## 10. Project map
 
 ```text
 bakery-docs/       the bakery's documents: the only knowledge the app has
@@ -439,11 +479,11 @@ browser/           Playwright browser test and the screenshot gallery
 factory/           Open Factory Spec files: factory.yaml, stages/, workers/ (protected)
 factory-runtime/   the factory's TypeScript, its extensions/ and the spec schemas
 .github/workflows/ ci.yml, ci-full.yml, factory.yml, factory-retry.yml
-docs/              designs (docs/design/), the factory guide and the backlog
+docs/              designs (docs/design/), the factory guide, the backlog, and the published interactive explainer (docs/index.html)
 data/              created at run time: lancedb/ and usage.jsonl (ignored by Git)
 ```
 
-## 12. Glossary
+## 11. Glossary
 
 - **Acceptance test:** the test the factory writes first. It fails before the feature exists and must pass after. Locked once written.
 - **API (application programming interface) key:** a secret password for an online service. Never commit it.
