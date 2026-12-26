@@ -1,7 +1,8 @@
 name: "CI (full: three operating systems and browser screenshots)"
 
-# The old full checks, kept for running by hand: the checks on Ubuntu, Windows and macOS, and the
-# browser screenshots on all three. The normal checks (ci.yml) run on Ubuntu only to be fast.
+# Full checks run by hand: the checks on Ubuntu, Windows and macOS, and the browser screenshots
+# on all three. Unlike a manual run of ci.yml (which hides the secret for factory branches),
+# this workflow passes GEMINI_API_KEY when a person starts it on a trusted branch.
 # Start this one from the Actions tab (CI full, Run workflow, pick a branch) or with
 # `gh workflow run ci-full.yml --ref <branch>`. It never runs by itself.
 # The "screenshots on the pull request" comment job is left out: it needs a pull_request event,

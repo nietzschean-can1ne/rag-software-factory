@@ -17,7 +17,7 @@ Moonbeam Bakery Assistant is a small TypeScript retrieval-augmented generation (
 
 Node 26 runs TypeScript directly (type stripping): import with the `.ts` extension, use `import type` for types, and no `enum`, `namespace` or constructor parameter properties.
 
-Pull request checks (`ci.yml`) run on Ubuntu only. The full set (Windows, macOS, browser screenshots) is `ci-full.yml`, started by hand.
+Pull request checks (`ci.yml`) run on Ubuntu, Windows and macOS, with Playwright browser screenshots posted on same-repository pull requests and a `gitleaks` secret scan. `ci-full.yml` runs the same cross-platform checks and browser screenshots by hand with `GEMINI_API_KEY`.
 
 ## Layout
 

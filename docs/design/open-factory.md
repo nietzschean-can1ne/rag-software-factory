@@ -24,7 +24,7 @@ A ticket is any title and any body, with no form and no required headings. Wheth
 
 ### OF3. Runs happen on the owner's own computer (a self-hosted runner)
 
-`.github/workflows/factory.yml` runs the build job on a self-hosted runner on the owner's computer, next to Claude Code (signed in with a Claude subscription, the default), local Ollama (`FACTORY_AGENT=ollama`), or the loop calling a hosted provider. We first planned GitHub Codespaces and GitHub-hosted runners; neither was built, because Claude Code's subscription sign-in and local Ollama both live on the owner's own machine. *Gave up:* the computer must be on with the runner running, and the runner executes workflow files as the owner, so the repository should be private and only trusted people can start a run (OF9). `ci.yml` (continuous integration, CI) stays on GitHub's Ubuntu machines.
+`.github/workflows/factory.yml` runs the build job on a self-hosted runner on the owner's computer, next to Claude Code (signed in with a Claude subscription, the default), local Ollama (`FACTORY_AGENT=ollama`), or the loop calling a hosted provider. We first planned GitHub Codespaces and GitHub-hosted runners; neither was built, because Claude Code's subscription sign-in and local Ollama both live on the owner's own machine. *Gave up:* the computer must be on with the runner running, and the runner executes workflow files as the owner, so the repository should be private and only trusted people can start a run (OF9). `ci.yml` (continuous integration, CI) stays on GitHub's own hosted machines (Ubuntu, Windows and macOS).
 
 ### OF4. No automations, runners, devcontainer or image
 

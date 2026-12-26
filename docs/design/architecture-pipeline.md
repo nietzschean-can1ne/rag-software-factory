@@ -143,8 +143,8 @@ ingest
   4. `build` (`tsc -p tsconfig.build.json` into `dist/`)
 - **Browser tests (`npm test`):** Runs unit tests followed by the Playwright Chromium suite (`browser/app.spec.ts`) and builds a screenshot gallery.
 - **GitHub Actions:**
-  - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): Runs on pull requests, pushes to `main`, and manual `workflow_dispatch` (used by the factory on new branches). Executes `check (ubuntu-latest)` and `gitleaks (secret scan)` over repository history. Browser screenshot jobs are kept disabled (`if: false`) so pull request checks stay fast.
-  - [`.github/workflows/ci-full.yml`](../../.github/workflows/ci-full.yml): Started manually (`workflow_dispatch`) to run `check` and `browser screenshots` across Ubuntu, Windows, and macOS.
+  - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): Runs on pull requests, pushes to `main`, and manual `workflow_dispatch` (used by the factory on new branches). Executes `check` and `browser screenshots` across `ubuntu-latest`, `windows-latest`, and `macos-latest`, posts the screenshot table in a pull request comment on same-repository pull requests (`screenshots-comment`), and runs `gitleaks (secret scan)` over repository history. Uses `GEMINI_API_KEY` on same-repository pull requests when set (otherwise fake Gemini); manual `workflow_dispatch` runs omit the secret so factory branches never receive it.
+  - [`.github/workflows/ci-full.yml`](../../.github/workflows/ci-full.yml): Started manually (`workflow_dispatch`) to run `check` and `browser screenshots` across Ubuntu, Windows, and macOS with `GEMINI_API_KEY` on a trusted branch.
 
 ### Software Factory (`factory/`, `factory-runtime/`, `.github/workflows/factory*.yml`)
 
