@@ -354,7 +354,7 @@ A **token** is a small piece of text (roughly three quarters of a word) that a m
 
 - **`npm run test:unit`:** offline, fast and free. Pretend servers and commands for all providers (`test/helpers/fake*.ts`, including Gemini, Ollama, OpenAI, Anthropic, Claude Code and the OpenAI-compatible factory endpoint) mean it needs no key. A throwaway real Git repository (`test/helpers/tempRepo.ts`) tests the factory's Git steps without touching yours.
 - **`npm test`:** the unit tests, then a Playwright browser test and a screenshot gallery in `screenshots/<branch>-<commit>/index.html`. Run `npx playwright install chromium` once first. The browser test uses real Gemini when `GEMINI_API_KEY` is set, otherwise the pretend one.
-- **Pull request checks** (`.github/workflows/ci.yml`) run on Ubuntu: typecheck, lint, unit tests, build and gitleaks. The browser screenshots and the Windows and macOS runs are off to keep pull requests fast; start the full set by hand with `.github/workflows/ci-full.yml` (Actions tab -> CI (full) -> Run workflow), which uses the repository secret `GEMINI_API_KEY` when set (otherwise the fake Gemini).
+- **Pull request checks** (`.github/workflows/ci.yml`) run on Ubuntu, Windows and macOS: typecheck, lint, unit tests, build, `gitleaks` (secret scan), and the Playwright browser test with screenshots posted in one comment on same-repository pull requests (using the repository secret `GEMINI_API_KEY` when set, otherwise the pretend Gemini; factory-triggered runs never receive the secret). To run the cross-platform checks and browser screenshots by hand with `GEMINI_API_KEY` on a trusted branch, start `.github/workflows/ci-full.yml` (Actions tab -> CI (full) -> Run workflow).
 
 ## 8. The software factory
 

@@ -63,7 +63,7 @@ An **embedding** is a list of numbers that places a text on a map of meaning; te
 ## 4. Tests
 
 - `npm run test:unit` (Vitest) is fast and offline. It uses fake HTTP servers (`test/helpers/fakeGemini.ts`, `fakeOllama.ts`, and fakes for OpenAI and Anthropic; `fakeClaudeApp.ts` is a fake `claude` command put first on `PATH`; the Grok tests reuse the fake OpenAI server), so it needs no key and costs nothing. Forks can run it.
-- `npm run test:browser` (Playwright, Chromium) drives the real chat page; it uses real Gemini when `GEMINI_API_KEY` is set, else the fake. `npm test` runs both and builds a screenshot gallery. The browser test is not part of pull request checks (they run on Ubuntu only, for speed); `ci-full.yml` runs it by hand.
+- `npm run test:browser` (Playwright, Chromium) drives the real chat page; it uses real Gemini when `GEMINI_API_KEY` is set, else the fake. `npm test` runs both and builds a screenshot gallery. Pull request checks (`.github/workflows/ci.yml`) run it on Ubuntu, Windows and macOS and post the screenshots in a comment on same-repository pull requests; `ci-full.yml` runs the same cross-platform suite by hand with `GEMINI_API_KEY`.
 - `test/acceptance/` holds tests written by the factory, one per ticket, and is locked against later edits.
 - Never print, log, screenshot or commit a key. A test in `test/factory-gates.test.ts` checks that the factory's check environment hides every key; a new key name must be added there.
 

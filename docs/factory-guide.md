@@ -99,7 +99,7 @@ After every run the issue has exactly one status label:
 
 | Label | Meaning | What to do |
 | --- | --- | --- |
-| `factory: done` | The run finished and a draft pull request ("Closes #N") was opened on the branch `factory/issue-N`. Its checks start by themselves (Ubuntu only) | Read the changes and the test; mark it ready and merge it yourself if you agree |
+| `factory: done` | The run finished and a draft pull request ("Closes #N") was opened on the branch `factory/issue-N`. Its checks start by themselves (Ubuntu, Windows and macOS, plus browser screenshots using the pretend Gemini) | Read the changes and the test; mark it ready and merge it yourself if you agree |
 | `factory: needs info` | Triage said the ticket is not ready and lists what is missing | Edit the issue; the factory runs again |
 | `factory: failed` | A check failed, the stage ran out of time or tokens, the factory crashed, or it refused something. No pull request is opened | Read the comment; improve the ticket if the cause is there, then comment `/factory` |
 

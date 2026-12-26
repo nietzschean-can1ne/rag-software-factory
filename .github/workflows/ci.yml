@@ -12,15 +12,14 @@ permissions:
   contents: read
 
 jobs:
-  # Ubuntu only, to keep the checks fast (owner decision 2026-12-15). To check Windows and macOS
-  # again, put them back in the list below; the job name stays "check (<system>)".
+  # Checks run on all three operating systems; the job name stays "check (<system>)".
   check:
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,10 +32,8 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
 
-  # Turned off 2026-12-15 to speed up checks; change `if: false` to `if: true` (here and on
-  # screenshots-comment below) to turn the browser screenshots back on.
+  # Playwright browser test and screenshots across all three operating systems.
   browser:
-    if: false
     name: browser screenshots (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -81,10 +78,9 @@ jobs:
   screenshots-comment:
     name: screenshots on the pull request
     needs: browser
-    # Turned off 2026-12-15 to speed up checks (see `browser`). To turn back on, delete the `false &&`.
     # Same-repository pull requests only: forks and Dependabot get a read-only token and no secrets.
     if: >-
-      ${{ false && !cancelled() && github.event_name == 'pull_request'
+      ${{ !cancelled() && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest

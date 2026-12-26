@@ -35,15 +35,17 @@ describe("GitHub workflows and the self-hosted runner", () => {
     expect(workflow("ci-full.yml")).not.toContain("self-hosted");
   });
 
-  it("checks on Ubuntu only and keeps the browser screenshots switched off", () => {
+  it("checks on all three operating systems and runs the browser screenshots on pull requests", () => {
     const ci = workflow("ci.yml");
-    expect(ci).toContain("os: [ubuntu-latest]");
-    expect(ci).not.toMatch(/os: \[[^\]]*(windows|macos)/);
-    // Both screenshot jobs stay defined but skipped (turned off 2026-12-15 to speed up checks).
-    expect(ci.slice(ci.indexOf("  browser:"), ci.indexOf("    name: browser"))).toContain(
-      "if: false",
-    );
-    expect(ci.slice(ci.indexOf("  screenshots-comment:"))).toContain("${{ false && ");
+    expect(ci).toContain("os: [ubuntu-latest, windows-latest, macos-latest]");
+    const browser = ci.slice(ci.indexOf("  browser:"), ci.indexOf("  screenshots-comment:"));
+    expect(browser).not.toContain("if: false");
+    expect(browser).toContain("{ os: ubuntu-latest, name: ubuntu }");
+    expect(browser).toContain("{ os: windows-latest, name: windows }");
+    expect(browser).toContain("{ os: macos-latest, name: macos }");
+    const comment = ci.slice(ci.indexOf("  screenshots-comment:"), ci.indexOf("  gitleaks:"));
+    expect(comment).not.toContain("false &&");
+    expect(comment).toContain("github.event_name == 'pull_request'");
   });
 
   it("keeps the full checks in ci-full.yml, started only by hand", () => {
